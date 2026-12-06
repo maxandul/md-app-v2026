@@ -1,3 +1,9 @@
+# Umbau ab 6. Dezember 2026
+
+Paket 1: Postfachaufnahme, Mailtexte je Scan und Wiederaufnahme. Aktueller
+[Umsetzungsstand und Folgeauftrag](docs/START_HIER_MD_App_2026.md). Die nachfolgenden
+Angaben dokumentieren den vorherigen Standardbetrieb.
+
 # MD-App: aktuelle HR-Oberfläche als Standard
 
 Stand: 28. Oktober 2026.

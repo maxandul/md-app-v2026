@@ -272,7 +272,7 @@ class WordPdfImportsTest(unittest.TestCase):
 
     def test_mail_word_pdf_is_queued_and_cannot_be_marked_done_early(self):
         pdf=sample_pdf(self.root/'mail.pdf')
-        message=InboundMessage('word-mail','<word@example.invalid>','sender@example.invalid','MD',datetime.now(timezone.utc),(InboundAttachment(1,'neutral-name.pdf',pdf.read_bytes()),))
+        message=InboundMessage('word-mail','<word@example.invalid>','sender@example.invalid','MD',datetime.now(timezone.utc),(InboundAttachment(1,'Rueckblick.pdf',pdf.read_bytes()),))
         moved=[]
         result=process_inbound_messages(self.db,messages=[message],inbox_dir=self.root/'inbox',pdf_dir=self.root/'pdfs',target_folder='MD',move_message=lambda *args:moved.append(args))
         self.assertEqual(result['review'],1);self.assertEqual(moved,[])

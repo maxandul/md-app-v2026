@@ -1,0 +1,49 @@
+<section class="content-card" aria-labelledby="scan-title" id="scan-texte" {% if scan %}data-mail-scan="{{ scan.id }}"{% endif %}>
+  <h2 id="scan-title">Mailtexte dieses Scans</h2>
+  <p>Hier liest du die aufgenommenen Nachrichten untereinander. Über Antworten oder Friständerungen entscheidest du selbst. Den aktuellen Verarbeitungsstand findest du bei den Anhängen.</p>
+  {% if scans %}
+  <form method="get" class="compact-filter" action="{{ url_for('main.returns_overview') }}#scan-texte">
+    <input type="hidden" name="tab" value="mail">
+    {% if request.args.get('mail_before') %}<input type="hidden" name="mail_before" value="{{ request.args.get('mail_before') }}">{% endif %}
+    <label>Scanlauf auswählen<select name="mail_scan">{% for item in scans %}<option value="{{ item.id }}"{% if scan and item.id==scan.id %} selected{% endif %}>{{ date_label(item.started_at,true) }} · Scan {{ item.id }}{{ ' · unterbrochen' if not item.finished_at else '' }}</option>{% endfor %}</select></label>
+    <button class="button">Anzeigen</button>
+  </form>
+  <p><a href="{{ url_for('main.returns_overview',tab='mail') }}#scan-texte">Neuester Scan</a>{% if scans|length==50 %} · <a href="{{ url_for('main.returns_overview',tab='mail',mail_before=scans[-1].id) }}#scan-texte">Ältere Scanläufe</a>{% endif %} · <a data-resume-reading hidden>Lesen fortsetzen</a></p>
+  {% endif %}
+  {% if scan %}
+    <h3>Scan {{ scan.id }} · {{ date_label(scan.started_at,true) }}</h3>
+    {% if not scan.finished_at %}<p class="message message--warning">Dieser Scan hat noch keinen protokollierten Abschluss. Bereits gesicherte Eingänge stehen unten.</p>{% endif %}
+    {% if scan.error_message %}<p class="message message--error">{{ scan.error_message }}</p>{% endif %}
+    {% if scan.result %}
+      <p>{{ scan.result.get('read',0) }} Nachrichten gelesen · {{ scan.result.get('stored',0) }} neue Anhänge gesichert · {{ scan.result.get('moved',0) }} Mails verschoben · {{ scan.result.get('review',0) }} Mails mit offenen Klärungen oder Weitergaben · {{ scan.result.get('ignored',0) }} ignoriert · {{ scan.result.get('duplicates',0) }} bereits bekannt.</p>
+      {% for error in scan.result.get('errors',[]) %}<p class="message message--error">{{ error }}</p>{% endfor %}
+    {% endif %}
+    <p>{{ scan_total }} neue oder wiederaufgenommene Nachrichten · Seite {{ scan_page }} von {{ scan_pages }}.</p>
+    {% for message in scan_messages %}
+      <article class="content-card" id="mail-text-{{ message.id }}">
+        <h3>{{ message.subject or 'Ohne Betreff' }}</h3>
+        <p>{{ message.sender_email }} · {{ date_label(message.received_at,true) }}<br>Original in Outlook: {{ message.original_location }} · {{ message.status_label }}</p>
+        {% if message.body_text is none %}
+          <p>{{ message.read_error or 'Nachrichtentext nicht verfügbar. Bitte das Original in Outlook öffnen.' }}</p>
+        {% elif message.preview_text %}
+          <div class="mail-text-preview">{{ message.preview_text }}</div>
+          {% if message.preview_text != message.body_text|trim %}<details><summary>Text einschliesslich Anrede und Signatur</summary><div class="mail-text-preview">{{ message.body_text }}</div></details>{% endif %}
+        {% else %}<p>Die Nachricht enthält keinen Text.</p>{% endif %}
+        <details><summary>Stand der {{ message.attachments|length }} Anhänge</summary>
+          {% for attachment in message.attachments %}
+            <p><strong>{{ attachment.original_filename }}</strong><br>{{ attachment.progress }}<br>{{ attachment.next_step }}
+            {% if attachment.goal_source_id %}<br><a href="{{ url_for('goal_work.source',source_id=attachment.goal_source_id) }}">Ziele und Folgearbeit öffnen</a>
+            {% elif attachment.return_document_id %}<br><a href="{{ url_for('return_work.detail',document_id=attachment.return_document_id,back=request.full_path) }}">Rücklauf und Ablage öffnen</a>
+            {% elif attachment.word_pdf_import_id %}<br><a href="{{ url_for('main.word_pdf_review',import_id=attachment.word_pdf_import_id,back=request.full_path) }}">Dokument prüfen</a>
+            {% elif attachment.original_available %}<br><a href="{{ url_for('main.mail_attachment_original',attachment_id=attachment.id) }}">Gesichertes Original öffnen</a>{% endif %}</p>
+          {% endfor %}
+        </details>
+        <button type="button" class="button button--small" data-read-through="{{ message.id }}" hidden>Bis hier gelesen</button>
+      </article>
+    {% else %}<p>In diesem Scan wurden keine neuen MD-Nachrichten aufgenommen. Bereits bekannte Nachrichten stehen im Postfachverlauf.</p>{% endfor %}
+    <nav aria-label="Seiten der Mailtexte">
+      {% if scan_page>1 %}<a class="button" href="{{ url_for('main.returns_overview',tab='mail',mail_scan=scan.id,mail_text_page=scan_page-1,mail_before=request.args.get('mail_before','')) }}#scan-texte">Vorherige Texte</a>{% endif %}
+      {% if scan_page<scan_pages %}<a class="button" href="{{ url_for('main.returns_overview',tab='mail',mail_scan=scan.id,mail_text_page=scan_page+1,mail_before=request.args.get('mail_before','')) }}#scan-texte">Weitere Texte</a>{% endif %}
+    </nav>
+  {% else %}<p>Noch kein Scan protokolliert. Starte oben die Postfachprüfung.</p>{% endif %}
+</section>

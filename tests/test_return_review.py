@@ -180,7 +180,7 @@ class ReturnReviewTest(unittest.TestCase):
         self.assertEqual(returns.view(self.db,doc)['signature_state'],'confirmed')
         self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports WHERE id=?',(incoming,)).fetchone()[0],'imported')
 
-    def test_attachment_success_without_message_text_never_moves_mail(self):
+    def test_unavailable_mail_text_does_not_create_an_additional_hr_task(self):
         from webapp.adapters.outlook import InboundAttachment,InboundMessage
         from webapp.services.mail_intake import process_inbound_messages
         doc,incoming=self.imported(rating='C');self.publish(doc)
@@ -188,9 +188,10 @@ class ReturnReviewTest(unittest.TestCase):
         message=InboundMessage('mail-e','<mail-e>','test@example.invalid','MD Rückblick',datetime.now(timezone.utc),(InboundAttachment(1,'Rueckblick.pdf',Path(original).read_bytes()),))
         moved=[]
         process_inbound_messages(self.db,messages=[message],inbox_dir=self.root/'mail',pdf_dir=self.root/'received',handoff_dir=self.root/'handoff',target_folder='MD',move_message=lambda *a:moved.append(a))
-        self.assertEqual(moved,[])
+        self.assertEqual(len(moved),1)
         row=self.db.execute('SELECT * FROM inbound_mail_messages').fetchone()
-        self.assertEqual(row['status'],'review_required');self.assertIn('Nachrichtentext',row['error_message'])
+        self.assertEqual(row['status'],'moved');self.assertEqual(row['error_message'],'')
+        self.assertIsNone(self.db.execute('SELECT body_text FROM hr_mail_texts').fetchone()[0])
 
     def test_legacy_release_route_cannot_bypass_current_review_action(self):
         doc,_=self.imported(rating='C')

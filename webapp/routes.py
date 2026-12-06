@@ -552,6 +552,9 @@ def returns_overview():
                 data=mail_inbox_overview(get_db(),query=request.args.get('mail_q',''),
                     status=request.args.get('mail_status','open'),page=request.args.get('mail_page',1,type=int))
                 data['mail_status_labels']={'open':'Zu bearbeiten',**data['mail_status_labels']}
+                from .services import mail_scans
+                data.update(mail_scans.overview(get_db(),scan_id=request.args.get('mail_scan',type=int),
+                    page=request.args.get('mail_text_page',1,type=int),before=request.args.get('mail_before',type=int)))
             else:
                 data=intake_views.returns(get_db(),q=request.args.get('q',''),state=request.args.get('state','open'),page=request.args.get('page',1,type=int))
         except ValueError as exc:abort(400,str(exc))

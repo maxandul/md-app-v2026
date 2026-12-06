@@ -160,7 +160,7 @@ class GoalWorkflowTest(unittest.TestCase):
         init_db(self.db,hr_goals=True);init_db(self.db)
         for table,rows in before.items():
             self.assertEqual(rows,[tuple(r) for r in self.db.execute('SELECT * FROM '+table)],table)
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0],6)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0],7)
 
     def test_ui_direct_links_upload_search_and_csrf(self):
         raw=word(self.root/'ui.docx').read_bytes()
@@ -273,7 +273,7 @@ class GoalWorkflowTest(unittest.TestCase):
     def test_mail_and_upload_share_original_revision_and_no_automatic_move(self):
         from tests.test_mail_goals import MailGoalsTest
         from webapp.services.mail_intake import mail_inbox_overview,resolve_inbound_message
-        original=word(self.root/'mail.docx')
+        original=word(self.root/'Ausblick.docx')
         self.assertEqual(MailGoalsTest.scan(self,original)['moved'],0)
         source=self.db.execute('SELECT id FROM hr_goal_sources').fetchone()[0]
         rev=self.confirm(source)

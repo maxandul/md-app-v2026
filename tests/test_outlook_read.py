@@ -64,6 +64,37 @@ class OutlookReadTest(unittest.TestCase):
         self.assertEqual(len(messages), 1)
         self.assertEqual(adapter.read_errors, [])
 
+    def test_irrelevant_mail_does_not_download_attachments_or_read_body(self):
+        attachment = SimpleNamespace(FileName='Scan.pdf', SaveAsFile=Mock(side_effect=AssertionError('Must not download')))
+        messages, adapter = self.run_scan([mail([attachment], Body='MD Rückblick')])
+        attachment.SaveAsFile.assert_not_called()
+        self.assertIsNone(messages[0].body_text)
+        self.assertEqual(adapter.read_errors, [])
+
+    def test_admitted_mail_reads_body_and_ignores_only_clearly_embedded_logo(self):
+        pdf = SimpleNamespace(FileName='Rueckblick.pdf', SaveAsFile=lambda p: Path(p).write_bytes(b'pdf'))
+        logo = SimpleNamespace(FileName='Logo.png', SaveAsFile=Mock(),
+            PropertyAccessor=SimpleNamespace(GetProperty=lambda key: True if '7FFE' in key else 'logo-cid'))
+        messages, adapter = self.run_scan([mail([pdf, logo], Body='Bitte Frist verlängern.')])
+        self.assertEqual(messages[0].body_text, 'Bitte Frist verlängern.')
+        self.assertEqual([a.filename for a in messages[0].attachments], ['Rueckblick.pdf'])
+        logo.SaveAsFile.assert_not_called()
+        self.assertEqual(adapter.read_errors, [])
+
+    def test_unknown_inline_properties_keep_the_visible_attachment(self):
+        attachment = SimpleNamespace(FileName='Logo.png', SaveAsFile=lambda p: Path(p).write_bytes(b'png'))
+        pdf = SimpleNamespace(FileName='Rueckblick.pdf', SaveAsFile=lambda p: Path(p).write_bytes(b'pdf'))
+        messages, _ = self.run_scan([mail([pdf, attachment], Body='Text')])
+        self.assertEqual(len(messages[0].attachments), 2)
+
+    def test_unavailable_body_keeps_the_admitted_attachment_and_original_reference(self):
+        attachment = SimpleNamespace(FileName='Rueckblick.pdf', SaveAsFile=lambda p: Path(p).write_bytes(b'pdf'))
+        messages, adapter = self.run_scan([mail([attachment])])
+        self.assertEqual(messages[0].attachments[0].content, b'pdf')
+        self.assertIsNone(messages[0].body_text)
+        self.assertIn('Original in Outlook', messages[0].body_read_error)
+        self.assertEqual(adapter.read_errors, [])
+
     def test_intake_reports_read_failure_without_processing_or_moving_mail(self):
         from tempfile import TemporaryDirectory
         from webapp.services.mail_intake import scan_outlook_inbox

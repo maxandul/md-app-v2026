@@ -30,7 +30,7 @@
         </tr>
       {% endfor %}
       </tbody></table></div>
-      {% if mail_pages > 1 %}<nav class="pagination" aria-label="Seiten der MD-Nachrichten">{% if mail_page > 1 %}<a class="button button--small" href="{{ url_for('main.returns_overview', cycle_id=selected_cycle.id if selected_cycle else '', mail_q=mail_query, mail_status=selected_mail_status, mail_page=mail_page-1) }}#postfach">Zurück</a>{% endif %}<span>Seite {{ mail_page }} von {{ mail_pages }}</span>{% if mail_page < mail_pages %}<a class="button button--small" href="{{ url_for('main.returns_overview', cycle_id=selected_cycle.id if selected_cycle else '', mail_q=mail_query, mail_status=selected_mail_status, mail_page=mail_page+1) }}#postfach">Weiter</a>{% endif %}</nav>{% endif %}
+      {% if mail_pages > 1 %}<nav class="pagination" aria-label="Seiten der MD-Nachrichten">{% if mail_page > 1 %}<a class="button button--small" href="{{ url_for('main.returns_overview', cycle_id=selected_cycle.id if selected_cycle else '', tab='mail', mail_q=mail_query, mail_status=selected_mail_status, mail_page=mail_page-1) }}#postfach">Zurück</a>{% endif %}<span>Seite {{ mail_page }} von {{ mail_pages }}</span>{% if mail_page < mail_pages %}<a class="button button--small" href="{{ url_for('main.returns_overview', cycle_id=selected_cycle.id if selected_cycle else '', tab='mail', mail_q=mail_query, mail_status=selected_mail_status, mail_page=mail_page+1) }}#postfach">Weiter</a>{% endif %}</nav>{% endif %}
     {% else %}<div class="empty-state">Noch keine Outlook-Nachrichten eingelesen.</div>{% endif %}
   </section>
 

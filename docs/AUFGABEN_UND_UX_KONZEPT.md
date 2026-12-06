@@ -1,5 +1,8 @@
 # MD-App: Aufgaben, Navigation und Bedienung
 
+> Aktueller Umbau ab 6. Dezember 2026: [Start und Paketstand](START_HIER_MD_App_2026.md).
+> Bestätigte Zielregeln stehen in [MD_App_2026_Grundlagen.md](MD_App_2026_Grundlagen.md); bei Abweichungen haben sie Vorrang.
+
 Stand: 10. November 2026. Status: Konzeptentwurf zur fachlichen und gestalterischen Prüfung, keine neue Oberfläche implementiert.
 
 Codeabgleich: `main` auf `ca48857160921a25a9669c56a19cf715a1be8d26` und die bisher erarbeiteten Änderungen in [PR #14](https://github.com/maxandul/md-app-v2026/pull/14), Stand `3a682c2bb4fed50b1c425fe5c8eac184d65648a3`. PR #14 war beim Abgleich offen. Seine Verbesserungen sind keine Voraussetzung, um dieses Konzept zu beurteilen.

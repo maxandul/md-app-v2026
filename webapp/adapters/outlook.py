@@ -31,6 +31,7 @@ class InboundAttachment:
     index: int
     filename: str
     content: bytes
+    is_inline: bool = False
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,20 @@ class InboundMessage:
     subject: str
     received_at: datetime
     attachments: tuple[InboundAttachment, ...]
+    body_text: str | None = None
+    body_read_error: str = ''
+
+
+def _embedded_image(attachment, filename):
+    if Path(filename).suffix.lower() not in {'.png', '.jpg', '.jpeg', '.gif', '.bmp'}:
+        return False
+    try:
+        accessor = attachment.PropertyAccessor
+        hidden = accessor.GetProperty('http://schemas.microsoft.com/mapi/proptag/0x7FFE000B')
+        cid = accessor.GetProperty('http://schemas.microsoft.com/mapi/proptag/0x3712001E')
+        return hidden is True and bool(cid)
+    except Exception:
+        return False
 
 
 def _sender_email(mail) -> str:
@@ -246,18 +261,29 @@ class OutlookInboxAdapter:
                     if int(getattr(mail, "Class", 0) or 0) != 43:
                         continue
                     attachments: list[InboundAttachment] = []
+                    from webapp.services.mail_content import attachment_role
+                    descriptors = []
+                    for index in range(1, int(mail.Attachments.Count) + 1):
+                        attachment = mail.Attachments.Item(index)
+                        filename = str(getattr(attachment, 'FileName', '') or '').strip() or f'Anhang-{index}'
+                        if not _embedded_image(attachment, filename):
+                            descriptors.append((index, attachment, filename))
+                    admitted = any(attachment_role(name) != 'other' for _, _, name in descriptors)
                     with TemporaryDirectory(prefix="md-mail-") as temporary:
                         temporary_dir = Path(temporary)
-                        for index in range(1, int(mail.Attachments.Count) + 1):
-                            attachment = mail.Attachments.Item(index)
-                            filename = str(getattr(attachment, "FileName", "") or "").strip()
-                            if not filename:
-                                filename = f"Anhang-{index}"
+                        for index, attachment, filename in descriptors:
                             temporary_path = temporary_dir / f"attachment-{index}"
-                            attachment.SaveAsFile(str(temporary_path))
+                            if admitted:
+                                attachment.SaveAsFile(str(temporary_path))
                             attachments.append(
-                                InboundAttachment(index, filename, temporary_path.read_bytes())
+                                InboundAttachment(index, filename, temporary_path.read_bytes() if admitted else b'')
                             )
+                    body_text, body_read_error = None, ''
+                    if admitted:
+                        try:
+                            body_text = str(mail.Body or '')
+                        except Exception:
+                            body_read_error = 'Nachrichtentext nicht lesbar. Bitte das Original in Outlook öffnen.'
                     try:
                         internet_message_id = str(
                             mail.PropertyAccessor.GetProperty(
@@ -278,6 +304,8 @@ class OutlookInboxAdapter:
                             subject=str(getattr(mail, "Subject", "") or ""),
                             received_at=received_at,
                             attachments=tuple(attachments),
+                            body_text=body_text,
+                            body_read_error=body_read_error,
                         )
                     )
                 except Exception as exc:

@@ -86,6 +86,9 @@ def closure_summary(db,cycle_id):
     if word_returns.available(db):
         result['Davon nur Word eingegangen – PDF ausstehend'] = count('SELECT COUNT(*) FROM hr_resolved_obligations o WHERE o.cycle_id=? AND '+word_returns.pending_sql())
         result['Word-Rückblicke mit offener Zuordnung (gesamt)'] = db.execute('SELECT COUNT(*) FROM hr_word_returns WHERE obligation_id IS NULL').fetchone()[0]
+    from .case_requirements import available as requirement_model
+    if requirement_model(db):
+        result['Offene Ausblickentscheide nach Probezeit']=count("SELECT COUNT(*) FROM hr_probation_outlook_options WHERE cycle_id=? AND decision IS NULL AND existing_case_id IS NULL")
     result['Ungeklärte Postfachnachrichten (gesamt)']=db.execute("SELECT COUNT(*) FROM inbound_mail_messages WHERE (status='review_required' AND review_completed_at='') OR status IN ('failed','new','ready_to_move')").fetchone()[0]
     from webapp.migrations import available as modern
     if modern(db):

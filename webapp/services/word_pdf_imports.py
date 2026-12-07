@@ -200,6 +200,10 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
         if available(connection):
             from .part_responsibilities import resolve
             part=resolve(connection,case_id,kind)
+            from .case_requirements import override
+            decision=override(connection,part['obligation_id'])
+            if decision and decision['mode']=='waived':
+                raise ValueError('Dieser Gesprächsteil ist nach HR-Entscheid entfallen. Für einen neuen Rücklauf zuerst den Auftrag ausdrücklich wieder aktivieren.')
             if kind!='review' or data.get('probation')=='ja':
                 expected=int(part['period_end'][:4])
             case={**dict(case),'manager_pn':part['manager_pn']}

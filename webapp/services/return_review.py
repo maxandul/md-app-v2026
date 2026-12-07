@@ -276,6 +276,8 @@ def handoff(db,document_id,*,directory,revision,token,user_id=None):
         source=row['evidence'] if row['required'] else row
         checked_file(source['stored_path'],source['sha256'])
         case={**dict(_case_row(db,row['case_id'])),'_document_manager':row['part']['manager_pn']}
+        if row['document_kind']=='outlook' and row['part']['event_type']!='annual':
+            case['outlook_year']=int(row['part']['period_end'][:4])
         filename=_handoff_filename(case,row['document_kind'],scan=bool(row['required'] or row['source_role']=='scan'))
         directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
         target=directory/filename

@@ -341,6 +341,8 @@ def refresh_dialog_event_status(connection: sqlite3.Connection, case_id: str) ->
             item["document_kind"] == "no_md" and item["status"] == "complete"
             for item in required
         ) else "completed"
+    elif obligations and all(item["status"]=="waived" for item in obligations):
+        status = "completed"
     elif any(item["status"] != "open" for item in obligations):
         status = "in_progress"
     else:
@@ -375,6 +377,9 @@ def refresh_case_status(connection: sqlite3.Connection, case_id: str) -> str:
     case = _case_row(connection, case_id)
     documents = _current_documents(connection, case_id)
     scope = case["official_scope"]
+    from .case_requirements import waived_kinds
+    waived = waived_kinds(connection,case_id)
+    if waived:scope=scope or case["suggested_scope"]
     if scope == "none":
         status = "kein_md" if ("no_md", "administrative") in documents else "in_bearbeitung"
     else:
@@ -383,7 +388,8 @@ def refresh_case_status(connection: sqlite3.Connection, case_id: str) -> str:
             "review_only": ["review"],
             "outlook_only": ["outlook"],
         }.get(scope, [])
-        complete = bool(expected)
+        expected=[kind for kind in expected if kind not in waived]
+        complete = bool(expected) or bool(waived)
         for kind in expected:
             if (kind, "administrative") in documents:
                 continue
@@ -431,6 +437,9 @@ def update_scope_obligations(
             (event["id"], kind),
         ).fetchone()
         if not obligation:
+            continue
+        from .case_requirements import override
+        if override(connection,obligation["id"]):
             continue
         required = int(kind in required_kinds)
         status = obligation["status"]

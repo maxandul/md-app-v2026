@@ -43,6 +43,9 @@ def task_link(row):
     if target=='mail':return url_for('main.returns_overview',mail_q=row['context'],mail_status='all')+'#postfach'
     if target=='sap':return url_for('sap_work.index',batch_id=key)
     if target=='unassigned':return url_for('main.dialogs',unassigned='yes')
+    if target=='probation_outlook':
+        part=get_db().execute('SELECT case_id FROM hr_resolved_obligations WHERE id=?',(key,)).fetchone()
+        return url_for('case_work.probation',case_id=part['case_id'],back=request.full_path)
     if target=='part':
         part=get_db().execute('SELECT case_id,document_kind FROM hr_resolved_obligations WHERE id=?',(key,)).fetchone()
         return url_for('parts.detail',case_id=part['case_id'],kind=part['document_kind'],back=request.full_path)

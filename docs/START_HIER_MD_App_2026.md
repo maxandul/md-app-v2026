@@ -20,7 +20,8 @@ Alle Remote-Branches wurden beim Start aufgelistet. Paket 1 liegt auf `feat/md-r
 Draft-PR #29). Paket 2 baut darauf auf; aktueller Arbeitszweig:
 `feat/md-postfach-weitergabe-probezeit` (Commit `99a70b7`). Paket 3 baut darauf auf,
 Arbeitszweig: `feat/md-word-rueckblick-pdf` (Commit `8e74532`). Paket 4 baut darauf auf,
-Arbeitszweig: `feat/md-ruecklauf-zuordnung`. Alle vier Pakete sind noch nicht in `main`.
+Arbeitszweig: `feat/md-ruecklauf-zuordnung` (Commit `cdd529f`). Paket 5 baut darauf auf,
+Arbeitszweig: `feat/md-fallpflichten-entscheidungen`. Alle fünf Pakete sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -82,16 +83,39 @@ Personen werden zum manuellen Trennen zurückgehalten.
 Details, Prüfung und verbleibende Grenzen:
 [Paketbericht](UMSETZUNG_04_RUECKLAUFZUORDNUNG.md).
 
-## Nächstes Paket: Fallarbeit, Stammdaten und Versand
+## Paket 5: Fallpflichten und Restjahr-Ausblick entscheiden
 
-1. Abschnitte 3, 4 und 9 der Fachgrundlage lesen und den Weg von der Fallfindung
-   über die Änderung bis zur richtigen Fassung und Zustellung prüfen.
-2. Eintritt, Austritt und Übertritt mit bestehenden Rückläufen und Versandständen
-   behandeln; historische und manuelle Entscheide beim SAP-Abgleich erhalten.
-3. Den Entscheid über den Restjahr-Ausblick nach unerwartetem Probezeitrückblick
-   mitführen. Keine Erinnerung oder Zustellung vor dem Entscheid erzeugen.
-4. Versandetappen, offene Entwürfe und Wiederaufnahme an einem zusammenhängenden
-   Arbeitsweg liefern. Danach wieder einen getesteten Haltepunkt schaffen.
+Umgesetzt sind der begründete Wegfall und die Wiederaktivierung einzelner
+Gesprächsteile, der Austrittsvorschlag beim offenen Folgejahr-Ausblick und die
+Nachforderung bzw. der Wegfall des Restjahr-Ausblicks nach eingegangenem
+Probezeitrückblick. Vorschau, Verlauf, SAP-Abgleich und späterer Rücklauf erhalten
+den Fallentscheid. Die Nachforderung führt bis zur Einzelzustellung und zum
+Rücklauf unter dem richtigen Jahr. Vor dem Probezeit-Folgeentscheid gibt es
+keine neue Ausblickpflicht oder Erinnerung.
+
+Details und bewusste Paketgrenzen:
+[Paketbericht](UMSETZUNG_05_FALLPFLICHTEN.md).
+Die grössere Etappe «Fallarbeit, Stammdaten und Versand» wurde in diesen
+abgeschlossenen Fallentscheidungsweg und das folgende Versandpaket geteilt.
+
+## Nächstes Paket: Versandetappen und verbleibende Fallführung
+
+1. Abschnitte 3, 4 und 9 der Fachgrundlage lesen. Versandetappen aus ganzen
+   Bereichen und einzelnen Führungskräften zusammenstellen, Überschneidungen
+   auflösen und die ausgewählten Dokumentfassungen je Empfänger vorschauen.
+2. Eine gemeinsame Führungskraft für Bereiche A und B darf bei Auswahl nur A
+   ausschliesslich die Teile aus A erhalten. B bleibt für die nächste Etappe
+   bereit. Der heutige Weg wählt Führungskräfte, ist dafür also noch zu breit.
+3. Bestehende Dateien, offene Outlook-Vorgänge und bestätigten Versand je
+   Dokumentfassung bei Unterbruch erhalten. Keine Neuanlage oder erneute
+   Zustellung bereits bestätigter Fassungen durch überlappende Auswahl.
+4. Anfrage vor Probezeitende: Rückblick und gegebenenfalls Restjahr-Ausblick in
+   einem HR-geprüften Vorgang und einer Mail vorbereiten. Der in Paket 5
+   umgesetzte Folgeentscheid nach einem eingegangenen Rückblick bleibt separat.
+5. Verbleibende Fallführung anhand der bestätigten Eintritts-, Austritts- und
+   Übertrittsbeispiele prüfen. Nicht automatisch aus einem SAP-Wechsel ein
+   Ereignisdatum oder eine neue Rückblickverantwortung ableiten. Danach wieder
+   einen getesteten Haltepunkt schaffen.
 
 Die Grenzen aus Paket 4 bleiben offen: unbekannte Kopfvarianten, beliebige
 Bildscans, vollständige Trennung auswertungsbezogener Freitextprobleme von der
@@ -102,7 +126,7 @@ der Automatik neue fiktive Varianten mit den bestätigten Fachregeln prüfen.
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| Fallarbeit, Stammdaten und Versand | Fall suchen, Zuständigkeit/Zeitraum ändern, Folgen sehen, richtige Fassung versenden; Stichtagsabgleich und Versandetappen. |
+| Versandetappen und verbleibende Fallführung | Dokumente je Bereich und Führungskraft etappieren; Unterbruch und Versandstände erhalten; Probezeitunterlagen auf Anfrage gemeinsam vorbereiten. |
 | Jahresabschluss und Feedbacks | Rücklaufstand je Gesprächsteil/OE, Filter, Sammelaktionen, Bündelungen, Abschluss und Nachträge. |
 | SAP | Rückblick unabhängig von Ausblick/Scan exportieren, zeilenweise Ausschlussgründe, Korrekturen, Periodennormalisierung, belegte Ersatzdaten. |
 | Auswertung und Gesamtbedienung | OE des Gesprächsteils, korrekte Bezugsgrössen, Wörter statt Zeichen, echte Gesprächsdaten, Test mit mehr als 1'000 Fällen. |
@@ -116,9 +140,11 @@ werden. Offene Funktionen nie als erledigt darstellen.
   `mail_content.py`, `mail_scans.py`, `mail_schedule.py`.
 - Oberfläche: `webapp/templates/intake/_scan.html`, `_mail.html`, `index.html`,
   `webapp/static/mail_scan.js`, `webapp/routes.py`.
+- Fallentscheide: `case_decision_routes.py`, `case_requirements.py`,
+  `case_decisions/*.html`; Tests in `tests/test_case_requirements.py`.
 - Rücklauf: `return_automation.py`, `return_assignment.py`, `return_review.py`,
   `word_pdf_imports.py`; Regressionen in `tests/test_return_assignment.py`.
-- Additive Migrationen: `007_mail_scans.sql` bis `010_return_waivers.sql`.
+- Additive Migrationen: `007_mail_scans.sql` bis `011_case_requirements.sql`.
 - Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
   `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
 - Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
@@ -132,8 +158,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-ruecklauf-zuordnung.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_04_RUECKLAUFZUORDNUNG.md
-> sowie die Fachgrundlage. Pakete 1 bis 4 bauen aufeinander auf und sind noch
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-fallpflichten-entscheidungen.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_05_FALLPFLICHTEN.md
+> sowie die Fachgrundlage. Pakete 1 bis 5 bauen aufeinander auf und sind noch
 > nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «Fallarbeit, Stammdaten und Versand» bis zu einem getesteten Haltepunkt um.
+> «Versandetappen und verbleibende Fallführung» bis zu einem getesteten Haltepunkt um.

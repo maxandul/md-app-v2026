@@ -76,6 +76,13 @@ def task_query(db, template_paths=None):
             "EXISTS(SELECT 1 FROM dialog_cases d JOIN dialog_events e ON e.legacy_case_id=d.case_id WHERE d.cycle_id=c.id AND d.status='vollstaendig' AND d.official_scope IN ('full','review_only') AND e.sap_leading=1 AND NOT EXISTS(SELECT 1 FROM sap_export_rows r WHERE r.dialog_event_id=e.id))",
             stamp='c.created_at',cycle_id='c.id',year='c.review_year')
     ]
+    from .case_requirements import available
+    if available(db):
+        statements.append(task_select('Gesprächsteil','probation_outlook','p.id','Ausblick fürs Restjahr nach Probezeit entscheiden',
+            "p.first_name||' '||p.last_name",'hr_probation_outlook_options p',
+            "p.decision IS NULL AND p.existing_case_id IS NULL",
+            context="'Probezeitrückblick eingegangen; HR entscheidet über den Ausblick'",
+            cycle_id='p.cycle_id',person_number='p.employee_pn',manager_pn='p.manager_pn',org_unit='p.form_org_unit',year="CAST(substr(p.probation_end,1,4) AS INTEGER)"))
     return ' UNION ALL '.join(statements)
 
 def work(db, *, q='', state='open', kind='', year=None, org_unit='', manager='', due='', cycle_id=None, page_number=1, page_size=25, template_paths=None):

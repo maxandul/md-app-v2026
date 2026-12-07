@@ -5,7 +5,7 @@ from datetime import date
 
 
 def scope(*,q='',manager='',kind='',state='open',year=None,org_unit='',due='',cycle_id=None,**unused):
-    where=["o.document_kind IN ('review','outlook')",'o.required=1'];params=[]
+    where=["o.document_kind IN ('review','outlook')", "(o.required=1 OR o.status='waived')" if state in ('all','waived') else 'o.required=1'];params=[]
     if cycle_id:where.append('o.cycle_id=?');params.append(cycle_id)
     if q:where.append("o.first_name||' '||o.last_name||' '||o.employee_pn LIKE ?");params.append('%'+q+'%')
     if manager:where.append("o.manager_pn||' '||COALESCE(m.first_name,'')||' '||COALESCE(m.last_name,'') LIKE ?");params.append('%'+manager+'%')

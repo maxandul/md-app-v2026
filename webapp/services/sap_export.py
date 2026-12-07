@@ -1,4 +1,4 @@
-"""Erzeugt den SAP-Massenupload aus abgeschlossenen Rückblicken."""
+"""Erzeugt den SAP-Massenupload aus eindeutig zugeordneten Rückblicken."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from copy import copy
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from openpyxl import load_workbook
@@ -51,6 +52,8 @@ class SapUploadRow:
     case_id: str = ""
     source_document_id: int | None = None
     source_version: str = ""
+    evidence_json: str = "{}"
+    correction_of: int | None = None
 
     def as_excel_row(self) -> list[Any]:
         return [
@@ -78,13 +81,6 @@ def _required_integer(value: Any, label: str, pn: str) -> int:
     return int(text)
 
 
-def _required_iso_date(value: Any, label: str, pn: str) -> date:
-    text = str(value or "").strip()
-    try:
-        return date.fromisoformat(text)
-    except ValueError as exc:
-        raise ValueError(f"PN {pn}: {label} fehlt oder ist ungültig.") from exc
-
 
 def _rating_code(value: Any, pn: str) -> str:
     match = re.match(r"^\s*([A-E])\b", str(value or ""), flags=re.IGNORECASE)
@@ -93,139 +89,190 @@ def _rating_code(value: Any, pn: str) -> str:
     return match.group(1).upper()
 
 
-def collect_sap_upload_rows(
-    connection: sqlite3.Connection, cycle_id: int, *, _case_id: str | None = None
-) -> list[SapUploadRow]:
-    cycle = connection.execute(
-        "SELECT id, review_year FROM cycles WHERE id = ?", (cycle_id,)
-    ).fetchone()
+def _date(value):
+    try:
+        text = str(value or '')
+        if 'T' in text or ' ' in text:
+            parsed = datetime.fromisoformat(text)
+            if parsed.tzinfo:
+                return parsed.astimezone(ZoneInfo('Europe/Zurich')).date()
+            return parsed.date()
+        return date.fromisoformat(text)
+    except (ValueError, TypeError):
+        return None
+
+
+def _object(value):
+    result = json.loads(value or '{}')
+    if not isinstance(result, dict):
+        raise ValueError('Gespeicherter MD-Datensatz ist ungültig.')
+    return result
+
+
+def inspect_sap_upload(connection, cycle_id, *, today=None):
+    """One decision per case. Preview, counts and writer share these decisions."""
+    today = today or datetime.now(ZoneInfo('Europe/Zurich')).date()
+    cycle = connection.execute('SELECT * FROM cycles WHERE id=?', (cycle_id,)).fetchone()
     if not cycle:
-        raise LookupError("Jahresprozess nicht gefunden.")
-
-    cases = connection.execute(
-        """
-        SELECT dc.case_id, dc.employee_pn, dc.data_json, dc.official_scope,
-               dc.dialog_date, dc.overall_rating_code,
-               e.entry_date, e.exit_date,
-               COALESCE(NULLIF(dc.employment_assignment, ''), NULLIF(e.employment_assignment, ''), '1') AS employment_assignment,
-               de.id AS dialog_event_id, COALESCE(de.sap_leading, 0) AS sap_leading,
-               (
-                   SELECT od.id FROM official_documents od
-                   WHERE od.case_id = dc.case_id AND od.document_kind = 'review'
-                     AND od.is_current = 1
-                   ORDER BY CASE od.variant WHEN 'digital' THEN 0 ELSE 1 END, od.id DESC
-                   LIMIT 1
-               ) AS source_document_id,
-               (
-                   SELECT od.sha256 FROM official_documents od
-                   WHERE od.case_id = dc.case_id AND od.document_kind = 'review'
-                     AND od.is_current = 1
-                   ORDER BY CASE od.variant WHEN 'digital' THEN 0 ELSE 1 END, od.id DESC
-                   LIMIT 1
-               ) AS source_document_sha
-        FROM dialog_cases dc
-        JOIN employees e ON e.pn = dc.employee_pn
-        LEFT JOIN dialog_events de ON de.legacy_case_id = dc.case_id
-        WHERE dc.cycle_id = ?
-          AND dc.status = 'vollstaendig' AND dc.active=1 AND COALESCE(de.status,'')<>'cancelled'
-          AND (? IS NULL OR dc.case_id=?)
-          AND NOT EXISTS (
-              SELECT 1 FROM sap_export_rows ser WHERE ser.dialog_event_id = de.id
-          )
-        ORDER BY CAST(dc.employee_pn AS INTEGER), dc.employee_pn, dc.manager_pn
-        """,
-        (cycle_id,_case_id,_case_id),
-    ).fetchall()
-
-    rows: list[SapUploadRow] = []
-    review_candidates: list[tuple[sqlite3.Row, dict[str, Any], str]] = []
+        raise LookupError('Jahresprozess nicht gefunden.')
+    cases = connection.execute("""
+        SELECT c.*, e.first_name, e.last_name,
+               d.id AS event_db_id, d.status AS event_status, d.sap_leading, d.event_type,
+               d.review_year AS event_year, d.employment_id,
+               a.assignment_number AS selected_assignment,
+               a.entry_date AS selected_entry, a.exit_date AS selected_exit,
+               e.entry_date AS employee_entry, e.exit_date AS employee_exit
+        FROM dialog_cases c JOIN employees e ON e.pn=c.employee_pn
+        LEFT JOIN dialog_events d ON d.legacy_case_id=c.case_id
+        LEFT JOIN employment_assignments a ON a.id=d.employment_id
+        WHERE c.cycle_id=? ORDER BY e.last_name,e.first_name,c.case_id
+    """, (cycle_id,)).fetchall()
+    decisions = []
     for case in cases:
-        pn = str(case["employee_pn"])
-        payload: dict[str, Any] = {}
-        if case["data_json"]:
-            try:
-                payload = json.loads(case["data_json"])
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"PN {pn}: gespeicherter MD-Datensatz ist ungültig.") from exc
-        if (payload.get('review') or {}).get('conducted') == 'nein':
-            continue
-        scope = case["official_scope"] or payload.get("scope", "")
-        if scope not in {"full", "review_only"}:
-            continue
-        review_candidates.append((case, payload, scope))
+        item = dict(case)
+        item.update(state='excluded', reason='', export_row=None, batch_id=None,
+                    exported_rating='', exported_version='', evidence={}, correction=False)
+        decisions.append(item)
+        try:
+            payload = _object(case['data_json'])
+            review = payload.get('review') or {}
+            if not isinstance(review, dict):
+                raise ValueError('Gespeicherter Rückblick ist ungültig.')
+            if not case['active'] or case['event_status'] == 'cancelled':
+                item['reason'] = 'Auftrag nicht mehr vorgesehen; Nachweise bleiben erhalten.'
+                continue
+            if review.get('conducted') == 'nein' or case['status'] == 'kein_md':
+                item['reason'] = 'Verzicht – keine SAP-Beurteilung.'
+                continue
+            doc = connection.execute("""SELECT * FROM official_documents
+                WHERE case_id=? AND document_kind='review' AND is_current=1
+                ORDER BY CASE variant WHEN 'digital' THEN 0 WHEN 'scan' THEN 1 ELSE 2 END,id DESC LIMIT 1
+            """, (case['case_id'],)).fetchone()
+            # Legacy completed workbook data remain usable; an open Word-only case is not a PDF return.
+            legacy = not doc and case['status'] == 'vollstaendig' and bool(payload)
+            if not doc and (case['official_scope'] or payload.get('scope')) == 'outlook_only':
+                item['reason'] = 'Kein regulärer Rückblick vorgesehen.'
+                continue
+            if not doc and not legacy:
+                item.update(state='waiting', reason='Eindeutiger Rückblick als PDF noch ausstehend.')
+                continue
+            block = _object(doc['data_block_json']) if doc else {}
+            if doc and (doc['variant'] == 'administrative' or block.get('conducted') == 'nein'):
+                item['reason'] = 'Verzicht – keine SAP-Beurteilung.'
+                continue
+            if case['event_type'] in ('probation_review', 'probation_outlook'):
+                item['reason'] = 'Probezeitunterlagen sind keine reguläre SAP-Beurteilung.'
+                continue
+            if not case['event_db_id']:
+                raise ValueError('Gesprächsereignis und Anstellung sind nicht eindeutig verknüpft.')
+            if not case['sap_leading']:
+                leading = connection.execute("""SELECT 1 FROM dialog_events
+                    WHERE employment_id=? AND review_year=? AND sap_leading=1 AND status<>'cancelled'
+                """, (case['employment_id'],case['event_year'])).fetchone()
+                if leading:
+                    item['reason'] = 'Ein anderer Rückblick dieser Anstellung und dieses Jahres ist massgebend.'
+                    continue
+                raise ValueError('Das führende SAP-Ereignis ist nicht festgelegt.')
+            pn = str(case['employee_pn'])
+            assignment = case['selected_assignment'] or case['employment_assignment']
+            entry = case['selected_entry'] if case['selected_entry'] is not None else case['employee_entry']
+            exit_date = case['selected_exit'] if case['selected_exit'] is not None else case['employee_exit']
+            if not entry:
+                raise ValueError('Eintrittsdatum fehlt; der SAP-Zeitraum kann nicht sicher geprüft werden.')
+            year = int(case['event_year'])
+            lower, upper = map(date.fromisoformat, bounded_review_period(year, entry, exit_date))
+            original_start = case['period_start'] or review.get('period_start') or payload.get('period_start') or block.get('period_start', '')
+            original_end = case['period_end'] or review.get('period_end') or payload.get('period_end') or block.get('period_end', '')
+            raw_start, raw_end = _date(original_start), _date(original_end)
+            start = min(upper, max(lower, raw_start or lower))
+            end = min(upper, max(lower, raw_end or upper))
+            if start > end or (raw_start and raw_end and raw_start > raw_end):
+                start, end = lower, upper
+            rating = _rating_code(case['overall_rating_code'] or review.get('overall_rating') or block.get('rating'), pn)
+            original_date = case['dialog_date'] or review.get('dialog_date') or payload.get('dialog_date') or block.get('dialog_date', '')
+            origin = 'form'
+            import_item = None
+            import_id = block.get('word_pdf_import_id') or review.get('word_pdf_import_id')
+            if import_id:
+                import_item = connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
+                if import_item:
+                    filled = _object(import_item['reviewed_json']).get('filled_fields', {}).get('dialog_date', {})
+                    if filled and original_date == filled.get('value'):
+                        original_date = _object(import_item['parsed_json']).get('data', {}).get('dialog_date', '')
+                        origin = filled.get('origin', 'current_date')
+            dialog = _date(original_date)
+            plausible = dialog and lower <= dialog <= today
+            prior = connection.execute('SELECT * FROM sap_export_rows WHERE dialog_event_id=? ORDER BY id DESC',
+                                       (case['event_db_id'],)).fetchall()
+            if not plausible or origin != 'form':
+                dialog = None
+                previous = prior[0] if prior else None
+                previous_evidence = _object(previous['evidence_json']) if previous and 'evidence_json' in previous.keys() else {}
+                frozen_replacement = (previous_evidence.get('source_sha256') == (doc['sha256'] if doc else '')
+                    and previous_evidence.get('original_dialog_date') == original_date
+                    and previous_evidence.get('date_origin') in ('current_date','received_at','first_import'))
+                if frozen_replacement:
+                    dialog, origin = _date(previous['dialog_date']), previous_evidence['date_origin']
+                if not dialog and year < today.year:
+                    mail = connection.execute("""SELECT m.received_at FROM inbound_mail_attachments a
+                        JOIN inbound_mail_messages m ON m.id=a.mail_message_id
+                        WHERE a.sha256=? ORDER BY m.received_at,m.id LIMIT 1""", (doc['sha256'],)).fetchone() if doc else None
+                    if mail and _date(mail['received_at']):
+                        dialog, origin = _date(mail['received_at']), 'received_at'
+                    elif doc and _date(doc['received_at']):
+                        dialog = _date(import_item['created_at'] if import_item else doc['received_at'])
+                        origin = 'first_import' if import_item else 'received_at'
+                if not dialog and year < today.year and not doc:
+                    raise ValueError('Datum MAB fehlt; ursprünglicher Eingang oder erster Import ist nicht belegt.')
+                if not dialog:
+                    # Keep an already exported replacement stable across repeated exports.
+                    previous = prior[0] if prior else None
+                    old_evidence = _object(previous['evidence_json']) if previous and 'evidence_json' in previous.keys() else {}
+                    if old_evidence.get('original_dialog_date') == original_date and old_evidence.get('date_origin') == 'current_date':
+                        dialog = _date(previous['dialog_date'])
+                    else:
+                        dialog = _date(block.get('dialog_date')) if origin == 'current_date' else today
+                    dialog = dialog or today
+                    origin = 'current_date'
+                if dialog > today:
+                    raise ValueError('Das belegte Ersatzdatum liegt in der Zukunft; Eingang prüfen.')
+            evidence = dict(original_period_start=original_start, original_period_end=original_end,
+                original_dialog_date=original_date, date_origin=origin,
+                entry_date=entry, exit_date=exit_date, review_year=year,
+                source_sha256=doc['sha256'] if doc else '',
+                period_normalized=(str(original_start)!=start.isoformat() or str(original_end)!=end.isoformat()))
+            values = dict(personal_number=_required_integer(pn,'Personalnummer',pn), assessment_type=1,
+                it9075_start=start,it9075_end=end,
+                employment_assignment=_required_integer(assignment,'Ans.',pn),dialog_date=dialog,
+                assessment_period_start=start,assessment_period_end=end,overall_rating=rating)
+            version = hashlib.sha256(json.dumps(values,default=str,sort_keys=True).encode()).hexdigest()
+            row = SapUploadRow(**values,dialog_event_id=case['event_db_id'],case_id=case['case_id'],
+                source_document_id=doc['id'] if doc else None,source_version=version,
+                evidence_json=json.dumps(evidence,ensure_ascii=False,sort_keys=True),
+                correction_of=prior[0]['id'] if prior else None)
+            item['evidence'] = evidence
+            same = next((old for old in prior if old['source_version']==version or (
+                old['overall_rating']==rating and old['dialog_date']==dialog.isoformat()
+                and old['assessment_period_start']==start.isoformat() and old['assessment_period_end']==end.isoformat()
+                and int(old['employee_pn'])==values['personal_number']
+                and int(old['employment_assignment'])==values['employment_assignment'])), None)
+            if prior:
+                item.update(batch_id=prior[0]['batch_id'],exported_rating=prior[0]['overall_rating'],exported_version=prior[0]['source_version'])
+            if same:
+                item.update(state='exported',batch_id=same['batch_id'],reason='Diese Fassung ist bereits im gespeicherten Batch enthalten. Kein Nachweis einer Übernahme in SAP.')
+            else:
+                item.update(state='ready',export_row=row,correction=bool(prior),
+                    reason='Korrektur für Massenupload bereit.' if prior else 'Rückblick für SAP bereit; Ausblick und Scan werden separat verfolgt.')
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            item.update(state='attention',reason=str(exc))
+    return decisions
 
-    leading_keys = {
-        (str(case["employee_pn"]), str(case["employment_assignment"] or "").strip())
-        for case, _payload, _scope in review_candidates if case["sap_leading"]
-    }
-    unresolved_keys = {
-        (str(case["employee_pn"]), str(case["employment_assignment"] or "").strip())
-        for case, _payload, _scope in review_candidates
-        if not case["sap_leading"]
-    } - leading_keys
-    if unresolved_keys:
-        pn, assignment = sorted(unresolved_keys)[0]
-        raise ValueError(
-            f"PN {pn}, Ans. {assignment or 'leer'}: Das führende SAP-Ereignis ist nicht festgelegt."
-        )
 
-    for case, payload, _scope in review_candidates:
-        if not case["sap_leading"]:
-            continue
-        pn = str(case["employee_pn"])
-
-        assignment = str(case["employment_assignment"] or "").strip()
-
-        if not case["entry_date"]:
-            raise ValueError(
-                f"PN {pn}: Eintrittsdatum fehlt; der SAP-Zeitraum kann nicht sicher geprüft werden."
-            )
-        period_start_text, period_end_text = bounded_review_period(
-            int(cycle["review_year"]), case["entry_date"], case["exit_date"]
-        )
-        period_start = date.fromisoformat(period_start_text)
-        period_end = date.fromisoformat(period_end_text)
-        review = payload.get("review") or {}
-        dialog_date = case["dialog_date"] or payload.get("dialog_date")
-        overall_rating = case["overall_rating_code"] or review.get("overall_rating")
-
-        source_version = case["source_document_sha"] or hashlib.sha256(
-            json.dumps(
-                {
-                    "case_id": case["case_id"],
-                    "source_document_sha": case["source_document_sha"] or "",
-                    "data_json": case["data_json"],
-                    "official_scope": case["official_scope"],
-                    "employment_assignment": assignment,
-                    "dialog_date": dialog_date,
-                    "overall_rating": overall_rating,
-                    "period_start": period_start.isoformat(),
-                    "period_end": period_end.isoformat(),
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest()
-        rows.append(
-            SapUploadRow(
-                personal_number=_required_integer(pn, "Personalnummer", pn),
-                assessment_type=1,
-                it9075_start=period_start,
-                it9075_end=period_end,
-                employment_assignment=_required_integer(assignment, "Ans.", pn),
-                dialog_date=_required_iso_date(dialog_date, "Datum MAB", pn),
-                assessment_period_start=period_start,
-                assessment_period_end=period_end,
-                overall_rating=_rating_code(overall_rating, pn),
-                dialog_event_id=int(case["dialog_event_id"]),
-                case_id=case["case_id"],
-                source_document_id=case["source_document_id"],
-                source_version=source_version,
-            )
-        )
-
+def collect_sap_upload_rows(connection, cycle_id, *, _case_id=None):
+    decisions = inspect_sap_upload(connection,cycle_id)
+    rows = [r['export_row'] for r in decisions if r['state']=='ready' and (_case_id is None or r['case_id']==_case_id)]
     if not rows:
-        raise ValueError("Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.")
+        raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
     return rows
 
 
@@ -266,7 +313,13 @@ def write_sap_upload(
             cell.number_format = "DD.MM.YYYY" if column in {3, 4, 6, 7, 8} else style["number_format"]
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    workbook.save(output_path)
+    temporary = output_path.with_name('.'+output_path.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        workbook.save(temporary)
+        temporary.replace(output_path)
+    finally:
+        workbook.close()
+        temporary.unlink(missing_ok=True)
     return output_path
 
 
@@ -309,9 +362,9 @@ def _create_sap_upload_batch(
         f"SAP_Massenupload_MD_{cycle['review_year']}_{timestamp}_{token}.xlsx"
     )
     rows = collect_sap_upload_rows(connection, cycle_id)
-    write_sap_upload(rows, template_path, output_path)
-    file_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
     try:
+        write_sap_upload(rows, template_path, output_path)
+        file_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
         cursor = connection.execute(
             """
             INSERT INTO sap_export_batches (
@@ -331,8 +384,8 @@ def _create_sap_upload_batch(
                     batch_id, dialog_event_id, case_id, source_document_id,
                     source_version, employee_pn, employment_assignment,
                     assessment_type, it9075_start, it9075_end, dialog_date,
-                    assessment_period_start, assessment_period_end, overall_rating
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    assessment_period_start, assessment_period_end, overall_rating, evidence_json, correction_of
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     batch_id, row.dialog_event_id, row.case_id, row.source_document_id,
@@ -340,7 +393,7 @@ def _create_sap_upload_batch(
                     str(row.employment_assignment), row.assessment_type,
                     row.it9075_start.isoformat(), row.it9075_end.isoformat(),
                     row.dialog_date.isoformat(), row.assessment_period_start.isoformat(),
-                    row.assessment_period_end.isoformat(), row.overall_rating,
+                    row.assessment_period_end.isoformat(), row.overall_rating, row.evidence_json, row.correction_of,
                 ),
             )
         if request_key:
@@ -395,19 +448,27 @@ def get_sap_export_batch(connection: sqlite3.Connection, batch_id: int) -> sqlit
 from .outlook_lock import serialized_goal_delivery
 
 @serialized_goal_delivery
-def create_sap_upload_batch(connection, *, expected_fingerprint=None, request_key='', **values):
-    if expected_fingerprint is None:
-        return _create_sap_upload_batch(connection,**values)
+def create_sap_upload_batch(connection, *, expected_fingerprint=None, request_key='',
+                            corrections_checked=False, **values):
     connection.execute('BEGIN IMMEDIATE')
     try:
-        previous=connection.execute("SELECT object_id FROM audit_log WHERE action='sap_export_reviewed' AND json_extract(details_json,'$.request_key')=?",(request_key,)).fetchone()
-        if previous:
-            batch=dict(get_sap_export_batch(connection,int(previous[0])));connection.rollback()
-            return {**batch,'path':Path(batch['stored_path'])}
+        if request_key:
+            previous = connection.execute("""SELECT object_id FROM audit_log
+                WHERE action='sap_export_reviewed' AND json_extract(details_json,'$.request_key')=?""",
+                (request_key,)).fetchone()
+            if previous:
+                batch = dict(get_sap_export_batch(connection,int(previous[0])))
+                connection.rollback()
+                return {**batch,'path':Path(batch['stored_path'])}
         from .export_closure_views import export_plan
-        plan=export_plan(connection,values['cycle_id'])
-        if plan['fingerprint']!=expected_fingerprint:raise ValueError('Die Exportgrundlage hat sich inzwischen geändert. Bitte die Vorschau erneut prüfen.')
-        if plan['error'] or not plan['ready']:raise ValueError(plan['error'] or 'Es liegen keine neuen exportierbaren Rückblicke vor.')
+        plan = export_plan(connection,values['cycle_id'])
+        if expected_fingerprint is not None and plan['fingerprint'] != expected_fingerprint:
+            raise ValueError('Die Exportgrundlage hat sich inzwischen geändert. Bitte die Vorschau erneut prüfen.')
+        if not plan['ready']:
+            raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
+        if any(r['correction'] for r in plan['rows']) and not corrections_checked:
+            raise ValueError('Bitte die erneute Übermittlung der Korrekturen ausdrücklich bestätigen.')
         return _create_sap_upload_batch(connection,request_key=request_key,**values)
     except Exception:
-        connection.rollback();raise
+        connection.rollback()
+        raise

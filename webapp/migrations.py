@@ -12,7 +12,7 @@ def migrate(connection):
         sql = path.read_text(encoding='utf-8')
         digest = hashlib.sha256(sql.encode()).hexdigest()
         foreign_keys = connection.execute('PRAGMA foreign_keys').fetchone()[0]
-        rebuild = path.stem == '004_sap_staging'
+        rebuild = path.stem in ('004_sap_staging', '014_sap_export_versions')
         if rebuild:
             # SQLite requires this outside the transaction for a table rebuild.
             # References are checked before committing, then enforcement restored.

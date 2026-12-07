@@ -3,7 +3,7 @@ import json
 from dataclasses import asdict
 from . import sap_export,part_changes,part_responsibilities as parts,person_display,hr_workflow
 
-LABELS={'ready':'Im neuen Batch','attention':'Zuerst klären','waiting':'Rückblick noch offen','exported':'Bereits bereitgestellt','excluded':'Nicht im neuen Batch'}
+LABELS={'ready':'Im neuen Batch','attention':'Zuerst klären','waiting':'Rückblick noch offen','exported':'Bereits exportiert','excluded':'Nicht im neuen Batch'}
 
 
 def packed(value):
@@ -13,48 +13,22 @@ def packed(value):
 def export_plan(db,cycle_id):
     cycle=db.execute('SELECT * FROM cycles WHERE id=?',(cycle_id,)).fetchone()
     if not cycle:raise LookupError('Durchlauf nicht gefunden.')
-    rows=[dict(r) for r in db.execute('''SELECT c.*,e.first_name,e.last_name,e.entry_date,e.exit_date,e.position,
-        d.id AS event_db_id,d.status AS event_status,d.sap_leading,d.event_type,
-        s.batch_id,s.source_version AS exported_version,s.overall_rating AS exported_rating,
-        (SELECT sha256 FROM official_documents od WHERE od.case_id=c.case_id AND od.document_kind='review' AND od.is_current=1
-         ORDER BY CASE od.variant WHEN 'digital' THEN 0 ELSE 1 END,od.id DESC LIMIT 1) AS document_sha
-        FROM dialog_cases c JOIN employees e ON e.pn=c.employee_pn LEFT JOIN dialog_events d ON d.legacy_case_id=c.case_id
-        LEFT JOIN sap_export_rows s ON s.dialog_event_id=d.id WHERE c.cycle_id=? ORDER BY e.last_name,e.first_name,c.case_id''',(cycle_id,))]
-    error='';ready=[]
-    try:ready=sap_export.collect_sap_upload_rows(db,cycle_id)
-    except ValueError as exc:
-        if str(exc)!='Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.':error=str(exc)
-    by_case={r.case_id:packed(asdict(r)) for r in ready}
+    rows=sap_export.inspect_sap_upload(db,cycle_id)
+    ready=[]
     for row in rows:
-        row.update(state='excluded',reason='',export_row=None,part=None)
+        if row['export_row']:
+            row['export_row']=packed(asdict(row['export_row']))
+            ready.append(row['export_row'])
+        row['part']=None
         try:
             row['part']=parts.resolve(db,row['case_id'],'review')
             row['manager_pn']=row['part']['manager_pn'];row['manager_name']=row['part']['manager_name']
         except ValueError:row['manager_name']='Keine Rückblickzuständigkeit'
-        try:payload=json.loads(row['data_json'] or '{}')
-        except (ValueError,TypeError):payload={};row['reason']='Gespeicherter MD-Datensatz ist ungültig.'
-        scope=row['official_scope'] or payload.get('scope','')
-        if not row['active'] or row['event_status']=='cancelled':row['reason']='Auftrag nicht mehr vorgesehen; Nachweise bleiben erhalten.'
-        elif row['batch_id']:
-            row.update(state='exported',reason='Im gespeicherten Batch erfasst. Das ist kein Nachweis einer Verarbeitung in SAP.')
-            if row['document_sha'] and row['document_sha']!=row['exported_version']:row['reason']+=' Die heutige Dokumentfassung weicht ab; Korrektur im SAP-Zielprozess separat klären.'
-        elif row['status']=='vollstaendig' and row['reason']:
-            row['state']='attention'
-        elif row['status']!='vollstaendig':row.update(state='waiting',reason='Der Gesprächsfall ist noch nicht vollständig abgeschlossen. Rücklauf und Dossierübergabe prüfen.')
-        elif scope not in ('full','review_only') or (payload.get('review') or {}).get('conducted')=='nein':row['reason']='Kein durchgeführter SAP-relevanter Rückblick.'
-        elif row['case_id'] in by_case:row.update(state='ready',reason='Wird in den neuen Batch aufgenommen.',export_row=by_case[row['case_id']])
-        else:
-            try:
-                candidate=sap_export.collect_sap_upload_rows(db,cycle_id,_case_id=row['case_id'])
-                row.update(state='ready',reason='Daten dieses Rückblicks sind bereit; vor der Batch-Erstellung die übrigen Klärungen erledigen.',export_row=packed(asdict(candidate[0])))
-            except ValueError as exc:
-                message=str(exc).replace('PN '+row['employee_pn']+': ','')
-                if not row['sap_leading'] and not error:row['reason']='Ein anderer Rückblick dieser Anstellung ist für diesen Batch massgebend.'
-                else:row.update(state='attention',reason=message)
+    error=''
+    if not ready:
+        error='; '.join(r['first_name']+' '+r['last_name']+': '+r['reason'] for r in rows if r['state']=='attention')
     person_display.enrich(db,rows)
-    for row in rows:
-        if error.startswith('PN '+row['employee_pn']):error=error.replace('PN '+row['employee_pn'],row['first_name']+' '+row['last_name'],1);break
-    value={'cycle':dict(cycle),'rows':rows,'ready':packed([asdict(r) for r in ready]),'error':error,
+    value={'cycle':dict(cycle),'rows':rows,'ready':ready,'error':error,
         'counts':{k:sum(r['state']==k for r in rows) for k in LABELS}}
     value['fingerprint']=part_changes.digest(value)
     return value

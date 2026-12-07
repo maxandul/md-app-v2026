@@ -26,7 +26,9 @@ Arbeitszweig: `feat/md-versandetappen` (veröffentlicht als `bc28e1c`, Draft-PR 
 Der Dateibaum entspricht exakt dem lokal freigegebenen Commit `6c16e96`. Paket 7
 baut darauf auf, Arbeitszweig: `feat/md-probezeitanfrage` (Commit `4659105`,
 Draft-PR #34). Paket 8 baut darauf auf, Arbeitszweig:
-`feat/md-jahresabschluss-feedback`. Alle acht Pakete sind noch nicht in `main`.
+`feat/md-jahresabschluss-feedback` (Commit `511f989`, Draft-PR #35). Paket 9
+baut darauf auf, Arbeitszweig: `feat/md-sap-export`. Alle neun Pakete sind noch
+nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -156,37 +158,39 @@ Kampagnenabschluss und Abschluss der Feedbacksammlung sind getrennte Entscheide.
 
 Details und Grenzen: [Paketbericht](UMSETZUNG_08_JAHRESABSCHLUSS_FEEDBACK.md).
 
-## Nächstes Paket: SAP-Export
+## Paket 9: SAP-Export
 
-1. Abschnitte 3, 5, 6 und 9 der Fachgrundlage lesen und den vorhandenen
-   `sap_export`-Collector samt Exportvorschau und Nachweisen prüfen.
-2. SAP-Bereitschaft ausschliesslich am massgebenden Rückblick bestimmen.
-   Fehlender Ausblick oder Unterschriftenscan darf einen eindeutigen Rückblick
-   nicht zurückhalten. Ein Verzicht liefert keine SAP-Beurteilung.
-3. Ausschlussgründe zeilenweise anzeigen. Ein unklarer Rückblick darf andere
-   eindeutige Rückblicke nicht aus dem gesamten Export zurückhalten.
-4. Fachlich bestätigte Normalisierung der Beurteilungszeiträume aus Jahr,
-   Eintritt und Austritt umsetzen. Originalwert und abgeleiteter Wert erhalten.
-   Die Herkunft eingesetzter Gesprächsdaten belegen: aktuelles Datum bzw.
-   ursprünglicher Eingang/erster Import beim historischen Rückblick.
-5. Eindeutige Rückblicke verschiedener Jahre, Korrekturen nach einem Export und
-   die erneute Version derselben Beurteilung prüfen. Gleiche Fassung nie doppelt
-   exportieren; eine korrigierte Fassung muss ausdrücklich erneut exportierbar
-   sein. Ein erzeugtes Excel bestätigt keine tatsächliche Übernahme in SAP.
-6. Typisierte Excel-Ausgabe, Vorschau, Nachweise und Wiederaufnahme prüfen.
-   Auswertung mit echten gegenüber ersetzten Gesprächsdaten bleibt anschliessend
-   ein eigenes Paket. Einen getesteten Haltepunkt schaffen.
+Umgesetzt ist die SAP-Bereitschaft je massgebendem Rückblick, unabhängig von
+Ausblick, Scan und Roboterablage. Klärfälle haben zeilenweise Gründe und halten
+andere bereite Zeilen nicht zurück. Gültige Teilzeiträume bleiben erhalten;
+Normalisierung und eingesetzte Gesprächsdaten werden mit Originalwerten und
+Herkunft in Vorschau und Exportnachweis gespeichert. Korrekturen zeigen die
+frühere Beurteilung und verlangen die ausdrückliche erneute Freigabe.
+Gleiche SAP-Fassungen werden nicht nochmals exportiert. Migration 014 erhält
+bestehende Batches und Zeilen; Download und bestätigte Wiederholung verwenden
+den gespeicherten, hashgeprüften Batch. Arbeitsliste und Abschluss verwenden
+dieselbe SAP-Prüfung. Eine Excel-Datei belegt weiterhin keinen SAP-Import.
 
-Die Grenzen aus Paket 4 bleiben offen: unbekannte Kopfvarianten, beliebige
-Bildscans, vollständige Trennung auswertungsbezogener Freitextprobleme von der
-Datenübernahme sowie SAP-Normalisierung und Ersatzdaten. Vor einer Erweiterung
-der Automatik neue fiktive Varianten mit den bestätigten Fachregeln prüfen.
+Details und Grenzen: [Paketbericht](UMSETZUNG_09_SAP_EXPORT.md).
+
+## Nächstes Paket: Auswertung und Gesamtbedienung
+
+1. Abschnitte 3, 6, 7 und 9 der Fachgrundlage und die Export-Herkunft aus Paket 9
+   lesen. Tatsächliche gegenüber bereits beim Import eingesetzten Gesprächsdaten
+   trennen. Ersatzdaten erzeugen weder Gesprächsmonat noch scheinbares Gesprächspaar.
+2. OE der Gesprächsteile und die Bezugsmenge der Kennzahlen prüfen; Gesprächswunsch
+   als solchen beschriften. Wörter statt Zeichen berechnen, fehlend gegenüber null
+   erhalten und vorhandene Auswertungen passend weiterverwenden.
+3. Fallfinden, Eingänge, Jahresübersicht, Export und Auswertungen mit mehr als
+   1'000 fiktiven Fällen prüfen. Filter, Seiten und Rückwege erhalten.
+4. Einen überprüfbaren Haltepunkt schaffen. Offene Formularvarianten, Bildscans und
+   Freitext-/Importgrenzen ausdrücklich dokumentieren; reale Windows-/Outlook-/SAP-
+   und RPA-Abnahme nicht durch Offline-Tests als erledigt darstellen.
 
 ## Danach folgende Pakete
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| SAP | Rückblick unabhängig von Ausblick/Scan exportieren, zeilenweise Ausschlussgründe, Korrekturen, Periodennormalisierung, belegte Ersatzdaten. |
 | Auswertung und Gesamtbedienung | OE des Gesprächsteils, korrekte Bezugsgrössen, Wörter statt Zeichen, echte Gesprächsdaten, Test mit mehr als 1'000 Fällen. |
 
 Die Paketgrössen dürfen anhand der tatsächlichen Abhängigkeiten angepasst
@@ -217,6 +221,9 @@ werden. Offene Funktionen nie als erledigt darstellen.
 - Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
   `tests/test_mail_forwards.py`, `tests/test_outlook_forward.py`;
   bestehende Rücklauf- und Migrationsprüfungen weiterverwenden.
+- SAP: `services/sap_export.py`, `services/export_closure_views.py`,
+  `export_routes.py`, `templates/export_work/*`; Migration 014 und
+  `tests/test_sap_export_workflow.py`.
 - Gesamtprüfung: `python scripts/run_tests_offline.py tests -q --tb=short`.
 
 Outlook-COM, S/MIME, echte Postfachverschiebung und der produktive RPA-Ordner
@@ -225,8 +232,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-jahresabschluss-feedback.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_08_JAHRESABSCHLUSS_FEEDBACK.md
-> sowie die Fachgrundlage. Pakete 1 bis 8 bauen aufeinander auf und sind noch
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-sap-export.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_09_SAP_EXPORT.md
+> sowie die Fachgrundlage. Pakete 1 bis 9 bauen aufeinander auf und sind noch
 > nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «SAP-Export» bis zu einem getesteten Haltepunkt um.
+> «Auswertung und Gesamtbedienung» bis zu einem getesteten Haltepunkt um.

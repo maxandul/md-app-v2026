@@ -30,6 +30,10 @@ def task_query(db, template_paths=None):
         if source_id not in cache:cache[source_id]=goal_queries.source_state(db,source_id,template_paths)
         return cache[source_id]
     db.create_function('hr_goal_state',1,state)
+    from .sap_export import inspect_sap_upload
+    sap_cycles = [str(c['id']) for c in db.execute('SELECT id FROM cycles')
+                  if any(r['state'] in ('ready','attention') for r in inspect_sap_upload(db,c['id']))]
+    sap_where = 'c.id IN ('+','.join(sap_cycles)+')' if sap_cycles else '0=1'
     statements=[
         task_select('Ziele','goal','s.id','Ziele / Folgeaktion bearbeiten',
             "COALESCE(p.first_name||' '||p.last_name,s.original_filename)",
@@ -73,7 +77,7 @@ def task_query(db, template_paths=None):
             'dialog_events d JOIN employment_assignments e ON e.id=d.employment_id JOIN persons p ON p.person_number=e.person_number',
             "d.cycle_id IS NULL AND d.status<>'cancelled'",stamp='d.created_at',person_number='e.person_number',org_unit='e.org_unit',year='d.review_year'),
         task_select('SAP-Export','sap_export','c.id','SAP-Export prüfen',"c.review_year||'/'||c.outlook_year",'cycles c',
-            "EXISTS(SELECT 1 FROM dialog_cases d JOIN dialog_events e ON e.legacy_case_id=d.case_id WHERE d.cycle_id=c.id AND d.status='vollstaendig' AND d.official_scope IN ('full','review_only') AND e.sap_leading=1 AND NOT EXISTS(SELECT 1 FROM sap_export_rows r WHERE r.dialog_event_id=e.id))",
+            sap_where,
             stamp='c.created_at',cycle_id='c.id',year='c.review_year')
     ]
     from .feedback_workflow import available as feedback_available

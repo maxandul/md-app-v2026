@@ -76,7 +76,7 @@ def closure_summary(db,cycle_id):
     result={
       'Offene Pflichtdokumente':count("SELECT COUNT(*) FROM document_obligations o JOIN dialog_events e ON e.id=o.dialog_event_id WHERE e.cycle_id=? AND e.status<>'cancelled' AND o.required=1 AND o.status NOT IN ('complete','waived')"),
       'Offene Dossierübergaben':pending_handoffs,
-      'Offene Word-Versandvorgänge':count("SELECT COUNT(*) FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.cycle_id=? AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='') AND COALESCE(d.status,'') NOT IN ('sent_confirmed','cancelled')"),
+      'Offene Word-Versandvorgänge':count("SELECT COUNT(*) FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.cycle_id=? AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')) AND COALESCE(d.status,'') NOT IN ('sent_confirmed','cancelled')"),
       'Noch nicht exportierte vollständige Rückblicke':count("SELECT COUNT(*) FROM dialog_cases c JOIN dialog_events e ON e.legacy_case_id=c.case_id WHERE c.cycle_id=? AND c.status='vollstaendig' AND c.official_scope IN ('full','review_only') AND e.sap_leading=1 AND c.overall_rating_code<>'' AND NOT EXISTS(SELECT 1 FROM sap_export_rows r WHERE r.dialog_event_id=e.id)"),
       'Ungebündelte Feedbacks':count('SELECT COUNT(*) FROM word_feedback_submissions WHERE cycle_id=? AND bundle_id IS NULL'),
       'Ungeprüfte PDFs (durchlaufübergreifend)':len(pending_pdfs(db)),
@@ -86,6 +86,9 @@ def closure_summary(db,cycle_id):
     if word_returns.available(db):
         result['Davon nur Word eingegangen – PDF ausstehend'] = count('SELECT COUNT(*) FROM hr_resolved_obligations o WHERE o.cycle_id=? AND '+word_returns.pending_sql())
         result['Word-Rückblicke mit offener Zuordnung (gesamt)'] = db.execute('SELECT COUNT(*) FROM hr_word_returns WHERE obligation_id IS NULL').fetchone()[0]
+    from .feedback_workflow import available as feedback_model
+    if feedback_model(db):
+        result['Offene Feedbackübergaben']=count("SELECT COUNT(*) FROM hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id WHERE b.cycle_id=? AND h.status<>'staged'")
     from .case_requirements import available as requirement_model
     if requirement_model(db):
         result['Offene Ausblickentscheide nach Probezeit']=count("SELECT COUNT(*) FROM hr_probation_outlook_options WHERE cycle_id=? AND decision IS NULL AND existing_case_id IS NULL")

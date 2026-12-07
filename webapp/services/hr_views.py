@@ -76,6 +76,11 @@ def task_query(db, template_paths=None):
             "EXISTS(SELECT 1 FROM dialog_cases d JOIN dialog_events e ON e.legacy_case_id=d.case_id WHERE d.cycle_id=c.id AND d.status='vollstaendig' AND d.official_scope IN ('full','review_only') AND e.sap_leading=1 AND NOT EXISTS(SELECT 1 FROM sap_export_rows r WHERE r.dialog_event_id=e.id))",
             stamp='c.created_at',cycle_id='c.id',year='c.review_year')
     ]
+    from .feedback_workflow import available as feedback_available
+    if feedback_available(db):
+        statements.append(task_select('Feedback','feedback_action','h.action_id','Feedbackübergabe fortsetzen',
+            "e.first_name||' '||e.last_name",'hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id JOIN employees e ON e.pn=b.manager_pn JOIN cycles c ON c.id=b.cycle_id',
+            "h.status<>'staged'",context='b.filename',cycle_id='b.cycle_id',manager_pn='b.manager_pn',year='c.review_year'))
     from .case_requirements import available
     if available(db):
         statements.append(task_select('Gesprächsteil','probation_outlook','p.id','Ausblick fürs Restjahr nach Probezeit entscheiden',
@@ -184,7 +189,7 @@ def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
         LEFT JOIN hr_return_status r ON r.document_id=d.id LEFT JOIN hr_return_handoffs h ON h.document_id=d.id
         WHERE d.is_current=1 AND NOT EXISTS(SELECT 1 FROM hr_return_evidence x WHERE x.legacy_document_id=d.id)
         UNION ALL SELECT b.id,'feedback',b.cycle_id,'',b.manager_pn,e.first_name||' '||e.last_name,b.created_at,b.filename,
-            'feedback_bundle',1,'Lokal bereitgestellt',c.review_year FROM feedback_bundles b
+            'feedback_bundle',COALESCE(fh.status,'staged')='staged',CASE WHEN COALESCE(fh.status,'staged')='staged' THEN 'Lokal bereitgestellt' ELSE 'Feedbackübergabe offen' END,c.review_year FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs fh ON fh.bundle_id=b.id
             JOIN employees e ON e.pn=b.manager_pn JOIN cycles c ON c.id=b.cycle_id
     ) SELECT * FROM rows WHERE 1=1"""
     params=[]

@@ -83,13 +83,18 @@ def inspect_feedback(path, filename=''):
             'feedback_fields': fields}
 
 
-def confirm_feedback(connection, import_id, *, cycle_id, manager_pn, fields, reason='', user_id=None):
+def confirm_feedback(connection, import_id, *, cycle_id, manager_pn, fields, reason='', user_id=None, handoff_dir=None, archive_dir=None):
     item = connection.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
     if not item or item['status'] != 'pending':
         raise ValueError('Dieses Feedback ist bereits verarbeitet oder nicht vorhanden.')
     if json.loads(item['parsed_json'])['data'].get('document_kind') != 'feedback':
         raise ValueError('Zuerst als Feedback zur Prüfung zuordnen.')
-    if not connection.execute('SELECT 1 FROM dialog_cases WHERE cycle_id=? AND manager_pn=?', (cycle_id,manager_pn)).fetchone():
+    from . import feedback_workflow as workflow
+    belongs=connection.execute("""SELECT 1 FROM employees e JOIN cycles c ON c.id=? WHERE e.pn=? AND (
+        EXISTS(SELECT 1 FROM dialog_cases dc WHERE dc.cycle_id=c.id AND dc.manager_pn=e.pn) OR
+        EXISTS(SELECT 1 FROM reporting_lines r WHERE r.sap_import_id=c.sap_import_id AND r.manager_pn=e.pn) OR
+        EXISTS(SELECT 1 FROM word_feedback_submissions s WHERE s.cycle_id=c.id AND s.manager_pn=e.pn))""",(cycle_id,manager_pn)).fetchone()
+    if not belongs:
         raise ValueError('Die Führungskraft gehört nicht zum gewählten Jahresprozess.')
     from .sap_staging import available as staged
     if not staged(connection) and connection.execute('SELECT status FROM cycles WHERE id=?',(cycle_id,)).fetchone()[0]=='abgeschlossen':
@@ -106,8 +111,17 @@ def confirm_feedback(connection, import_id, *, cycle_id, manager_pn, fields, rea
     connection.execute("""UPDATE word_pdf_imports SET status='imported',reviewed_json=?,review_note=?,reviewed_by=?,reviewed_at=? WHERE id=?""",
         (json.dumps(reviewed,ensure_ascii=False),reason,user_id,now(),import_id))
 
+    if workflow.available(connection) and connection.execute('SELECT 1 FROM hr_feedback_closures WHERE cycle_id=?',(cycle_id,)).fetchone():
+        if handoff_dir is None or archive_dir is None:
+            from flask import current_app
+            handoff_dir=Path(current_app.config['DOSSIER_HANDOFF_ROOT']);archive_dir=Path(current_app.config['STORAGE_ROOT'])/'feedback_bundles'
+        return workflow.queue_late(connection,import_id,handoff_dir=handoff_dir,archive_dir=archive_dir)
+
 
 def collections(connection):
+    from . import feedback_workflow as workflow
+    if workflow.available(connection):
+        return [g for c in connection.execute('SELECT id FROM cycles ORDER BY review_year DESC') for g in workflow.collections(connection,c['id'])]
     groups = connection.execute("""SELECT d.cycle_id,d.manager_pn,c.review_year,e.first_name,e.last_name,
         COUNT(DISTINCT CASE WHEN d.active=1 AND COALESCE(NULLIF(d.official_scope,''),d.suggested_scope) IN ('full','review_only') THEN d.employee_pn END) AS expected
         FROM dialog_cases d JOIN cycles c ON c.id=d.cycle_id JOIN employees e ON e.pn=d.manager_pn
@@ -126,6 +140,13 @@ def collections(connection):
 
 def bundle_feedback(connection, *, cycle_id, manager_pn, expected_ids, handoff_dir, archive_dir):
     """Freeze the reviewed selection; a later arrival becomes a separate addendum."""
+    from . import feedback_workflow as workflow
+    if workflow.available(connection):
+        value=workflow.plan(connection,cycle_id,mode='individual',manager_pn=manager_pn)
+        if value['groups'][0]['ids']!=expected_ids:raise ValueError('Die Sammlung hat sich geändert. Bitte erneut prüfen.')
+        action=workflow.prepare(connection,cycle_id,mode='individual',manager_pn=manager_pn,expected=value['fingerprint'],request_key=uuid.uuid4().hex,handoff_dir=handoff_dir,archive_dir=archive_dir)
+        workflow.resume(connection,action)
+        return connection.execute('SELECT bundle_id FROM hr_feedback_handoffs WHERE action_id=?',(action,)).fetchone()[0]
     connection.execute('BEGIN IMMEDIATE')
     destination = None
     archive = None
@@ -142,7 +163,7 @@ def bundle_feedback(connection, *, cycle_id, manager_pn, expected_ids, handoff_d
         manager = connection.execute('SELECT * FROM employees WHERE pn=?',(manager_pn,)).fetchone()
         count = connection.execute('SELECT COUNT(*) FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?',(cycle_id,manager_pn)).fetchone()[0]
         suffix = '' if not count else f'_Nachtrag_{count+1}'
-        filename = f"Feedback_{cycle['review_year']}_{_filename_part(manager['last_name'])}_{_filename_part(manager['first_name'])}_{_filename_part(manager_pn)}{suffix}.pdf"
+        filename = f"Feedback_{cycle['review_year']}_{_filename_part(manager['last_name'])}_{_filename_part(manager['first_name'])}{suffix}_{_filename_part(manager_pn)}.pdf"
         handoff_dir.mkdir(parents=True,exist_ok=True); archive_dir.mkdir(parents=True,exist_ok=True)
         archive = archive_dir / (uuid.uuid4().hex + '.pdf')
         writer = PdfWriter()

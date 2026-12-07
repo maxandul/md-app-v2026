@@ -49,6 +49,7 @@ def task_link(row):
     if target=='part':
         part=get_db().execute('SELECT case_id,document_kind FROM hr_resolved_obligations WHERE id=?',(key,)).fetchone()
         return url_for('parts.detail',case_id=part['case_id'],kind=part['document_kind'],back=request.full_path)
+    if target=='feedback_action':return url_for('year_end.action',action_id=row['record_id'])
     if target=='feedback':return url_for('main.feedback_collection',cycle_id=row['cycle_id'],manager_pn=row['manager_pn'])
     if target=='sap_export':return url_for('main.sap_exports',cycle_id=row['cycle_id'])
     return url_for('main.dispatch',cycle_id=row['cycle_id'])

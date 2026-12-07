@@ -1,11 +1,12 @@
 # Umbau ab 6. Dezember 2026
 
-Pakete 1 bis 7 bauen aufeinander auf und sind noch nicht in `main`.
+Pakete 1 bis 8 bauen aufeinander auf und sind noch nicht in `main`.
 Zusätzlich zur Postfach- und Rücklaufverarbeitung sind Fallpflichtentscheide,
 Restjahr-Ausblicke nach eingegangenem Probezeitrückblick und Versandetappen je
 Gesprächsteil umgesetzt. Neu führt die bestätigte Probezeitanfrage bis zu den
 gemeinsamen Unterlagen und zum gespeicherten Versandvorgang. Aktueller Zweig:
-`feat/md-probezeitanfrage`.
+`feat/md-jahresabschluss-feedback`. Jahresabschluss und Feedbackfreigabe sind
+mit eigener, wiederaufnehmbarer Roboterbereitstellung ergänzt.
 [Umsetzungsstand, Grenzen und Folgeauftrag](docs/START_HIER_MD_App_2026.md).
 Die nachfolgenden Angaben dokumentieren den vorherigen Standardbetrieb.
 

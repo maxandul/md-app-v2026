@@ -97,7 +97,7 @@ class WordFeedbackTest(unittest.TestCase):
         late=self.stage(name='Person Drei');self.confirm(late)
         client.post(url,data={'checked':'yes','import_id':str(late)})
         after=self.db.execute('SELECT * FROM feedback_bundles ORDER BY id DESC').fetchone()
-        self.assertIn('_Nachtrag_2.pdf',after['filename'])
+        self.assertIn('_Nachtrag_2_111116.pdf',after['filename'])
         self.assertEqual(after['submission_count'],1)
 
     def test_named_feedback_is_queued_and_cannot_close_early(self):

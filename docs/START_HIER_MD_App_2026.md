@@ -24,8 +24,9 @@ Arbeitszweig: `feat/md-ruecklauf-zuordnung` (Commit `cdd529f`). Paket 5 baut dar
 Arbeitszweig: `feat/md-fallpflichten-entscheidungen` (Commit `b11bc38`). Paket 6 baut darauf auf,
 Arbeitszweig: `feat/md-versandetappen` (veröffentlicht als `bc28e1c`, Draft-PR #33).
 Der Dateibaum entspricht exakt dem lokal freigegebenen Commit `6c16e96`. Paket 7
-baut darauf auf, Arbeitszweig: `feat/md-probezeitanfrage`. Alle sieben Pakete sind
-noch nicht in `main`.
+baut darauf auf, Arbeitszweig: `feat/md-probezeitanfrage` (Commit `4659105`,
+Draft-PR #34). Paket 8 baut darauf auf, Arbeitszweig:
+`feat/md-jahresabschluss-feedback`. Alle acht Pakete sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -135,19 +136,46 @@ die nötige ausdrückliche Entscheidung. Ein SAP-Stichtag wird kein Ereignisdatu
 Details, Abnahmen und verbleibende Grenzen:
 [Paketbericht](UMSETZUNG_07_PROBEZEITANFRAGE.md).
 
-## Nächstes Paket: Jahresabschluss und Feedbacks
+## Paket 8: Jahresabschluss und Feedbacks
 
-1. Abschnitte 4, 5, 6 und 9 der Fachgrundlage und den aktuellen Paketbericht lesen.
-2. Rücklaufstand nach der OE des Gesprächsteils, vorhandene Filter und
-   Sammelaktionen zu einem durchgehenden Arbeitsweg für HR zusammenführen.
-   Ein Verzicht im Rückblick darf einen offenen Ausblick nicht verdecken.
-3. **Feedbacks bündeln und ablegen:** Übersicht je Führungskraft mit vorhandenem
-   und erwartetem Umfang, Sammelaktion nur für vollständige Sammlungen,
-   Einzelaktion auch für unvollständige. Spätere Eingänge einmalig bündeln.
-4. Freigabe/Abschluss und Nachträge so führen, dass erneutes Einlesen keine
-   zusätzliche Datei erzeugt. Roboternamen enden auf der PN der Führungskraft.
-5. Mit fiktiven Fällen bedienen und passenden Regressionen abschliessen.
-   SAP-Normalisierung und Auswertung bleiben eigene Folgepakete.
+Umgesetzt ist **Start → Jahresabschluss und Feedbacks** mit einem Fallstand nach
+Formular-OE, Fallfilter «Fälle mit Verzicht», sichtbaren weiteren Gesprächsteilen
+und Einzel- bzw. seitenübergreifender Erinnerungsvorschau. Ein Verzicht im
+Rückblick verdeckt keinen offenen Ausblick. Explizit ausgewählte Erinnerungen
+sind auch vor der Frist möglich; unzugeordnete Feedbacks halten andere Fälle
+nicht zurück. Die eigentliche Zustellung und Versandbestätigung bleiben getrennt.
+
+Für Feedback gibt es die Übersicht je Führungskraft und Durchlauf, eine
+Vorschau für vollständige Sammlungen, die Einzelaktion für unvollständige
+Sammlungen und den eigenen Abschluss der gesamten Feedbacksammlung. Spätere
+zugeordnete Feedbacks werden einzeln bereitgestellt, auch bei Führungskräften
+ohne frühere Eingänge. Jede Originaldatei wird einmal zugeordnet und jede
+Übergabe hat einen eigenen, wiederaufnehmbaren Nachweis. Nach unklarem Ausgang
+wird vor einem erneuten Kopieren der tatsächliche Roboterstand geklärt.
+Kampagnenabschluss und Abschluss der Feedbacksammlung sind getrennte Entscheide.
+
+Details und Grenzen: [Paketbericht](UMSETZUNG_08_JAHRESABSCHLUSS_FEEDBACK.md).
+
+## Nächstes Paket: SAP-Export
+
+1. Abschnitte 3, 5, 6 und 9 der Fachgrundlage lesen und den vorhandenen
+   `sap_export`-Collector samt Exportvorschau und Nachweisen prüfen.
+2. SAP-Bereitschaft ausschliesslich am massgebenden Rückblick bestimmen.
+   Fehlender Ausblick oder Unterschriftenscan darf einen eindeutigen Rückblick
+   nicht zurückhalten. Ein Verzicht liefert keine SAP-Beurteilung.
+3. Ausschlussgründe zeilenweise anzeigen. Ein unklarer Rückblick darf andere
+   eindeutige Rückblicke nicht aus dem gesamten Export zurückhalten.
+4. Fachlich bestätigte Normalisierung der Beurteilungszeiträume aus Jahr,
+   Eintritt und Austritt umsetzen. Originalwert und abgeleiteter Wert erhalten.
+   Die Herkunft eingesetzter Gesprächsdaten belegen: aktuelles Datum bzw.
+   ursprünglicher Eingang/erster Import beim historischen Rückblick.
+5. Eindeutige Rückblicke verschiedener Jahre, Korrekturen nach einem Export und
+   die erneute Version derselben Beurteilung prüfen. Gleiche Fassung nie doppelt
+   exportieren; eine korrigierte Fassung muss ausdrücklich erneut exportierbar
+   sein. Ein erzeugtes Excel bestätigt keine tatsächliche Übernahme in SAP.
+6. Typisierte Excel-Ausgabe, Vorschau, Nachweise und Wiederaufnahme prüfen.
+   Auswertung mit echten gegenüber ersetzten Gesprächsdaten bleibt anschliessend
+   ein eigenes Paket. Einen getesteten Haltepunkt schaffen.
 
 Die Grenzen aus Paket 4 bleiben offen: unbekannte Kopfvarianten, beliebige
 Bildscans, vollständige Trennung auswertungsbezogener Freitextprobleme von der
@@ -158,7 +186,6 @@ der Automatik neue fiktive Varianten mit den bestätigten Fachregeln prüfen.
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| Jahresabschluss und Feedbacks | Rücklaufstand je Gesprächsteil/OE, Filter, Sammelaktionen, Bündelungen, Abschluss und Nachträge. |
 | SAP | Rückblick unabhängig von Ausblick/Scan exportieren, zeilenweise Ausschlussgründe, Korrekturen, Periodennormalisierung, belegte Ersatzdaten. |
 | Auswertung und Gesamtbedienung | OE des Gesprächsteils, korrekte Bezugsgrössen, Wörter statt Zeichen, echte Gesprächsdaten, Test mit mehr als 1'000 Fällen. |
 
@@ -180,7 +207,11 @@ werden. Offene Funktionen nie als erledigt darstellen.
   Etappenkennung im Manifest; keine neue Migration.
 - Probezeitanfragen: `probation_request_routes.py`, `services/probation_requests.py`,
   `probation_requests/*.html`, `tests/test_probation_requests.py`.
-- Additive Migrationen: `007_mail_scans.sql` bis `012_probation_requests.sql`.
+- Jahresabschluss: `year_end_routes.py`, `services/year_end.py`,
+  `templates/year_end/*.html`, `tests/test_feedback_workflow.py`.
+- Feedback: `services/feedback_workflow.py`, `word_feedback.py`; durable
+  Bereitstellung getrennt von der bestätigten Zuordnung.
+- Additive Migrationen: `007_mail_scans.sql` bis `013_feedback_closure.sql`.
 - Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
   `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
 - Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
@@ -194,8 +225,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-probezeitanfrage.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_07_PROBEZEITANFRAGE.md
-> sowie die Fachgrundlage. Pakete 1 bis 7 bauen aufeinander auf und sind noch
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-jahresabschluss-feedback.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_08_JAHRESABSCHLUSS_FEEDBACK.md
+> sowie die Fachgrundlage. Pakete 1 bis 8 bauen aufeinander auf und sind noch
 > nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «Jahresabschluss und Feedbacks» bis zu einem getesteten Haltepunkt um.
+> «SAP-Export» bis zu einem getesteten Haltepunkt um.

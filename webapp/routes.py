@@ -2116,10 +2116,14 @@ def feedback_review(import_id):
                 flash('Prüfstand gespeichert.','success')
             elif action=='confirm':
                 if request.form.get('checked')!='yes': raise ValueError('Bitte Führungskraft, Jahr und Inhalte am Original prüfen und bestätigen.')
-                word_feedback.confirm_feedback(connection,import_id,cycle_id=int(reviewed['cycle_id']),manager_pn=reviewed['manager_pn'],fields=reviewed['feedback_fields'],reason=reason,user_id=g.user['id'] if g.user else None)
+                late_bundle=word_feedback.confirm_feedback(connection,import_id,cycle_id=int(reviewed['cycle_id']),manager_pn=reviewed['manager_pn'],fields=reviewed['feedback_fields'],reason=reason,user_id=g.user['id'] if g.user else None,handoff_dir=_handoff_dir(),archive_dir=_storage_dir('feedback_bundles'))
                 workflow.advance_pdf(connection,import_id); connection.commit()
                 audit('feedback_confirmed','word_pdf_import',str(import_id),cycle_id=reviewed['cycle_id'],manager_pn=reviewed['manager_pn'])
-                flash('Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
+                if late_bundle:
+                    from .services.feedback_workflow import publish
+                    status=publish(connection,late_bundle)
+                    flash('Spätes Feedback einzeln im Roboterordner bereitgestellt.' if status=='staged' else 'Feedback übernommen; Einzelübergabe offen. Unter Jahresabschluss → Feedbacks fortsetzen.','success' if status=='staged' else 'error')
+                else:flash('Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
             else: raise ValueError('Unbekannte Aktion.')
             return redirect(url_for('main.feedback_review',import_id=import_id))
         except (ValueError,LookupError) as exc:
@@ -2139,6 +2143,9 @@ def feedback_collection(cycle_id,manager_pn):
             ids=[int(value) for value in request.form.getlist('import_id')]
             bundle_id=word_feedback.bundle_feedback(connection,cycle_id=cycle_id,manager_pn=manager_pn,expected_ids=ids,handoff_dir=_handoff_dir(),archive_dir=_storage_dir('feedback_bundles'))
             audit('feedback_bundle_created','feedback_bundle',str(bundle_id),cycle_id=cycle_id,manager_pn=manager_pn)
+            from .services import feedback_workflow as feedback_flow
+            if feedback_flow.available(connection):
+                return redirect(url_for('year_end.feedback',cycle_id=cycle_id))
             flash('Feedback-Sammel-PDF für die Dossierablage bereitgestellt.','success')
             return redirect(url_for('main.returns_overview',cycle_id=cycle_id)+'#feedbacks')
         except (ValueError,OSError) as exc:
@@ -2151,7 +2158,9 @@ def feedback_collection(cycle_id,manager_pn):
     pending=connection.execute("SELECT COUNT(*) FROM word_pdf_imports WHERE status='pending' AND json_extract(parsed_json,'$.data.document_kind')='feedback'").fetchone()[0]
     bundle_page=request.args.get('bundle_page',1,type=int)
     from .services.hr_views import page as paged
-    history=paged(connection,'SELECT * FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?',(cycle_id,manager_pn),number=bundle_page,size=25,order='id DESC')
+    from .services.feedback_workflow import available as feedback_model
+    history_query=("SELECT b.*,COALESCE(h.status,'staged') AS handoff_state,h.action_id FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs h ON h.bundle_id=b.id WHERE b.cycle_id=? AND b.manager_pn=?" if feedback_model(connection) else "SELECT *,'staged' AS handoff_state,NULL AS action_id FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?")
+    history=paged(connection,history_query,(cycle_id,manager_pn),number=bundle_page,size=25,order='id DESC')
     return render_template('feedback_collection.html', bundle_history=history,collection=next((x for x in word_feedback.collections(connection) if x['cycle_id']==cycle_id and x['manager_pn']==manager_pn),None),active_nav='returns',rows=rows,cycle=cycle,manager=manager,pending=pending)
 
 

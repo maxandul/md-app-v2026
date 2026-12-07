@@ -82,5 +82,9 @@ def closure_plan(db,cycle_id):
         value['word_returns']=records('''SELECT id,sha256,obligation_id,assigned_at FROM hr_word_returns
             WHERE obligation_id IN (SELECT id FROM hr_resolved_obligations WHERE cycle_id=?) OR obligation_id IS NULL ORDER BY id''')
     if return_available(db):value['return_status']=records('SELECT * FROM hr_return_status WHERE cycle_id=? ORDER BY document_id')
+    from .feedback_workflow import available as feedback_available
+    if feedback_available(db):
+        value['feedback_handoffs']=records('SELECT h.* FROM hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id WHERE b.cycle_id=? ORDER BY h.bundle_id')
+        value['feedback_closure']=records('SELECT * FROM hr_feedback_closures WHERE cycle_id=?')
     value['fingerprint']=part_changes.digest(packed(value))
     return value

@@ -252,7 +252,7 @@ def cockpit_overview(
             d.status FROM word_dispatch_packages p LEFT JOIN employees e ON e.pn=p.manager_pn
             LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
             WHERE p.cycle_id=? AND p.id=(SELECT MAX(p2.id) FROM word_dispatch_packages p2
-                WHERE p2.cycle_id=p.cycle_id AND p2.manager_pn=p.manager_pn AND p2.discarded_at='')
+                WHERE p2.cycle_id=p.cycle_id AND p2.manager_pn=p.manager_pn AND p2.discarded_at='' AND COALESCE(json_extract(p2.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
             AND COALESCE(d.status,'')<>'sent_confirmed'""",(cycle_id,)).fetchall()
         for package in pending_word_mail:
             tasks.append({'priority':'mittel','priority_rank':5,'kind':'Versand',

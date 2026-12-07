@@ -1,12 +1,11 @@
 # Umbau ab 6. Dezember 2026
 
-Pakete 1 bis 3: Postfachaufnahme, Mailtexte je Scan, belegte Weitergabe ans
-HR-Postfach mit Probezeitaufträgen sowie getrennte Wiederaufnahme von Versand
-und Verschieben. Word-Rückblicke werden als Vorläufer geführt; fehlende PDFs
-und Scans sind getrennt nachforderbar. Aktueller Zweig:
-`feat/md-word-rueckblick-pdf`. Aktueller
-[Umsetzungsstand und Folgeauftrag](docs/START_HIER_MD_App_2026.md). Die nachfolgenden
-Angaben dokumentieren den vorherigen Standardbetrieb.
+Pakete 1 bis 6 bauen aufeinander auf und sind noch nicht in `main`.
+Zusätzlich zur Postfach- und Rücklaufverarbeitung sind Fallpflichtentscheide,
+Restjahr-Ausblicke nach eingegangenem Probezeitrückblick und Versandetappen je
+Gesprächsteil umgesetzt. Aktueller Zweig: `feat/md-versandetappen`.
+[Umsetzungsstand, Grenzen und Folgeauftrag](docs/START_HIER_MD_App_2026.md).
+Die nachfolgenden Angaben dokumentieren den vorherigen Standardbetrieb.
 
 # MD-App: aktuelle HR-Oberfläche als Standard
 

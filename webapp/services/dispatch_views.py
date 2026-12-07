@@ -17,9 +17,10 @@ def listing(db, *, q='',state='open',kind='',year=None,page_number=1):
         COALESCE(d.status,CASE WHEN p.discarded_at<>'' THEN 'cancelled' ELSE 'prepared' END) AS status,COALESCE(d.updated_at,p.created_at) AS stamp,
         c.review_year||'/'||c.outlook_year AS years,json_array(c.review_year) AS review_years,
         (p.discarded_at='' AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x
-            WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='')) AS current,
+            WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))) AS current,
         (SELECT x.id FROM word_dispatch_packages x JOIN word_mail_deliveries sent ON sent.package_id=x.id
             WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND sent.status='sent_confirmed'
+            AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')
             ORDER BY sent.updated_at DESC,x.id DESC LIMIT 1) AS last_sent_id,
         p.discarded_at
         FROM word_dispatch_packages p JOIN cycles c ON c.id=p.cycle_id

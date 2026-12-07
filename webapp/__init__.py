@@ -97,6 +97,8 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     app.register_blueprint(part_bp)
     from .case_decision_routes import bp as case_decision_bp
     app.register_blueprint(case_decision_bp)
+    from .dispatch_stage_routes import bp as dispatch_stage_bp
+    app.register_blueprint(dispatch_stage_bp)
     from .export_routes import bp as export_bp
     app.register_blueprint(export_bp)
     from .sap_routes import bp as sap_bp

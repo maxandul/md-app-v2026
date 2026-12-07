@@ -24,12 +24,12 @@ def source(connection,package_id,template_paths,*,case_id='',allowed_latest=None
     row=dict(row)
     if row['discarded_at'] or row['delivery_status']!='sent_confirmed':
         raise ValueError('Nur eine als versandt bestätigte, nicht verworfene Ausgabe kann erneut zugestellt werden. Den bestehenden Versand zuerst fortsetzen oder klären.')
-    latest=connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at=''",(row['cycle_id'],row['manager_pn'])).fetchone()[0]
+    latest=connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(row['cycle_id'],row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
     if latest not in (package_id,allowed_latest):raise ValueError('Eine neuere Ausgabe liegt vor. Diese zuerst prüfen; die alte Fassung wird nicht erneut zugestellt.')
     manifest=json.loads(row['manifest_json'])
     if dispatch._hash(row['stored_path'])!=row['sha256']:raise ValueError('Die gespeicherte Versanddatei wurde verändert. Original und aktuelle Ausgabe zuerst klären.')
     documents=[d for d in manifest['documents'] if not case_id or d['case_id']==case_id]
-    current=dispatch.source_snapshot(connection,cycle_id=row['cycle_id'],manager_pn=row['manager_pn'],template_paths=template_paths)
+    current=dispatch.source_snapshot(connection,cycle_id=row['cycle_id'],manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
     if case_id:
         old=manifest.get('source_snapshot')
         if not old:raise ValueError('Für diese ältere Ausgabe fehlt ein prüfbarer Grundlagenstand. Aktuelle Formulare gezielt erstellen.')

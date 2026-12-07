@@ -21,7 +21,8 @@ Draft-PR #29). Paket 2 baut darauf auf; aktueller Arbeitszweig:
 `feat/md-postfach-weitergabe-probezeit` (Commit `99a70b7`). Paket 3 baut darauf auf,
 Arbeitszweig: `feat/md-word-rueckblick-pdf` (Commit `8e74532`). Paket 4 baut darauf auf,
 Arbeitszweig: `feat/md-ruecklauf-zuordnung` (Commit `cdd529f`). Paket 5 baut darauf auf,
-Arbeitszweig: `feat/md-fallpflichten-entscheidungen`. Alle fünf Pakete sind noch nicht in `main`.
+Arbeitszweig: `feat/md-fallpflichten-entscheidungen` (Commit `b11bc38`). Paket 6 baut darauf auf,
+Arbeitszweig: `feat/md-versandetappen`. Alle sechs Pakete sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -98,24 +99,33 @@ Details und bewusste Paketgrenzen:
 Die grössere Etappe «Fallarbeit, Stammdaten und Versand» wurde in diesen
 abgeschlossenen Fallentscheidungsweg und das folgende Versandpaket geteilt.
 
-## Nächstes Paket: Versandetappen und verbleibende Fallführung
+## Paket 6: Versandetappen nach Gesprächsteilen
 
-1. Abschnitte 3, 4 und 9 der Fachgrundlage lesen. Versandetappen aus ganzen
-   Bereichen und einzelnen Führungskräften zusammenstellen, Überschneidungen
-   auflösen und die ausgewählten Dokumentfassungen je Empfänger vorschauen.
-2. Eine gemeinsame Führungskraft für Bereiche A und B darf bei Auswahl nur A
-   ausschliesslich die Teile aus A erhalten. B bleibt für die nächste Etappe
-   bereit. Der heutige Weg wählt Führungskräfte, ist dafür also noch zu breit.
-3. Bestehende Dateien, offene Outlook-Vorgänge und bestätigten Versand je
-   Dokumentfassung bei Unterbruch erhalten. Keine Neuanlage oder erneute
-   Zustellung bereits bestätigter Fassungen durch überlappende Auswahl.
-4. Anfrage vor Probezeitende: Rückblick und gegebenenfalls Restjahr-Ausblick in
+Umgesetzt ist **Word-Versand → Versandetappe zusammenstellen**. Bereiche und
+zusätzliche ganze Führungslinien werden vereinigt; HR kann Empfänger herausnehmen.
+Die Vorschau zeigt die konkreten Gesprächsteile je Empfänger. Nur deren Formulare
+werden erzeugt. Vorbereitete, offene und bestätigt versendete Unterlagen bleiben
+reserviert und werden bei überlappender Auswahl übersprungen. Jede Etappe bleibt
+als eigener Versandvorgang sichtbar und kann unabhängig fortgesetzt werden.
+Die Nachrichtenvorschau kann eine konkrete Ausgabe wählen.
+
+Details und Grenzen: [Paketbericht](UMSETZUNG_06_VERSANDETAPPEN.md).
+Der Versandweg bildet einen eigenen getesteten Haltepunkt. Die gemeinsame
+Probezeitanfrage und weitere Fallvorschläge sind ausdrücklich noch offen.
+
+## Nächstes Paket: Probezeitanfrage und verbleibende Fallführung
+
+1. Abschnitte 3, 4 und 9 der Fachgrundlage sowie Paketberichte 5 und 6 lesen.
+2. Anfrage vor Probezeitende: Rückblick und gegebenenfalls Restjahr-Ausblick in
    einem HR-geprüften Vorgang und einer Mail vorbereiten. Der in Paket 5
    umgesetzte Folgeentscheid nach einem eingegangenen Rückblick bleibt separat.
-5. Verbleibende Fallführung anhand der bestätigten Eintritts-, Austritts- und
+3. Verbleibende Fallführung anhand der bestätigten Eintritts-, Austritts- und
    Übertrittsbeispiele prüfen. Nicht automatisch aus einem SAP-Wechsel ein
-   Ereignisdatum oder eine neue Rückblickverantwortung ableiten. Danach wieder
-   einen getesteten Haltepunkt schaffen.
+   Ereignisdatum oder eine neue Rückblickverantwortung ableiten.
+4. Bekannte Grenze aus Paket 5: eine protokollierte Wegfall-Mitteilung an eine
+   bereits informierte Führungskraft fehlt weiterhin. Bei Aufnahme dieses Wegs
+   bestehende Dateien, bestätigte Zustellungen und Nachweise erhalten.
+5. Danach wieder einen getesteten Haltepunkt schaffen und Übergabe aktualisieren.
 
 Die Grenzen aus Paket 4 bleiben offen: unbekannte Kopfvarianten, beliebige
 Bildscans, vollständige Trennung auswertungsbezogener Freitextprobleme von der
@@ -126,7 +136,7 @@ der Automatik neue fiktive Varianten mit den bestätigten Fachregeln prüfen.
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| Versandetappen und verbleibende Fallführung | Dokumente je Bereich und Führungskraft etappieren; Unterbruch und Versandstände erhalten; Probezeitunterlagen auf Anfrage gemeinsam vorbereiten. |
+| Probezeitanfrage und verbleibende Fallführung | Probezeitunterlagen auf Anfrage gemeinsam vorbereiten; bestätigte Eintritts-, Austritts- und Übertrittsfälle prüfen. |
 | Jahresabschluss und Feedbacks | Rücklaufstand je Gesprächsteil/OE, Filter, Sammelaktionen, Bündelungen, Abschluss und Nachträge. |
 | SAP | Rückblick unabhängig von Ausblick/Scan exportieren, zeilenweise Ausschlussgründe, Korrekturen, Periodennormalisierung, belegte Ersatzdaten. |
 | Auswertung und Gesamtbedienung | OE des Gesprächsteils, korrekte Bezugsgrössen, Wörter statt Zeichen, echte Gesprächsdaten, Test mit mehr als 1'000 Fällen. |
@@ -144,6 +154,9 @@ werden. Offene Funktionen nie als erledigt darstellen.
   `case_decisions/*.html`; Tests in `tests/test_case_requirements.py`.
 - Rücklauf: `return_automation.py`, `return_assignment.py`, `return_review.py`,
   `word_pdf_imports.py`; Regressionen in `tests/test_return_assignment.py`.
+- Versandetappen: `webapp/services/dispatch_stages.py`, `dispatch_stage_routes.py`,
+  `shipping/stage.html`; Tests in `tests/test_dispatch_stages.py`. Auswahl und
+  Etappenkennung im Manifest; keine neue Migration.
 - Additive Migrationen: `007_mail_scans.sql` bis `011_case_requirements.sql`.
 - Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
   `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
@@ -158,8 +171,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-fallpflichten-entscheidungen.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_05_FALLPFLICHTEN.md
-> sowie die Fachgrundlage. Pakete 1 bis 5 bauen aufeinander auf und sind noch
-> nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «Versandetappen und verbleibende Fallführung» bis zu einem getesteten Haltepunkt um.
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-versandetappen.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_06_VERSANDETAPPEN.md
+> sowie die Fachgrundlage und Paketbericht 5. Pakete 1 bis 6 bauen aufeinander auf
+> und sind noch nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
+> «Probezeitanfrage und verbleibende Fallführung» bis zu einem getesteten Haltepunkt um.

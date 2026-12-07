@@ -512,10 +512,8 @@ def dispatch_package(package_id):
             audit('word_package_focused_action','word_package',str(package_id),action_taken=action)
         except (ValueError,LookupError,OSError) as exc:flash(str(exc),'error')
         return redirect(url_for('main.dispatch_package',package_id=package_id,back=_dispatch_back()))
-    latest=db.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at=''",(package['cycle_id'],package['manager_pn'])).fetchone()[0]
-    candidate=None
-    if latest==package_id:
-        candidate=next(iter(word_dispatch_candidates(db,cycle_id=package['cycle_id'],manager_pn=package['manager_pn'],template_paths=current_app.config['WORD_TEMPLATE_PATHS'])),None)
+    candidate=next((item for item in word_dispatch_candidates(db,cycle_id=package['cycle_id'],manager_pn=package['manager_pn'],template_paths=current_app.config['WORD_TEMPLATE_PATHS']) if item['id']==package_id),None)
+    latest=db.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(package['cycle_id'],package['manager_pn'],json.loads(package['manifest_json']).get('stage_key',''))).fetchone()[0]
     delivery=db.execute('SELECT * FROM word_mail_deliveries WHERE package_id=?',(package_id,)).fetchone()
     manifest=json.loads(package['manifest_json'])
     names={r['case_id']:r for r in db.execute('''SELECT c.case_id,p.first_name,p.last_name,a.org_unit AS employee_org_unit FROM dialog_cases c
@@ -527,7 +525,7 @@ def dispatch_package(package_id):
     doc_pages=max(1,(len(manifest['documents'])+49)//50)
     doc_page=min(max(request.args.get('doc_page',1,type=int),1),doc_pages)
     sent=db.execute("""SELECT p.id,d.updated_at,d.recipient_email FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
-        WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""",(package['cycle_id'],package['manager_pn'])).fetchone()
+        WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' AND COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')=? ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""",(package['cycle_id'],package['manager_pn'],manifest.get('stage_key',''))).fetchone()
     from .services.dispatch_views import LABELS
     from .services.intake_views import date_label
     return render_template('shipping/package.html',active_nav='dispatch',package=package,candidate=candidate,latest_id=latest,
@@ -1696,6 +1694,8 @@ def prepare_word_packages(cycle_id):
             _cycle, managers = cycle_overview(get_db(),cycle_id)
             numbers = [row['manager_pn'] for row in managers]
         elif selection=='org_unit':
+            if current_app.config.get('HR_GOAL_WORKFLOW'):
+                return redirect(url_for('dispatch_stages.index',cycle_id=cycle_id,org_unit=request.form.get('org_unit','').strip()))
             numbers = _manager_pns_for_org_unit(get_db(),cycle_id,request.form.get('org_unit','').strip())
         elif selection=='selected':
             numbers = request.form.getlist('manager_pn')
@@ -1735,22 +1735,29 @@ def preview_word_mail(cycle_id):
     cycle = get_db().execute('SELECT * FROM cycles WHERE id=?', (cycle_id,)).fetchone()
     if not cycle:
         abort(404)
+    preview_id=request.form.get('preview_word_package_id',type=int)
+    preview_package=None
+    preview_manager=request.form.get('preview_manager_pn','')
+    if preview_id:
+        preview_package=get_db().execute("SELECT manager_pn,manifest_json FROM word_dispatch_packages WHERE id=? AND cycle_id=? AND discarded_at=''",(preview_id,cycle_id)).fetchone()
+        if not preview_package:return {'error':'Ausgabe nicht gefunden.'},400
+        preview_manager=preview_package['manager_pn']
     if current_app.config.get('HR_GOAL_WORKFLOW'):
         manager=get_db().execute('''SELECT e.pn,e.first_name,e.salutation,TRIM(e.first_name||' '||e.last_name) AS name
             FROM employees e WHERE e.pn=? AND EXISTS(SELECT 1 FROM hr_resolved_obligations o
                 WHERE o.cycle_id=? AND o.manager_pn=e.pn AND o.active=1 AND o.required=1
                 AND o.document_kind IN ('review','outlook') AND o.event_status<>'cancelled')''',
-            (request.form.get('preview_manager_pn',''),cycle_id)).fetchone()
+            (preview_manager,cycle_id)).fetchone()
     else:
         manager = get_db().execute("""SELECT e.pn, e.first_name, e.salutation, TRIM(e.first_name || ' ' || e.last_name) AS name
             FROM employees e WHERE e.pn=? AND EXISTS
             (SELECT 1 FROM dialog_cases dc WHERE dc.cycle_id=? AND dc.manager_pn=e.pn AND dc.active=1)""",
-            (request.form.get('preview_manager_pn', ''), cycle_id)).fetchone()
+            (preview_manager, cycle_id)).fetchone()
     if not manager:
         return {'error': 'Bitte eine Führungskraft für die Vorschau auswählen.'}, 400
     row = dict(cycle, manager_pn=manager['pn'], manager_name=manager['name'],
                manager_first_name=manager['first_name'], manager_salutation=manager['salutation'])
-    package = get_db().execute(
+    package = preview_package or get_db().execute(
         "SELECT manifest_json FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? "
         "AND discarded_at='' ORDER BY id DESC LIMIT 1", (cycle_id, manager['pn'])
     ).fetchone()
@@ -2214,7 +2221,7 @@ def person_word_correction(cycle_id, case_id):
     return render_template('person_word_correction.html',active_nav='dispatch',case=case,corrections=rows,preselected_kinds=set(request.args.getlist('kind')) & set(case['kinds']),redelivery_sources=db.execute("""SELECT DISTINCT p.id,p.created_at,m.first_name||' '||m.last_name AS manager_name FROM word_dispatch_packages p
         JOIN word_mail_deliveries d ON d.package_id=p.id LEFT JOIN employees m ON m.pn=p.manager_pn
         WHERE p.cycle_id=? AND d.status='sent_confirmed' AND p.discarded_at=''
-        AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='')
+        AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
         AND EXISTS(SELECT 1 FROM json_each(p.manifest_json,'$.documents') j WHERE json_extract(j.value,'$.case_id')=?) ORDER BY p.id DESC""",(cycle_id,case_id)).fetchall(),correction_back=_dispatch_back() if request.args.get('back') else '')
 
 

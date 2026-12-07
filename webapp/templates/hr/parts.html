@@ -28,7 +28,7 @@
         {% endif %}
         · <a href="{{ url_for('main.case_detail',cycle_id=row.cycle_id,case_id=row.case_id) }}">Fall / Verlauf</a>
         {% if actionable and person and row.document_kind=='outlook' %}
-          <br><a href="{{ url_for('parts.additional',case_id=row.case_id,type='probation_review',back=request.full_path) }}">Rückblick Probezeit ergänzen</a>
+          <br><a href="{{ url_for('parts.additional',case_id=row.case_id,type='probation_review',back=request.full_path) }}">Rückblick Probezeit ergänzen</a><br><a href="{{ url_for('probation_requests.index',case_id=row.case_id,back=request.full_path) }}">Probezeitunterlagen auf Anfrage vorbereiten</a>
         {% endif %}
       {% else %}
         <br><a href="{{ url_for('main.dialogs',unassigned='yes') }}">Durchlauf zuordnen</a>

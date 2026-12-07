@@ -322,6 +322,19 @@ def word_message(row, *, sender_email, subject_template='', body_template=''):
                   "Eine vorübergehende MD-Vertretung ändert die Feedback-Zuordnung nicht. Eine beigefügte Feedbackvorlage gilt für deine regulären Mitarbeitenden, nicht automatisch für vertretene Gesprächsteile.\n\nFreundliche Grüsse\nHR")
     except (ValueError,KeyError,IndexError,AttributeError) as exc:
         raise ValueError(f'Ungültiger Platzhalter im Word-E-Mailtext: {exc}') from exc
+    probation=manifest.get('probation_request')
+    if probation:
+        if not subject_template.strip() or subject_template.strip()==DEFAULT_WORD_SUBJECT:
+            subject='Probezeitunterlagen – '+probation['person_name']
+        if not body_template.strip():
+            entries=[]
+            for doc in manifest['documents']:
+                label='Rückblick Probezeit' if doc['kind']=='probation' else 'Ausblick fürs Restjahr'
+                deadline=probation['review_due_date'] if doc['kind']=='probation' else probation['outlook_due_date']
+                entries.append('- '+label+': '+due(doc['period_start'])+' bis '+due(doc['period_end'])+'; Einreichefrist '+due(deadline)+'. Datei: '+doc['filename'])
+            body=(values['greeting']+'\n\nAuf deine Anfrage erhältst du die Probezeitunterlagen für '+probation['person_name']+':\n'+'\n'.join(entries)+
+                  '\n\n'+values['attachment_instructions']+' Bitte sende die ausgefüllten Formulare als PDF S/MIME-verschlüsselt an '+sender_email+
+                  '. Beachte die Unterschriftenhinweise im jeweiligen Formular. Weitere Jahresaufträge bleiben separat vorgesehen.\n\nFreundliche Grüsse\nHR')
     if manifest.get('stage_key') and body_template.strip():
         body+='\n\nUnterlagen dieser Versandetappe:\n'+'\n'.join('- '+d['filename']+' · '+d.get('responsibility',{}).get('form_org_unit','') for d in manifest['documents'])
     return subject, _mail_html(body)

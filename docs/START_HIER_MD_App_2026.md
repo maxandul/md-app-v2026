@@ -22,7 +22,10 @@ Draft-PR #29). Paket 2 baut darauf auf; aktueller Arbeitszweig:
 Arbeitszweig: `feat/md-word-rueckblick-pdf` (Commit `8e74532`). Paket 4 baut darauf auf,
 Arbeitszweig: `feat/md-ruecklauf-zuordnung` (Commit `cdd529f`). Paket 5 baut darauf auf,
 Arbeitszweig: `feat/md-fallpflichten-entscheidungen` (Commit `b11bc38`). Paket 6 baut darauf auf,
-Arbeitszweig: `feat/md-versandetappen`. Alle sechs Pakete sind noch nicht in `main`.
+Arbeitszweig: `feat/md-versandetappen` (veröffentlicht als `bc28e1c`, Draft-PR #33).
+Der Dateibaum entspricht exakt dem lokal freigegebenen Commit `6c16e96`. Paket 7
+baut darauf auf, Arbeitszweig: `feat/md-probezeitanfrage`. Alle sieben Pakete sind
+noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -113,19 +116,38 @@ Details und Grenzen: [Paketbericht](UMSETZUNG_06_VERSANDETAPPEN.md).
 Der Versandweg bildet einen eigenen getesteten Haltepunkt. Die gemeinsame
 Probezeitanfrage und weitere Fallvorschläge sind ausdrücklich noch offen.
 
-## Nächstes Paket: Probezeitanfrage und verbleibende Fallführung
+## Paket 7: Probezeitanfrage und Fallführung
 
-1. Abschnitte 3, 4 und 9 der Fachgrundlage sowie Paketberichte 5 und 6 lesen.
-2. Anfrage vor Probezeitende: Rückblick und gegebenenfalls Restjahr-Ausblick in
-   einem HR-geprüften Vorgang und einer Mail vorbereiten. Der in Paket 5
-   umgesetzte Folgeentscheid nach einem eingegangenen Rückblick bleibt separat.
-3. Verbleibende Fallführung anhand der bestätigten Eintritts-, Austritts- und
-   Übertrittsbeispiele prüfen. Nicht automatisch aus einem SAP-Wechsel ein
-   Ereignisdatum oder eine neue Rückblickverantwortung ableiten.
-4. Bekannte Grenze aus Paket 5: eine protokollierte Wegfall-Mitteilung an eine
-   bereits informierte Führungskraft fehlt weiterhin. Bei Aufnahme dieses Wegs
-   bestehende Dateien, bestätigte Zustellungen und Nachweise erhalten.
-5. Danach wieder einen getesteten Haltepunkt schaffen und Übergabe aktualisieren.
+Umgesetzt ist **Probezeitunterlagen auf Anfrage vorbereiten** aus der Fallarbeit.
+HR dokumentiert die Anfrage, prüft Zeitraum, Fristen und Empfänger und entscheidet
+über den Restjahr-Ausblick. Ein bestätigter Vorgang erzeugt bzw. verwendet die
+passenden Aufträge und genau ein gemeinsames Versandpaket. Jahresaufträge bleiben
+erhalten. Unterbruch, Wiederholung und verworfene Zustellung haben eigene Wege;
+der tatsächliche Outlook-Versand bleibt separat zu bestätigen.
+
+Der Entscheid «Für diese Anfrage nicht verlangen» bleibt nach Eingang des
+Probezeitrückblicks erhalten. Eine spätere ausdrückliche Nachforderung nach
+Paket 5 bleibt möglich. Bestehende oder ungeklärte Unterlagen werden zuerst zur
+Weiterarbeit angeboten. Die Fallansicht verknüpft bekannte Eintritts-, Austritts-
+und Probezeitdaten mit den vorhandenen Änderungswegen und nennt für Übertritte
+die nötige ausdrückliche Entscheidung. Ein SAP-Stichtag wird kein Ereignisdatum.
+
+Details, Abnahmen und verbleibende Grenzen:
+[Paketbericht](UMSETZUNG_07_PROBEZEITANFRAGE.md).
+
+## Nächstes Paket: Jahresabschluss und Feedbacks
+
+1. Abschnitte 4, 5, 6 und 9 der Fachgrundlage und den aktuellen Paketbericht lesen.
+2. Rücklaufstand nach der OE des Gesprächsteils, vorhandene Filter und
+   Sammelaktionen zu einem durchgehenden Arbeitsweg für HR zusammenführen.
+   Ein Verzicht im Rückblick darf einen offenen Ausblick nicht verdecken.
+3. **Feedbacks bündeln und ablegen:** Übersicht je Führungskraft mit vorhandenem
+   und erwartetem Umfang, Sammelaktion nur für vollständige Sammlungen,
+   Einzelaktion auch für unvollständige. Spätere Eingänge einmalig bündeln.
+4. Freigabe/Abschluss und Nachträge so führen, dass erneutes Einlesen keine
+   zusätzliche Datei erzeugt. Roboternamen enden auf der PN der Führungskraft.
+5. Mit fiktiven Fällen bedienen und passenden Regressionen abschliessen.
+   SAP-Normalisierung und Auswertung bleiben eigene Folgepakete.
 
 Die Grenzen aus Paket 4 bleiben offen: unbekannte Kopfvarianten, beliebige
 Bildscans, vollständige Trennung auswertungsbezogener Freitextprobleme von der
@@ -136,7 +158,6 @@ der Automatik neue fiktive Varianten mit den bestätigten Fachregeln prüfen.
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| Probezeitanfrage und verbleibende Fallführung | Probezeitunterlagen auf Anfrage gemeinsam vorbereiten; bestätigte Eintritts-, Austritts- und Übertrittsfälle prüfen. |
 | Jahresabschluss und Feedbacks | Rücklaufstand je Gesprächsteil/OE, Filter, Sammelaktionen, Bündelungen, Abschluss und Nachträge. |
 | SAP | Rückblick unabhängig von Ausblick/Scan exportieren, zeilenweise Ausschlussgründe, Korrekturen, Periodennormalisierung, belegte Ersatzdaten. |
 | Auswertung und Gesamtbedienung | OE des Gesprächsteils, korrekte Bezugsgrössen, Wörter statt Zeichen, echte Gesprächsdaten, Test mit mehr als 1'000 Fällen. |
@@ -157,7 +178,9 @@ werden. Offene Funktionen nie als erledigt darstellen.
 - Versandetappen: `webapp/services/dispatch_stages.py`, `dispatch_stage_routes.py`,
   `shipping/stage.html`; Tests in `tests/test_dispatch_stages.py`. Auswahl und
   Etappenkennung im Manifest; keine neue Migration.
-- Additive Migrationen: `007_mail_scans.sql` bis `011_case_requirements.sql`.
+- Probezeitanfragen: `probation_request_routes.py`, `services/probation_requests.py`,
+  `probation_requests/*.html`, `tests/test_probation_requests.py`.
+- Additive Migrationen: `007_mail_scans.sql` bis `012_probation_requests.sql`.
 - Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
   `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
 - Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
@@ -171,8 +194,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-versandetappen.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_06_VERSANDETAPPEN.md
-> sowie die Fachgrundlage und Paketbericht 5. Pakete 1 bis 6 bauen aufeinander auf
-> und sind noch nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «Probezeitanfrage und verbleibende Fallführung» bis zu einem getesteten Haltepunkt um.
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-probezeitanfrage.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_07_PROBEZEITANFRAGE.md
+> sowie die Fachgrundlage. Pakete 1 bis 7 bauen aufeinander auf und sind noch
+> nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
+> «Jahresabschluss und Feedbacks» bis zu einem getesteten Haltepunkt um.

@@ -579,6 +579,18 @@ def resolve_inbound_message(
 def attachment_progress(connection, attachment):
     item=dict(attachment)
     item.update(progress='Prüfung erforderlich; noch keine Roboterübergabe', next_step='Original prüfen. Bei Unklarheit Rückfrage halten; erst nach Klärung die Mailprüfung abschliessen.', case_id='', cycle_id=None, original_available=bool(item['stored_path'] and Path(item['stored_path']).is_file()))
+    from . import word_returns
+    if word_returns.available(connection):
+        predecessor = connection.execute('SELECT * FROM hr_word_returns WHERE sha256=?', (item['sha256'],)).fetchone()
+        if predecessor:
+            item['word_return_id'] = predecessor['id']
+            part = connection.execute('SELECT * FROM hr_resolved_obligations WHERE id=?', (predecessor['obligation_id'],)).fetchone()
+            state = dict(part) if part else {}
+            if part:
+                word_returns.decorate(connection, state)
+            item.update(progress=word_returns.LABEL if state.get('word_only') else 'Word als Ergänzung gesichert; PDF-Stand beim Gesprächsteil prüfen.' if part else 'Word-Rückblick gesichert – Zuordnung offen',
+                        next_step='Word-Eingänge öffnen und Gesprächszuordnung prüfen. Word erfüllt keinen PDF-Rücklauf.')
+            return item
     notice = mail_forwards.get(connection, item.get('mail_message_id'))
     word = connection.execute('SELECT id FROM word_pdf_imports WHERE sha256=?', (item['sha256'],)).fetchone()
     if attachment_role(item['original_filename']) == 'probation' and word and mail_forwards.external(connection, word['id']):

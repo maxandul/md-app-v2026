@@ -77,6 +77,10 @@ def closure_plan(db,cycle_id):
         value['goals']=records('SELECT DISTINCT d.id,d.status,d.updated_at FROM hr_goal_dispatches d JOIN hr_goal_dispatch_outputs m ON m.dispatch_id=d.id JOIN hr_goal_outputs o ON o.id=m.output_id JOIN dialog_cases c ON c.case_id=o.case_id WHERE c.cycle_id=? ORDER BY d.id')
         value['reminders']=records('SELECT r.id,r.status,r.created_at,rr.outcome FROM reminders r LEFT JOIN hr_reminder_resolutions rr ON rr.reminder_id=r.id WHERE r.cycle_id=? ORDER BY r.id')
     from .return_review import available as return_available
+    from .word_returns import available as word_available
+    if word_available(db):
+        value['word_returns']=records('''SELECT id,sha256,obligation_id,assigned_at FROM hr_word_returns
+            WHERE obligation_id IN (SELECT id FROM hr_resolved_obligations WHERE cycle_id=?) OR obligation_id IS NULL ORDER BY id''')
     if return_available(db):value['return_status']=records('SELECT * FROM hr_return_status WHERE cycle_id=? ORDER BY document_id')
     value['fingerprint']=part_changes.digest(packed(value))
     return value

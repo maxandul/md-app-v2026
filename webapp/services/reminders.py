@@ -19,13 +19,17 @@ def _message(candidate: dict[str, Any], sender_email: str) -> tuple[str, str]:
     name = html.escape(candidate["manager_name"])
     oldest = html.escape(candidate["oldest_due_date"])
     kinds = html.escape(candidate["document_kinds"])
-    details = ''.join('<li>'+html.escape(value)+'</li>' for value in candidate.get('missing_details', []))
+    sections = candidate.get('missing_sections')
+    if sections is None:
+        sections = [('Diese Unterlagen fehlen noch', candidate.get('missing_details', []))]
+    details = ''.join('<h3>'+html.escape(title)+'</h3><ul>'+''.join('<li>'+html.escape(value)+'</li>' for value in values)+'</ul>'
+                      for title, values in sections if values)
     body = f"""
     <p>Guten Tag {name}</p>
     <p>Für deine Mitarbeitenden sind noch {candidate['overdue_count']} Unterlage(n)
     zum Mitarbeitenden-Dialog überfällig. Bereits bei HR eingegangene Unterlagen werden nicht nochmals angefordert. Die älteste Frist war am {oldest}.</p>
     <p><strong>Betroffene Dokumentarten:</strong> {kinds}</p>
-    <ul>{details}</ul>
+    {details}
     <p>Bitte sende die fehlenden PDFs mit den gemäss Formular erforderlichen Unterschriften an
     <a href="mailto:{html.escape(sender_email)}">{html.escape(sender_email)}</a>.
     Bei einer offenen Scanpflicht benötigen wir den handschriftlich unterzeichneten Scan.
@@ -236,6 +240,9 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
     for row in rows:groups.setdefault(row['manager_pn'],[]).append(dict(row))
     result=[]
     for manager,parts in groups.items():
+        from .word_returns import decorate
+        for part in parts:
+            decorate(connection, part)
         latest=connection.execute('SELECT * FROM reminders WHERE cycle_id=? AND manager_pn=? ORDER BY id DESC LIMIT 1',(cycle_id,manager)).fetchone()
         ids=[p['id'] for p in parts]
         open_rows=connection.execute('''SELECT DISTINCT r.id FROM reminders r JOIN reminder_obligations ro ON ro.reminder_id=r.id
@@ -249,9 +256,18 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
               'draft_open':bool(open_rows),'obligation_ids':sorted(ids),'open_reminder_ids':[r['id'] for r in open_rows],
               'basis':[(p['id'],p['manager_pn'],p['recipient_email'],p['due_date'],p['status'],p['responsibility_revision']) for p in parts]}
         item['document_kinds']=', '.join(f'{label} ({item[key]})' for key,label in [('review_count','Rückblick'),('outlook_count','Ausblick')] if item[key])
-        item['missing_details']=[f"{p['first_name']} {p['last_name']} (PN {p['employee_pn']}, Ans. {p['assignment_number']}): "
-            f"{'Rückblick' if p['document_kind']=='review' else 'Ausblick'} – "
-            f"{ {'open':'noch ausstehend','rejected':'Korrektur erforderlich','scan_pending':'unterschriebener Scan ausstehend'}[p['status']] }, Frist {p['due_date']}" for p in parts]
+        review_details, outlook_details, scan_details = [], [], []
+        for part in parts:
+            detail = f"{part['first_name']} {part['last_name']} · {part['form_org_unit']} · Frist {part['due_date']}"
+            if part['status'] == 'scan_pending':
+                scan_details.append(detail + ' – PDF bereits eingegangen; bitte nur den vollständigen unterschriebenen Scan nachreichen.')
+            elif part.get('word_only'):
+                filenames = ', '.join(w['original_filename'] for w in part['word_returns'])
+                review_details.append(detail + f' – Word-Datei bereits eingegangen ({filenames}). Bitte den Rückblick als PDF nachreichen.')
+            else:
+                (review_details if part['document_kind']=='review' else outlook_details).append(detail + ' – PDF ausstehend' + ('; Korrektur erforderlich.' if part['status']=='rejected' else '.'))
+        item['missing_sections'] = [('Diese Rückblicke fehlen noch', review_details), ('Diese Ausblicke fehlen noch', outlook_details), ('Hier fehlt nur der unterschriebene Scan', scan_details)]
+        item['missing_details'] = review_details + outlook_details + scan_details
         item['readiness_error']=('Zuerst den offenen PDF-Eingang prüfen; er könnte bereits gesuchte Unterlagen enthalten.' if pending else
             'Für betroffene Gesprächsteile besteht ein offener Erinnerungsentwurf. Tatsächlichen Outlook-Stand zuerst klären.' if open_rows else '')
         item['ready']=bool(item['recipient_email'] and not item['readiness_error'])

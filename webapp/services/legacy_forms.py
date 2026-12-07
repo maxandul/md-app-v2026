@@ -193,6 +193,8 @@ def parse_legacy_form(path: Path) -> dict[str, Any]:
     document_type = (
         "outlook" if "ab_pn" in controls or performance or development else "unknown"
     )
+    if 'rb_pn' in controls or 'pz_pn' in controls:
+        document_type = 'review'
     if re.search(r'Mitarbeitenden[-–]Dialog\s*\(MD\)\s*[-–]\s*Rückblick', re.sub(r'\s+', ' ', tables['text']), re.I):
         document_type = 'review'
     return {

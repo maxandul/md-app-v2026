@@ -10,6 +10,20 @@ WORD_SUFFIXES = {'.docx', '.docm'}
 
 
 def process_word_goals(connection, message_id):
+    from . import word_returns
+    if word_returns.available(connection):
+        for row in connection.execute("SELECT * FROM inbound_mail_attachments WHERE mail_message_id=? AND status='review_required'", (message_id,)).fetchall():
+            if Path(row['original_filename']).suffix.lower() not in WORD_SUFFIXES or not row['stored_path']:
+                continue
+            try:
+                word_id = word_returns.stage(connection, row['stored_path'], filename=row['original_filename'],
+                    directory=Path(row['stored_path']).parent / 'word_returns')
+            except ValueError:
+                continue
+            if word_id:
+                with connection:
+                    connection.execute("UPDATE inbound_mail_attachments SET status='imported',error_message=? WHERE id=?",
+                        ('Word-Rückblick gesichert; PDF-Rücklauf bleibt eigenständig erforderlich.', row['id']))
     from flask import current_app, has_app_context
     if has_app_context() and current_app.config.get('HR_GOAL_WORKFLOW'):
         from .goal_review import stage_mail

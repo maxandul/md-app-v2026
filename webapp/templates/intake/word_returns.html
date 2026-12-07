@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Word-Rückblicke · MD{% endblock %}
+{% block content %}
+<a href="{{ url_for('main.returns_overview') }}">Zurück zu den Eingängen</a>
+<h1>Word-Rückblicke</h1><p>Word bestätigt den Eingang einer bearbeiteten Datei. Für den Rücklauf benötigen wir weiterhin das PDF. Ergänzendes Word löst keine weitere Ablage aus.</p>
+<a href="{{ url_for('parts.index',state='word_only') }}">Nur Word eingegangen – PDF ausstehend</a>
+<form method="get" class="content-card"><label>Dateiname<input name="q" value="{{ request.args.get('q','') }}"></label><label>Person für eine offene Zuordnung suchen<input name="person" value="{{ request.args.get('person','') }}" placeholder="Name oder Personalnummer"></label><button>Suchen</button></form>
+<p>{{ total }} Eingang/Eingänge · Seite {{ page }} von {{ pages }}</p>
+{% for row in rows %}<section class="content-card"><h2>{{ row.original_filename }}</h2><p>{{ row.created_at }} · <a href="{{ url_for('main.word_return_original',word_id=row.id) }}">Original herunterladen</a></p>
+{% if row.obligation_id %}<p>Zuordnung: {{ row.first_name }} {{ row.last_name }} · {{ row.assignment_note }}</p><a href="{{ url_for('parts.detail',case_id=row.case_id,kind='review') }}">Gesprächsstand und PDF-Nachforderung prüfen</a>
+{% else %}<p>Zuordnung offen. Erkannt: PN {{ row.parsed.pn or 'unbekannt' }}, Jahr {{ row.parsed.year or 'unbekannt' }}. Vergleiche Person, Anstellung und Zeitraum am Original.</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="word_id" value="{{ row.id }}"><label>Rückblickauftrag (bis zu 50 Suchtreffer)<select name="obligation_id" required><option value="">Bitte auswählen</option>{% for part in choices %}<option value="{{ part.id }}">{{ part.first_name }} {{ part.last_name }} · {{ part.form_org_unit }} · Anstellung {{ part.assignment_number }} · {{ part.period_start }}–{{ part.period_end }} · {{ part.manager_name }} · {{ part.event_type }}</option>{% endfor %}</select></label><label>Geprüfte Zuordnung begründen<input name="note" required></label><button>Word-Eingang zuordnen</button></form>{% endif %}</section>{% else %}<p>Keine Word-Rückblicke eingegangen.</p>{% endfor %}
+<nav>{% if page>1 %}<a href="{{ url_for('main.word_returns',page=page-1,q=request.args.get('q',''),person=request.args.get('person','')) }}">Zurück</a>{% endif %} {% if page<pages %}<a href="{{ url_for('main.word_returns',page=page+1,q=request.args.get('q',''),person=request.args.get('person','')) }}">Weiter</a>{% endif %}</nav>
+{% endblock %}

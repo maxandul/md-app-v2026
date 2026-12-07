@@ -1375,6 +1375,14 @@ def upload_word_pdfs():
     for upload in uploads:
         temporary = _storage_dir('word_pdf_preview') / _stored_name(upload.filename)
         try:
+            if upload.filename.lower().endswith(('.docx', '.docm')):
+                from .services.word_returns import stage as stage_word
+                upload.save(temporary)
+                word_id = stage_word(get_db(), temporary, filename=upload.filename, directory=_storage_dir('word_returns'))
+                if not word_id:
+                    raise ValueError('Kein Word-Rückblick erkannt. Alte Ausblicke bitte über die Zielnachreichung einlesen.')
+                flash(f'{upload.filename}: Word-Eingang gesichert. PDF-Stand beim Gesprächsteil prüfen.', 'info')
+                continue
             if not upload.filename.lower().endswith('.pdf'):
                 raise ValueError('Bitte eine PDF-Datei auswählen.')
             upload.save(temporary)
@@ -1387,6 +1395,50 @@ def upload_word_pdfs():
         finally:
             temporary.unlink(missing_ok=True)
     return redirect(url_for('main.word_pdf_review', import_id=ids[0]) if len(ids)==1 else url_for('main.returns_overview'))
+
+
+@bp.route('/word-returns', methods=['GET', 'POST'])
+def word_returns():
+    from .services import word_returns as service
+    if not service.available(get_db()):
+        abort(404)
+    session.setdefault('goal_csrf', secrets.token_urlsafe(32))
+    if request.method == 'POST':
+        if not secrets.compare_digest(request.form.get('csrf_token', ''), session['goal_csrf']):
+            abort(400)
+        try:
+            service.assign(get_db(), request.form.get('word_id', type=int), request.form.get('obligation_id', type=int), request.form.get('note', ''))
+            audit('word_return_assigned', 'word_return', str(request.form.get('word_id', type=int)),
+                  obligation_id=request.form.get('obligation_id', type=int), reason=request.form.get('note', ''))
+            flash('Word-Eingang zugeordnet. Das PDF bleibt erforderlich.', 'success')
+        except ValueError as exc:
+            flash(str(exc), 'error')
+        return redirect(url_for('main.word_returns'))
+    from .services.hr_views import page
+    q = request.args.get('q', '').strip()
+    result = page(get_db(), '''SELECT w.*,p.first_name,p.last_name,o.case_id,o.cycle_id
+        FROM hr_word_returns w LEFT JOIN hr_resolved_obligations o ON o.id=w.obligation_id
+        LEFT JOIN persons p ON p.person_number=o.employee_pn
+        WHERE w.original_filename LIKE ?''', ['%'+q+'%'], number=request.args.get('page', 1, type=int),
+        order='w.obligation_id IS NOT NULL,w.id DESC')
+    for row in result['rows']:
+        row['parsed'] = json.loads(row['parsed_json'])
+    choices = [dict(row) for row in get_db().execute('''SELECT * FROM hr_resolved_obligations WHERE document_kind='review'
+        AND first_name||' '||last_name||' '||employee_pn LIKE ? ORDER BY last_name,first_name,id LIMIT 50''', ['%'+request.args.get('person', '').strip()+'%']).fetchall()
+        if row['case_id']]
+    from .services.part_responsibilities import resolve
+    for choice in choices:
+        part = resolve(get_db(), choice['case_id'], 'review')
+        choice.update(period_start=part['period_start'], period_end=part['period_end'], manager_name=part['manager_name'])
+    return render_template('intake/word_returns.html', active_nav='returns', csrf_token=session['goal_csrf'], choices=choices, **result)
+
+
+@bp.get('/word-returns/<int:word_id>/original')
+def word_return_original(word_id):
+    row = get_db().execute('SELECT * FROM hr_word_returns WHERE id=?', (word_id,)).fetchone()
+    if not row:
+        abort(404)
+    return send_file(row['stored_path'], as_attachment=True, download_name=row['original_filename'])
 
 
 def _reviewed_word_form(form):

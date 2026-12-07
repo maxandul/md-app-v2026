@@ -139,6 +139,8 @@ def parts(db, *, person='', manager='', year=None, state='open', kind='', org_un
     result=page(db,sql,params,number=page_number,size=page_size,order="o.status IN ('complete','waived'),c.review_year DESC,o.last_name,o.first_name,o.assignment_number,o.id")
     for row in result['rows']:
         row['part']=part_responsibilities.resolve(db,row['case_id'],row['document_kind']) if row['case_id'] else None
+        from .word_returns import decorate
+        decorate(db, row)
     person_display.enrich(db,result['rows'])
     return result
 

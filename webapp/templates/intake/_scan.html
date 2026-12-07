@@ -33,7 +33,7 @@
         <details><summary>Stand der {{ message.attachments|length }} Anhänge</summary>
           {% for attachment in message.attachments %}
             <p><strong>{{ attachment.original_filename }}</strong><br>{{ attachment.progress }}<br>{{ attachment.next_step }}
-            {% if attachment.goal_source_id %}<br><a href="{{ url_for('goal_work.source',source_id=attachment.goal_source_id) }}">Ziele und Folgearbeit öffnen</a>
+            {% if attachment.word_return_id %}<a href="{{ url_for('main.word_returns') }}">Word-Eingang und Zuordnung prüfen</a>{% elif attachment.goal_source_id %}<br><a href="{{ url_for('goal_work.source',source_id=attachment.goal_source_id) }}">Ziele und Folgearbeit öffnen</a>
             {% elif attachment.return_document_id %}<br><a href="{{ url_for('return_work.detail',document_id=attachment.return_document_id,back=request.full_path) }}">Rücklauf und Ablage öffnen</a>
             {% elif attachment.word_pdf_import_id %}<br><a href="{{ url_for('main.word_pdf_review',import_id=attachment.word_pdf_import_id,back=request.full_path) }}">Dokument prüfen</a>
             {% elif attachment.original_available %}<br><a href="{{ url_for('main.mail_attachment_original',attachment_id=attachment.id) }}">Gesichertes Original öffnen</a>{% endif %}</p>

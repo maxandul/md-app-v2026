@@ -21,7 +21,9 @@ def date_label(value, with_time=False):
 
 
 def counts(db):
-    return dict(pdf=db.execute('''SELECT COUNT(*) FROM word_pdf_imports w
+    from .word_returns import available as word_available
+    return dict(words=db.execute('SELECT COUNT(*) FROM hr_word_returns WHERE obligation_id IS NULL').fetchone()[0] if word_available(db) else 0,
+        pdf=db.execute('''SELECT COUNT(*) FROM word_pdf_imports w
         LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
         WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0
         AND NOT EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id)''').fetchone()[0],

@@ -1,6 +1,6 @@
 # MD-App 2026: Einstieg für die nächste Umsetzungsetappe
 
-Stand: 6. Dezember 2026. Verbindliche Fachgrundlage:
+Stand: 7. Dezember 2026. Verbindliche Fachgrundlage:
 [Arbeitsabläufe und Fachregeln](MD_App_2026_Grundlagen.md).
 Die Kennzeichnungen «Bestätigt», «Bestand» und «Vorschlag» bleiben massgebend.
 Frühere UX-Konzepte dokumentieren die Vorgeschichte. Bei Abweichungen gilt die
@@ -18,7 +18,8 @@ für Entwicklung oder automatisierte Tests verwenden.
 Ausgangsstand: `main` auf `397adca24b86da8c52165b496e62c12ccb25c104`.
 Alle Remote-Branches wurden beim Start aufgelistet. Paket 1 liegt auf `feat/md-ruecklauf-scanprotokoll` (Commit `7341f9c`,
 Draft-PR #29). Paket 2 baut darauf auf; aktueller Arbeitszweig:
-`feat/md-postfach-weitergabe-probezeit`. Beide Pakete sind noch nicht in `main`.
+`feat/md-postfach-weitergabe-probezeit` (Commit `99a70b7`). Paket 3 baut darauf auf,
+Arbeitszweig: `feat/md-word-rueckblick-pdf`. Alle drei Pakete sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -55,25 +56,34 @@ Die PDF-Automatik bleibt über die bestehende Konfiguration aktivierbar; dieses
 Paket schaltet sie nicht ungefragt ein. Bei ausgeschalteter PDF-Automatik nennt
 die Hinweismail die noch offene Dokumentprüfung.
 
-## Nächstes Paket: Aktueller Word-Rückblick, PDF und Erinnerung
+## Paket 3: Word-Rückblick, PDF und Erinnerung
 
-1. Lies die Abschnitte 4, 5 und 9 der Fachgrundlage. Aktuellen Word-Rückblick als
-   Vorläufer führen: «Nur Word eingegangen – PDF ausstehend». Das Word erfüllt
-   keinen PDF-Rücklauf und darf nicht in den historischen Zieleingang geraten.
-2. Mit zugeordnetem PDF endet die PDF-Nachforderung unabhängig von Reihenfolge
-   und Eingangskanal. Ergänzendes Word erzeugt keinen zweiten Fall, keine
-   zweite SAP-Zeile und keine weitere Roboterkopie.
-3. Fallübersicht und persönliche Erinnerungsentwürfe müssen ausdrücklich das
-   fehlende PDF verlangen und den Word-Eingang bestätigen. Bereits eingegangene
-   Rückblicke werden nur noch wegen tatsächlich fehlender Scans erinnert.
-4. Historische Word-Ausblicke bleiben als Vorjahreszielquellen nutzbar. Am Ende
-   dieses Pakets wieder einen getesteten, dokumentierten Haltepunkt schaffen.
+Umgesetzt sind Word-Eingänge aus Postfach und Upload, die eindeutige Zuordnung
+oder begründete manuelle Klärung, der Filter «Nur Word eingegangen – PDF
+ausstehend», die Anzeige je Gesprächsteil und im Abschluss sowie persönliche
+Erinnerungen mit getrennten PDF- und Scan-Nachforderungen. Ein zugeordnetes PDF
+beendet die PDF-Nachforderung unabhängig von Reihenfolge und Kanal.
+Word erzeugt keine offiziellen Rücklaufdaten, SAP-Zeilen oder Roboterkopien.
+Historische Word-Ausblicke bleiben Zielquellen.
+
+Details und Grenzen: [Paketbericht](UMSETZUNG_03_WORD_RUECKBLICK_PDF.md).
+
+## Nächstes Paket: Rücklaufzuordnung und Nachweise
+
+1. Abschnitte 3, 5 und 9 der Fachgrundlage lesen und die konservative
+   Rücklaufautomatik gegen die bestätigten Regeln prüfen.
+2. Eindeutige Intranet-Rückläufe ohne Auftrag, mehrere Anstellungen mit nur einem
+   passenden Gesprächsteil und historische Zuständigkeiten bearbeiten.
+3. Identitätswidersprüche, ausdrücklichen Verzicht und gemeinsame Nachweise
+   derselben Person von Sammelscans verschiedener Personen unterscheiden.
+4. Bestehende Originale, Weitergabe-, SAP- und Ablagenachweise erhalten und
+   Wiederholung über beide Eingangskanäle prüfen. Danach wieder einen getesteten,
+   dokumentierten Haltepunkt schaffen.
 
 ## Danach folgende Pakete
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| Aktueller Word-Rückblick, PDF und Erinnerung | Word nur als Eingangsvorläufer zuordnen, PDF unabhängig von Kanal/Reihenfolge führend, Fallstand und persönliche Nachforderung; historische Word-Ausblicke als eigene Zielquelle erhalten. |
 | Rücklaufzuordnung und Nachweise | Intranet-Fälle, Formularidentität, historische Zuständigkeit, Verzicht, gemeinsame Scans derselben Person und Sammelscans verschiedener Personen. |
 | Fallarbeit, Stammdaten und Versand | Fall suchen, Zuständigkeit/Zeitraum ändern, Folgen sehen, richtige Fassung versenden; Stichtagsabgleich und Versandetappen. |
 | Jahresabschluss und Feedbacks | Rücklaufstand je Gesprächsteil/OE, Filter, Sammelaktionen, Bündelungen, Abschluss und Nachträge. |
@@ -104,9 +114,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf dem aktuellen Zweig
-> feat/md-postfach-weitergabe-probezeit. Lies docs/START_HIER_MD_App_2026.md und
-> docs/UMSETZUNG_02_POSTFACH_WEITERGABE.md sowie die Fachgrundlage. Paket 1 und 2
-> sind aufeinander aufgebaut und noch nicht in main. Prüfe Branch- und PR-Stand.
-> Setze als nächstes «Aktueller Word-Rückblick, PDF und Erinnerung» um. Arbeite
-> wieder bis zu einem getesteten, dokumentierten Haltepunkt.
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-word-rueckblick-pdf.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_03_WORD_RUECKBLICK_PDF.md
+> sowie die Fachgrundlage. Pakete 1 bis 3 bauen aufeinander auf und sind noch
+> nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
+> «Rücklaufzuordnung und Nachweise» bis zu einem getesteten Haltepunkt um.

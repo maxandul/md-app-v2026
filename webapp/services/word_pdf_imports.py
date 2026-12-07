@@ -40,9 +40,13 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
         parsed['scope']=block.get('scope','')
         parsed['issues'].append('Frühere Arbeitsmappenfassung: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
     if parsed.get('data', {}).get('document_kind') != 'feedback':
-        from .return_identity import supplement_identity, check_form_name
-        supplement_identity(parsed, filename)
+        from .return_identity import supplement_identity, check_form_name, check_multiple_people
         check_form_name(connection, parsed)
+        if parsed.get('form_name_hint'):
+            from .pdf_validation import validate_format
+            validate_format(path, parsed)
+        supplement_identity(parsed, filename)
+        check_multiple_people(parsed)
     directory.mkdir(parents=True,exist_ok=True)
     stored=directory/(digest+'-'+uuid.uuid4().hex[:12]+'.pdf')
     try:
@@ -164,6 +168,11 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     item=connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
     if not item or item['status']!='pending':
         raise ValueError('Dieser Rücklauf ist nicht mehr zur Prüfung offen.')
+    original = json.loads(item['parsed_json'])
+    if original.get('multiple_people'):
+        raise ValueError('Sammelscan zuerst manuell trennen und die Einzel-PDFs neu einlesen.')
+    if original.get('identity_conflicts') and (validation_origin=='automatic' or not reason.strip()):
+        raise ValueError('Widersprüchliche Formularidentität: Zuordnung am Original prüfen und begründen.')
     if connection.execute('SELECT 1 FROM workflow_pdf_state WHERE import_id=? AND dismissed=1',(import_id,)).fetchone():
         raise ValueError('Diese Prüfung ist zurückgestellt. Bitte zuerst wieder öffnen.')
     employment=connection.execute('SELECT * FROM employment_assignments WHERE person_number=? AND assignment_number=?',(pn,assignment)).fetchone()
@@ -194,6 +203,8 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             if kind!='review' or data.get('probation')=='ja':
                 expected=int(part['period_end'][:4])
             case={**dict(case),'manager_pn':part['manager_pn']}
+            if original.get('data',{}).get('manager_pn') and original['data']['manager_pn'] != part['manager_pn'] and not reason.strip():
+                raise ValueError('Abweichende Führungskraft: Übernahme der eingereichten Fassung bitte begründen.')
         if kind!='review' or data.get('probation')=='ja':
             context=part or {'period_start':case['period_start'] if kind=='review' and case['period_start'] else f'{expected}-01-01',
                             'period_end':case['period_end'] if kind=='review' and case['period_end'] else f'{expected}-12-31'}
@@ -273,7 +284,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
                 connection.execute("UPDATE dialog_cases SET dialog_date=?,period_start=?,period_end=?,overall_rating_code=?,agreement='' WHERE case_id=?",(data['dialog_date'],data['period_start'],data['period_end'],data.get('rating',''),case_id))
             update_scope_obligations(connection,case_id=case_id,scope=scope,timestamp=timestamp)
             from . import return_review
-            if return_review.available(connection) and not not_conducted:
+            if return_review.available(connection):
                 return_review.register(connection,document_id,source_role=reviewed.get('source_role','digital'),user_id=user_id,reviewed=reviewed,validation_origin=validation_origin)
             refresh_case_status(connection,case_id)
         connection.execute('''UPDATE word_pdf_imports SET reviewed_json=?,status=?,case_id=?,official_document_id=?,review_note=?,reviewed_by=?,reviewed_at=? WHERE id=?''',(json.dumps(reviewed,ensure_ascii=False),'historical' if historical else 'imported',case_id if case else None,document_id,reason,user_id,timestamp,import_id))

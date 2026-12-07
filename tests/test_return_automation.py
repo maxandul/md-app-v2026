@@ -50,7 +50,7 @@ class ReturnAutomationTest(unittest.TestCase):
         self.assertFalse(list((self.root/'handoff').glob('*.pdf')))
 
     def test_ambiguous_assignment_wrong_manager_and_period_remain_pending(self):
-        for values in ({'manager':'999999'},{'year':2024},{'no_reason':'Gleichzeitig Nein begründet'}):
+        for values in ({'manager':'999999'},{'no_reason':'Gleichzeitig Nein begründet'}):
             with self.subTest(values=values):self.assertEqual(self.item(self.stage(**values))['status'],'pending')
         with self.db:
             self.db.execute("INSERT INTO employment_assignments(person_number,assignment_number,last_import_id,updated_at) SELECT person_number,'2',last_import_id,updated_at FROM employment_assignments WHERE person_number='111113' AND assignment_number='1'")

@@ -86,8 +86,6 @@ def validate_format(path, parsed):
     missing = [key for key in required if not data.get(key)]
     if missing:
         reasons.append('Benötigte Angaben nicht eindeutig erkannt: '+', '.join(missing)+'.')
-    if data.get('conducted')=='nein':
-        reasons.append('Nichtdurchführung erfordert eine manuelle Prüfung.')
     reasons.extend(issues)
     parsed['validation'] = {'profile':PROFILE if structural and numbered else '',
                             'eligible':not reasons, 'reasons':list(dict.fromkeys(reasons))}

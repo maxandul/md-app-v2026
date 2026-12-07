@@ -945,8 +945,10 @@ def case_detail(cycle_id: int, case_id: str):
         detail = case_review_detail(get_db(), cycle_id=cycle_id, case_id=case_id)
     except LookupError:
         abort(404)
+    declined_returns=get_db().execute(
+        "SELECT id,original_filename,created_at,review_note FROM word_pdf_imports WHERE case_id=? AND json_extract(NULLIF(reviewed_json,''),'$._intake_decision.action')='expect_current' ORDER BY id",(case_id,)).fetchall()
     return render_template(
-        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, **detail
+        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, declined_returns=declined_returns, **detail
     )
 
 
@@ -1528,6 +1530,29 @@ def word_pdf_review(import_id):
                 flash({'draft':'Prüfentwurf gespeichert. Es wurden noch keine Fachdaten übernommen.','dismiss':'Prüfung zurückgestellt. Das Original bleibt erhalten; unter «Zurückgestellt» kannst du sie wieder öffnen.','reopen':'Prüfung wieder geöffnet.',
                        'not_md':'Als kein MD-Dokument ausgeschlossen. Dieser Eingang blockiert keine Rückblicke mehr. Das Original bleibt erhalten; du kannst den Ausschluss wieder aufheben.'}[action],'success')
                 return redirect(url_for('main.word_pdf_review',import_id=import_id,**({'back':goal_back} if goal_back else {})))
+            if action=='expect_current':
+                from .services.part_responsibilities import resolve
+                reason=request.form.get('reason','').strip()
+                if not reason or request.form.get('checked')!='yes':
+                    raise ValueError('Bitte Original und Zuordnung prüfen und den Entscheid begründen.')
+                kind=parsed.get('data',{}).get('document_kind')
+                part=resolve(connection,request.form.get('case_id',''),kind)
+                if part['employee_pn']!=parsed.get('data',{}).get('pn') or not parsed.get('data',{}).get('manager_pn') or part['manager_pn']==parsed['data']['manager_pn']:
+                    raise ValueError('Dieser Entscheid verlangt einen passenden Gesprächsteil mit abweichender Führungskraft.')
+                if item['status']!='pending' or state['dismissed']:
+                    raise ValueError('Dieser Eingang ist nicht mehr offen.')
+                from .services.return_assignment import candidates as return_candidates
+                if part['case_id'] not in {p['case_id'] for p in return_candidates(connection,parsed['data'])}:
+                    raise ValueError('Person, Anstellung und Zeitraum passen nicht zum gewählten offenen Gesprächsteil.')
+                original_decision=dict(parsed)
+                original_decision['_intake_decision']={'action':'expect_current','reason':reason,'manager_pn':part['manager_pn']}
+                connection.execute('UPDATE word_pdf_imports SET case_id=?,review_note=?,reviewed_json=? WHERE id=?',
+                    (part['case_id'],'Aktuelle Fassung weiter erwarten: '+reason,json.dumps(original_decision,ensure_ascii=False),import_id))
+                workflow.advance_pdf(connection,import_id,dismissed=1,reason='Aktuelle Fassung weiter erwarten: '+reason)
+                connection.commit()
+                audit('return_current_expected','word_pdf_import',str(import_id),reason=reason,case_id=part['case_id'])
+                flash('Entscheid gespeichert. Der Gesprächsteil bleibt offen; das eingereichte Original bleibt im Verlauf.','success')
+                return redirect(url_for('main.word_pdf_review',import_id=import_id))
             if state['dismissed']:
                 raise ValueError('Diese Prüfung ist zurückgestellt. Bitte zuerst wieder öffnen.')
             if request.form.get('checked')!='yes':
@@ -1545,7 +1570,12 @@ def word_pdf_review(import_id):
             elif status == 'duplicate':
                 message = 'Inhaltliche Dublette erkannt. Es wurden keine zusätzlichen Fachdaten übernommen.'
             elif reviewed['data'].get('conducted') == 'nein':
-                message = 'Nichtdurchführung übernommen. Der Nachweis bleibt gespeichert; eine Unterschriften- oder Ablagefreigabe ist dafür nicht vorgesehen.'
+                from .services import return_review
+                if return_review.available(connection):
+                    doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
+                    flash('Verzicht übernommen. Das Original kann für das Dossier bereitgestellt werden.','success')
+                    return redirect(url_for('return_work.detail',document_id=doc['official_document_id']))
+                message = 'Nichtdurchführung übernommen. Der Nachweis bleibt gespeichert.'
             else:
                 doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
                 from .services import return_review
@@ -1614,6 +1644,9 @@ def word_pdf_review(import_id):
         for candidate in candidates:
             for document in connection.execute("SELECT id FROM official_documents WHERE case_id=? AND document_kind=? AND variant='digital' AND is_current=1",(candidate['case_id'],reviewed.get('data',{}).get('document_kind',''))):
                 evidence_targets.append(return_review.view(connection,document['id'],include_history=False))
+    if return_review.available(connection) and item['status']=='pending' and parsed.get('shared_scan_person') and not parsed.get('multiple_people'):
+        evidence_targets=[return_review.view(connection,d['id'],include_history=False) for d in connection.execute(
+            "SELECT id FROM official_documents WHERE employee_pn=? AND variant='digital' AND is_current=1 AND document_kind IN ('review','outlook')",(parsed['shared_scan_person'],))]
     return render_template('word_pdf_review.html',active_nav='returns',employment_choices=choices,selected_employment=selected_employment,selected_case=selected_case,manager_choice=manager_choice,goal_back=goal_back,item=item,parsed=parsed,reviewed=reviewed,pdf_state=state,candidates=candidates,evidence_targets=evidence_targets,return_document_id=return_document_id,assignments=assignments,competencies=COMPETENCY_TAGS,narrative_fields=NARRATIVE_FIELDS, scan_cases=connection.execute("SELECT d.case_id,d.cycle_id,e.first_name,e.last_name,d.employee_pn,c.employment_assignment,c.period_start,c.period_end FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id JOIN employees e ON e.pn=d.employee_pn WHERE d.is_current=1 AND d.variant='digital' AND d.scan_required=1 AND d.handoff_status='waiting_scan'").fetchall())
 
 

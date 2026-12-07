@@ -19,7 +19,8 @@ Ausgangsstand: `main` auf `397adca24b86da8c52165b496e62c12ccb25c104`.
 Alle Remote-Branches wurden beim Start aufgelistet. Paket 1 liegt auf `feat/md-ruecklauf-scanprotokoll` (Commit `7341f9c`,
 Draft-PR #29). Paket 2 baut darauf auf; aktueller Arbeitszweig:
 `feat/md-postfach-weitergabe-probezeit` (Commit `99a70b7`). Paket 3 baut darauf auf,
-Arbeitszweig: `feat/md-word-rueckblick-pdf`. Alle drei Pakete sind noch nicht in `main`.
+Arbeitszweig: `feat/md-word-rueckblick-pdf` (Commit `8e74532`). Paket 4 baut darauf auf,
+Arbeitszweig: `feat/md-ruecklauf-zuordnung`. Alle vier Pakete sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -68,23 +69,39 @@ Historische Word-Ausblicke bleiben Zielquellen.
 
 Details und Grenzen: [Paketbericht](UMSETZUNG_03_WORD_RUECKBLICK_PDF.md).
 
-## Nächstes Paket: Rücklaufzuordnung und Nachweise
+## Paket 4: Rücklaufzuordnung und Nachweise
 
-1. Abschnitte 3, 5 und 9 der Fachgrundlage lesen und die konservative
-   Rücklaufautomatik gegen die bestätigten Regeln prüfen.
-2. Eindeutige Intranet-Rückläufe ohne Auftrag, mehrere Anstellungen mit nur einem
-   passenden Gesprächsteil und historische Zuständigkeiten bearbeiten.
-3. Identitätswidersprüche, ausdrücklichen Verzicht und gemeinsame Nachweise
-   derselben Person von Sammelscans verschiedener Personen unterscheiden.
-4. Bestehende Originale, Weitergabe-, SAP- und Ablagenachweise erhalten und
-   Wiederholung über beide Eingangskanäle prüfen. Danach wieder einen getesteten,
-   dokumentierten Haltepunkt schaffen.
+Umgesetzt sind die Zuordnung bei mehreren Anstellungen mit genau einem
+passenden Teil, eindeutige Rückblicke ohne Auftrag, Verzicht samt Ablageweg,
+begründete Entscheide bei früherer Führungskraft, der Vergleich bei
+Formularwidersprüchen und die Verwendung einer ganzen PDF als gemeinsamer
+Nachweis mit getrennter Unterschriftenprüfung. Ein falscher Dateiname allein
+blockiert ein eindeutiges Formular nicht. Erkennbare Sammelscans verschiedener
+Personen werden zum manuellen Trennen zurückgehalten.
+
+Details, Prüfung und verbleibende Grenzen:
+[Paketbericht](UMSETZUNG_04_RUECKLAUFZUORDNUNG.md).
+
+## Nächstes Paket: Fallarbeit, Stammdaten und Versand
+
+1. Abschnitte 3, 4 und 9 der Fachgrundlage lesen und den Weg von der Fallfindung
+   über die Änderung bis zur richtigen Fassung und Zustellung prüfen.
+2. Eintritt, Austritt und Übertritt mit bestehenden Rückläufen und Versandständen
+   behandeln; historische und manuelle Entscheide beim SAP-Abgleich erhalten.
+3. Den Entscheid über den Restjahr-Ausblick nach unerwartetem Probezeitrückblick
+   mitführen. Keine Erinnerung oder Zustellung vor dem Entscheid erzeugen.
+4. Versandetappen, offene Entwürfe und Wiederaufnahme an einem zusammenhängenden
+   Arbeitsweg liefern. Danach wieder einen getesteten Haltepunkt schaffen.
+
+Die Grenzen aus Paket 4 bleiben offen: unbekannte Kopfvarianten, beliebige
+Bildscans, vollständige Trennung auswertungsbezogener Freitextprobleme von der
+Datenübernahme sowie SAP-Normalisierung und Ersatzdaten. Vor einer Erweiterung
+der Automatik neue fiktive Varianten mit den bestätigten Fachregeln prüfen.
 
 ## Danach folgende Pakete
 
 | Paket | Vollständiger Arbeitsweg |
 |---|---|
-| Rücklaufzuordnung und Nachweise | Intranet-Fälle, Formularidentität, historische Zuständigkeit, Verzicht, gemeinsame Scans derselben Person und Sammelscans verschiedener Personen. |
 | Fallarbeit, Stammdaten und Versand | Fall suchen, Zuständigkeit/Zeitraum ändern, Folgen sehen, richtige Fassung versenden; Stichtagsabgleich und Versandetappen. |
 | Jahresabschluss und Feedbacks | Rücklaufstand je Gesprächsteil/OE, Filter, Sammelaktionen, Bündelungen, Abschluss und Nachträge. |
 | SAP | Rückblick unabhängig von Ausblick/Scan exportieren, zeilenweise Ausschlussgründe, Korrekturen, Periodennormalisierung, belegte Ersatzdaten. |
@@ -99,8 +116,9 @@ werden. Offene Funktionen nie als erledigt darstellen.
   `mail_content.py`, `mail_scans.py`, `mail_schedule.py`.
 - Oberfläche: `webapp/templates/intake/_scan.html`, `_mail.html`, `index.html`,
   `webapp/static/mail_scan.js`, `webapp/routes.py`.
-- Rücklauf: `return_automation.py`, `return_review.py`, `word_pdf_imports.py`.
-- Additive Migrationen: `007_mail_scans.sql` und `008_mail_forwards.sql`.
+- Rücklauf: `return_automation.py`, `return_assignment.py`, `return_review.py`,
+  `word_pdf_imports.py`; Regressionen in `tests/test_return_assignment.py`.
+- Additive Migrationen: `007_mail_scans.sql` bis `010_return_waivers.sql`.
 - Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
   `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
 - Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
@@ -114,8 +132,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-word-rueckblick-pdf.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_03_WORD_RUECKBLICK_PDF.md
-> sowie die Fachgrundlage. Pakete 1 bis 3 bauen aufeinander auf und sind noch
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-ruecklauf-zuordnung.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_04_RUECKLAUFZUORDNUNG.md
+> sowie die Fachgrundlage. Pakete 1 bis 4 bauen aufeinander auf und sind noch
 > nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «Rücklaufzuordnung und Nachweise» bis zu einem getesteten Haltepunkt um.
+> «Fallarbeit, Stammdaten und Versand» bis zu einem getesteten Haltepunkt um.

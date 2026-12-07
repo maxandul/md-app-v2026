@@ -45,9 +45,15 @@ def detail(document_id):
         JOIN word_pdf_imports w ON w.sha256=a.sha256
         WHERE w.official_document_id=? OR w.id IN (SELECT import_id FROM hr_return_evidence WHERE document_id=?)''',
         (document_id,document_id)).fetchall()
+    shared_targets=[]
+    if row['evidence']:
+        for other in get_db().execute('SELECT d.id FROM official_documents d JOIN hr_return_reviews r ON r.document_id=d.id WHERE d.case_id=? AND d.is_current=1 AND d.document_kind<>? AND d.variant<>"administrative"',(row['case_id'],row['document_kind'])):
+            target=service.view(get_db(),other['id'])
+            if not target['evidence'] or target['evidence']['sha256']!=row['evidence']['sha256']:
+                shared_targets.append(target)
     destination=row['handoff']['destination'] if row['handoff'] else ''
     target_changed=bool(row['locally_staged'] and destination and Path(destination).parent!=Path(current_app.config['DOSSIER_HANDOFF_ROOT']))
-    return render_template('returns/detail.html',item=row,alternatives=alternatives,pending=pending,messages=messages,target_changed=target_changed,csrf_token=session['goal_csrf'],back=back_link(),active_nav='returns')
+    return render_template('returns/detail.html',item=row,shared_targets=shared_targets,alternatives=alternatives,pending=pending,messages=messages,target_changed=target_changed,csrf_token=session['goal_csrf'],back=back_link(),active_nav='returns')
 
 
 @bp.get('/<int:document_id>/scan')
@@ -64,7 +70,13 @@ def evidence(document_id):
 def act(document_id):
     db=get_db();action=request.form.get('action','');common=dict(revision=request.form.get('revision','-1'),token=request.form.get('token',''),user_id=actor())
     try:
-        if action=='attach':
+        if action=='share':
+            source=service.view(db,int(request.form.get('shared_from','0')))
+            if not source['evidence'] or request.form.get('both_parts')!='yes':
+                raise ValueError('Bitte am Original bestätigen, dass der Scan beide Gesprächsteile derselben Person enthält.')
+            service.attach_evidence(db,document_id,path=Path(source['evidence']['stored_path']),filename=source['evidence']['original_filename'],directory=Path(current_app.config['STORAGE_ROOT'])/'return_evidence',shared_from=source['id'],**common)
+            flash('Gemeinsamer Scan zugeordnet. Die Unterschriftenprüfung bleibt je Gesprächsteil separat offen.','success')
+        elif action=='attach':
             incoming_id=request.form.get('import_id','')
             if incoming_id:
                 incoming=db.execute('SELECT * FROM word_pdf_imports WHERE id=?',(incoming_id,)).fetchone()

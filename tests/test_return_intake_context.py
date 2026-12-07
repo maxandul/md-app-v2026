@@ -39,18 +39,18 @@ class ReturnIntakeContextTest(unittest.TestCase):
         self.assertIn('aus dem Dateinamen ergänzt',page.text)
         self.assertRegex(page.text,rf'<option value="{re.escape(self.case_id)}"[^>]*selected')
 
-    def test_conflicting_filename_does_not_preselect_case_or_automate(self):
+    def test_conflicting_filename_uses_unambiguous_form_and_automates(self):
         self.app.config['HR_RETURN_AUTOMATION']=True
         path=form_pdf(self.root/'validated.pdf')
         incoming=pdfs.stage_pdf(self.db,path,filename='Rückblick_2025_Andere_Person_111112.pdf',directory=self.root/'incoming',auto_handoff_dir=self.root/'handoff')[0]
         row=self.db.execute('SELECT * FROM word_pdf_imports WHERE id=?',(incoming,)).fetchone()
-        self.assertEqual(row['status'],'pending')
+        self.assertEqual(row['status'],'imported')
         parsed=json.loads(row['parsed_json'])
-        self.assertTrue(parsed['identity_conflicts'])
-        self.assertEqual(parsed['automation']['state'],'needs_review')
+        self.assertTrue(parsed['identity_warnings'])
+        self.assertFalse(parsed.get('identity_conflicts'))
+        self.assertEqual(parsed['automation']['state'],'staged')
         page=self.client.get(f'/word-pdf-imports/{incoming}')
-        self.assertNotRegex(page.text,rf'<option value="{re.escape(self.case_id)}"[^>]*selected')
-        self.assertIn('widersprüchliche Personalnummern',page.text)
+        self.assertIn('Für die Zuordnung gilt das Formular',page.text)
 
     def test_multiple_employments_are_not_guessed(self):
         with self.db:

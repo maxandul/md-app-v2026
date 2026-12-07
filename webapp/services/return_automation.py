@@ -28,7 +28,7 @@ def record(db, import_id, state, reasons=()):
 
 
 def process_new(db, import_id, *, handoff_dir):
-    from .word_pdf_imports import confirm_import, matching_cases, _validate
+    from .word_pdf_imports import confirm_import, _validate
     if not enabled() or not returns.available(db):
         return {'state':'disabled','reasons':[]}
     db.execute('BEGIN IMMEDIATE')
@@ -37,7 +37,8 @@ def process_new(db, import_id, *, handoff_dir):
         if not item or item['status']!='pending' or item['reviewed_json']:
             db.rollback()
             return {'state':'unchanged','reasons':[]}
-        conflicts = json.loads(item['parsed_json']).get('identity_conflicts', [])
+        staged = json.loads(item['parsed_json'])
+        conflicts = staged.get('identity_conflicts', [])
         if conflicts:
             db.rollback()
             return record(db,import_id,'needs_review',conflicts)
@@ -49,6 +50,11 @@ def process_new(db, import_id, *, handoff_dir):
         parsed = inspect_word_pdf(source)
         if 'MD-DATENBLOCK' in parsed.get('text',''):
             raise ValueError('Frühere Arbeitsmappenfassung: vollständige Angaben manuell prüfen.')
+        from .return_identity import check_form_name
+        check_form_name(db, parsed)
+        if parsed.get('form_name_hint'):
+            from .pdf_validation import validate_format
+            validate_format(source, parsed)
         validation = parsed.get('validation',{})
         if not validation.get('eligible'):
             db.rollback()
@@ -56,18 +62,8 @@ def process_new(db, import_id, *, handoff_dir):
         data = parsed['data']
         if data.get('probation') == 'ja' and data.get('employment_continues') not in ('ja','nein'):
             raise ValueError('Anstellungsentscheid fehlt oder ist nicht eindeutig lesbar (Ja oder Nein erforderlich).')
-        assignments = db.execute('SELECT assignment_number FROM employment_assignments WHERE person_number=?',(data['pn'],)).fetchall()
-        if len(assignments)!=1:
-            raise ValueError('Anstellung fehlt oder ist nicht eindeutig. Bitte anhand des Originals zuordnen.')
-        matches = matching_cases(db,data)
-        matches = [m for m in matches if m['active'] and m['required'] and m['event_status'] not in ('cancelled','no_md')
-                   and m['employment_assignment']==assignments[0][0]
-                   and (not data.get('manager_pn') or m['manager_pn']==data['manager_pn'])
-                   and all(not data.get(k) or m[k]==data[k] for k in ('period_start','period_end'))
-                   and (m['event_type']=='probation_review')==(data.get('probation')=='ja')]
-        if len(matches)!=1:
-            raise ValueError('Person, Anstellung, verantwortliche Führungskraft und genauer Zeitraum ergeben keinen eindeutigen offenen Gesprächsteil.')
-        part = matches[0]
+        from .return_assignment import select_part
+        part = select_part(db, data)
         if db.execute('SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=? AND is_current=1',
                       (part['case_id'],data['document_kind'])).fetchone():
             raise ValueError('Für diesen Gesprächsteil besteht bereits eine Fassung. Ersatz oder zusätzlichen Scan manuell klären.')
@@ -82,11 +78,13 @@ def process_new(db, import_id, *, handoff_dir):
                     for k in ('data','narratives','assessments','performance_goals','development_goals')}
         for key in ('performance_goals','development_goals'):
             for goal in reviewed[key]:goal.pop('evidence',None)
+        if parsed.get('form_name_hint'):
+            reviewed['identity_basis']=parsed['form_name_hint']
         reviewed.update(scope=part['official_scope'] or part['suggested_scope'],source_role='digital',
                         format_validation={**validation,'sha256':item['sha256']})
         _validate(reviewed)
         # confirm_import commits this reservation and all data in one transaction.
-        doc = confirm_import(db,import_id,reviewed=reviewed,assignment=assignments[0][0],case_id=part['case_id'],
+        doc = confirm_import(db,import_id,reviewed=reviewed,assignment=part['employment_assignment'],case_id=part['case_id'],
                              historical=False,reason='',validation_origin='automatic')
     except (ValueError,LookupError) as exc:
         db.rollback()

@@ -5,7 +5,7 @@ from webapp.services.legacy_forms import COMPETENCY_TAGS
 
 def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
              manager='111116', year=None, marker='', no_reason='', missing_page=False, blank_optional=False,
-             employee_name='Testperson', employment_continues='Ja'):
+             employee_name='Testperson', employment_continues='Ja', conducted='Ja'):
     year = year or (2026 if kind=='outlook' else 2025)
     count = 5
     c = canvas.Canvas(str(path), pagesize=(595,842), invariant=1)
@@ -26,7 +26,7 @@ def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
     page(1);text(40,790,'Mitarbeitenden-Dialog (MD) - '+label)
     text(40,765,'Name: '+employee_name+' PN: '+pn)
     text(40,745,'Name VG: Testführung PN VG: '+('' if blank_optional else manager))
-    text(40,720,'Wird der '+label+' durchgeführt? '+('' if blank_optional else 'Ja'))
+    text(40,720,'Wird der '+label+' durchgeführt? '+(conducted if conducted=='Nein' else ('' if blank_optional else conducted)))
     conversation='' if blank_optional else f'15.01.{year if kind=="outlook" else year+1}'
     text(40,695,('Ausblick' if kind=='outlook' else 'Rückblick')+f' auf: 01.01.{year} bis 31.12.{year} Gespräch vom: '+conversation)
     wide(665,'Falls nein, hier Begründung',no_reason)

@@ -61,7 +61,7 @@ def register(db,document_id,*,source_role='digital',user_id=None,reviewed=None,v
     """Participates in the caller's data-import transaction; never publishes."""
     if source_role not in ('digital','scan'):raise ValueError('Bitte Datenquelle als digitales PDF oder Scan kennzeichnen.')
     doc=db.execute('SELECT * FROM official_documents WHERE id=?',(document_id,)).fetchone()
-    if not doc or doc['variant']=='administrative':return
+    if not doc:return
     db.execute('''INSERT INTO hr_return_reviews(document_id,source_role,validation_origin,validated_at,validated_by,validation_json)
         VALUES (?,?,?,?,?,?)''',(document_id,source_role,validation_origin,stamp(),user_id,encoded(reviewed or {})))
     if source_role=='scan':
@@ -79,7 +79,7 @@ def sync_case(db,case_id):
     if not signatures_required(db,case_id):return
     for row in db.execute('''SELECT d.id,d.handoff_status,r.signature_status,r.external_followup
         FROM official_documents d JOIN hr_return_reviews r ON r.document_id=d.id
-        WHERE d.case_id=? AND d.is_current=1 AND d.document_kind IN ('review','outlook')''',(case_id,)):
+        WHERE d.case_id=? AND d.is_current=1 AND d.variant<>'administrative' AND d.document_kind IN ('review','outlook')''',(case_id,)):
         if row['handoff_status']=='staged' and row['signature_status'] not in ('confirmed','legacy_confirmed') and not row['external_followup']:
             db.execute("UPDATE hr_return_reviews SET external_followup='open',revision=revision+1 WHERE document_id=?",(row['id'],))
             decision(db,row['id'],'later_signature_requirement','Nachträgliche Prüfpflicht bei bereits bereitgestelltem Dokument; externe Wirkung separat klären')
@@ -146,21 +146,33 @@ def fresh(db,document_id,revision,token):
 
 
 @serialized_goal_delivery
-def attach_evidence(db,document_id,*,path,filename,directory,revision,token,user_id=None,import_id=None):
+def attach_evidence(db,document_id,*,path,filename,directory,revision,token,user_id=None,import_id=None,shared_from=None):
     """Store a scan without claiming a signature check or importing data twice."""
     from .documents import inspect_pdf
-    source=Path(path);sha=digest(source);inspect_pdf(source)
+    source=Path(path);sha=digest(source);inspection=inspect_pdf(source)
+    from .return_identity import check_multiple_people
+    content={'text':inspection.text}
+    check_multiple_people(content)
+    if content.get('multiple_people'):
+        raise ValueError('Sammelscan zuerst manuell trennen und die Einzel-PDFs neu einlesen.')
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     stored=directory/(sha+'-'+uuid.uuid4().hex+'.pdf')
     db.execute('BEGIN IMMEDIATE')
     try:
         row=fresh(db,document_id,revision,token)
+        if shared_from:
+            shared=view(db,shared_from)
+            if shared['case_id']!=row['case_id'] or shared['document_kind']==row['document_kind'] or not shared['is_current'] or not shared['evidence'] or shared['evidence']['sha256']!=sha:
+                raise ValueError('Ein gemeinsamer Scan muss dieselbe Person und denselben Dialog mit zwei verschiedenen Gesprächsteilen belegen.')
+            checked_file(shared['evidence']['stored_path'],sha)
         existing=db.execute('SELECT * FROM hr_return_evidence WHERE document_id=? AND sha256=?',(document_id,sha)).fetchone()
         if import_id:
             incoming=db.execute("SELECT * FROM word_pdf_imports WHERE id=? AND status='pending'",(import_id,)).fetchone()
             if not incoming or incoming['sha256']!=sha:raise ValueError('Dieser Eingang ist nicht mehr unverändert offen.')
             if db.execute('SELECT 1 FROM hr_goal_origins WHERE pdf_import_id=?',(import_id,)).fetchone():raise ValueError('Dieser Eingang gehört zur Zielprüfung.')
             if db.execute('SELECT 1 FROM workflow_pdf_state WHERE import_id=? AND dismissed=1',(import_id,)).fetchone():raise ValueError('Den zurückgestellten Eingang zuerst wieder öffnen.')
+            if json.loads(incoming['parsed_json']).get('multiple_people'):
+                raise ValueError('Sammelscan zuerst manuell trennen und die Einzel-PDFs neu einlesen.')
             if json.loads(incoming['parsed_json']).get('data',{}).get('document_kind')=='feedback':raise ValueError('Ein Feedback ist kein Unterschriftennachweis für einen MD-Teil.')
         if existing and row['evidence_id']==existing['id']:
             if import_id:

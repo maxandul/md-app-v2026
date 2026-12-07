@@ -23,6 +23,7 @@
       <article class="content-card" id="mail-text-{{ message.id }}">
         <h3>{{ message.subject or 'Ohne Betreff' }}</h3>
         <p>{{ message.sender_email }} · {{ date_label(message.received_at,true) }}<br>Original in Outlook: {{ message.original_location }} · {{ message.status_label }}</p>
+        {% include 'intake/_forward.html' %}
         {% if message.body_text is none %}
           <p>{{ message.read_error or 'Nachrichtentext nicht verfügbar. Bitte das Original in Outlook öffnen.' }}</p>
         {% elif message.preview_text %}

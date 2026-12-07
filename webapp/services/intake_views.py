@@ -5,6 +5,7 @@ from . import hr_workflow, hr_views, person_display, return_review
 
 
 PDF_STATES = {'pending':'Prüfung offen','dismissed':'Zurückgestellt','not_md':'Kein MD-Dokument',
+              'external':'Ans HR-Postfach übergeben',
               'imported':'Übernommen','historical':'Zielquelle','duplicate':'Dublette','all':'Alle'}
 
 
@@ -33,10 +34,14 @@ def documents(db, **filters):
     value['word_pdf_queue']=[dict(r) for r in value['word_pdf_queue']]
     person_display.enrich(db,value['word_pdf_queue'])
     for row in value['word_pdf_queue']:
+        from .mail_forwards import external
+        row['external'] = external(db, row['id'])
         source=db.execute('SELECT source_id FROM hr_goal_origins WHERE pdf_import_id=?',(row['id'],)).fetchone()
         row['goal_source_id']=source['source_id'] if source else None
         row['registered']=bool(row['official_document_id'] and db.execute('SELECT 1 FROM hr_return_reviews WHERE document_id=?',(row['official_document_id'],)).fetchone())
         row['label']='Kein MD-Dokument' if row['classification']=='not_md' else 'Zurückgestellt' if row['dismissed'] else PDF_STATES.get(row['status'],row['status'])
+        if row['external']:
+            row['label'] = 'Ans HR-Postfach übergeben – Bearbeitung in der App abgeschlossen'
     return value
 
 

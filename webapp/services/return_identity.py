@@ -2,6 +2,34 @@
 import re
 
 
+def check_form_name(db, parsed):
+    """Compare a labelled printed employee name, never manager/free text or OCR."""
+    if parsed.get('source_role') == 'scan':
+        return
+    data = parsed.get('data', {})
+    if data.get('document_kind') not in ('review', 'outlook') or not data.get('pn'):
+        return
+    names = set(re.findall(r'(?<!\w)Name:\s*([^\n]+?)\s+(?:PN|Personalnummer)\s*:', parsed.get('text', ''), re.I))
+    if len(names) != 1:
+        return
+    name = names.pop().strip()
+    normalise = lambda value: ' '.join(re.findall(r'\w+', value.casefold()))
+    person = db.execute('SELECT first_name,last_name FROM persons WHERE person_number=?', (data['pn'],)).fetchone()
+    if not person:
+        return
+    expected = (normalise(person['first_name']+' '+person['last_name']), normalise(person['last_name']+' '+person['first_name']))
+    if normalise(name) in expected:
+        return
+    matches = [p for p in db.execute('SELECT person_number,first_name,last_name FROM persons')
+               if normalise(name) in (normalise(p['first_name']+' '+p['last_name']), normalise(p['last_name']+' '+p['first_name']))]
+    if (matches and all(p['person_number'] != data['pn'] for p in matches)) or len(normalise(name).split()) >= 2:
+        conflict = {'name':name, 'pn':data['pn'], 'pn_name':person['first_name']+' '+person['last_name']}
+        parsed['form_name_pn_conflict'] = conflict
+        reason = f"Name und Personalnummer widersprechen sich: {name}; Personalnummer {data['pn']} gehört zu {conflict['pn_name']}."
+        parsed.setdefault('identity_conflicts', []).append(reason)
+        parsed.setdefault('issues', []).append(reason)
+
+
 def filename_pn(filename, *, feedback=False):
     name = filename.replace('\\', '/').rsplit('/', 1)[-1]
     if not feedback:

@@ -1,6 +1,8 @@
 # Umbau ab 6. Dezember 2026
 
-Paket 1: Postfachaufnahme, Mailtexte je Scan und Wiederaufnahme. Aktueller
+Pakete 1 und 2: Postfachaufnahme, Mailtexte je Scan, belegte Weitergabe ans
+HR-Postfach mit Probezeitaufträgen sowie getrennte Wiederaufnahme von Versand
+und Verschieben. Aktueller Zweig: `feat/md-postfach-weitergabe-probezeit`. Aktueller
 [Umsetzungsstand und Folgeauftrag](docs/START_HIER_MD_App_2026.md). Die nachfolgenden
 Angaben dokumentieren den vorherigen Standardbetrieb.
 

@@ -72,5 +72,7 @@ def overview(db, *, scan_id=None, page=1, per_page=25, before=None):
         item['original_location'] = ('Posteingang' if item['original_inbox'] or item['status'] != 'moved' else item['target_folder'])
         item['attachments'] = [attachment_progress(db, a) for a in db.execute(
             'SELECT * FROM inbound_mail_attachments WHERE mail_message_id=? ORDER BY attachment_index', (item['id'],))]
+        from .mail_forwards import get
+        item['forward'] = get(db, item['id'])
         messages.append(item)
     return dict(scans=scans, scan=scan, scan_messages=messages, scan_page=page, scan_pages=pages, scan_total=total)

@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% block title %}Probezeit weitergegeben · MD-Verwaltung{% endblock %}
+{% block content %}
+<section class="content-card"><h1>Probezeiteingang ans HR-Postfach übergeben</h1>
+<p>{{ item.original_filename }}: Die Postfachbetreuung übernimmt die Klärung, eine allfällige Nachforderung und die weitere Dossierablage. Die Bearbeitung dieses Eingangs in der MD-App ist abgeschlossen.</p>
+<p>Diesem Formular wurde kein Fall zugeordnet. Die App hat keine Dossierablage veranlasst.</p>
+<p><a href="{{ url_for('main.word_pdf_original',import_id=item.id) }}">Original öffnen</a> · <a href="{{ url_for('main.returns_overview',tab='mail') }}">Zum Postfachverlauf</a></p></section>
+{% endblock %}

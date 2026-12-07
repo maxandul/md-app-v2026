@@ -1212,6 +1212,25 @@ def mail_attachment_original(attachment_id):
     return send_file(row['stored_path'],download_name=row['original_filename'],as_attachment=True)
 
 
+@bp.post('/mail-inbox/<int:message_id>/forward-outcome')
+def reconcile_mail_forward(message_id):
+    from .services import mail_forwards
+    from .services.outlook_lock import package_lock
+    try:
+        if not session.get('goal_csrf') or not secrets.compare_digest(session['goal_csrf'], request.form.get('csrf_token','')):
+            abort(400)
+        if request.form.get('checked') != 'yes' or request.form.get('outcome') not in ('submitted','not_submitted'):
+            raise ValueError('Bitte zuerst den tatsächlichen Versandstand in Outlook prüfen.')
+        with package_lock(Path(current_app.config['DATABASE']).with_suffix('.mail-scan')):
+            mail_forwards.reconcile(get_db(), message_id,
+                submitted=request.form['outcome']=='submitted', note=request.form.get('note',''))
+        audit('mail_forward_reconciled','inbound_mail_message',str(message_id),outcome=request.form['outcome'])
+        flash('Versandstand festgehalten. Der nächste Postfachscan setzt beim offenen Schritt fort.', 'success')
+    except (ValueError,OSError,RuntimeError) as exc:
+        flash(str(exc), 'error')
+    return redirect(_mail_return_url())
+
+
 @bp.post("/mail-inbox/scan")
 def scan_mail_inbox():
     try:
@@ -1408,6 +1427,11 @@ def word_pdf_review(import_id):
     item=connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
     if not item:
         abort(404)
+    from .services.mail_forwards import external
+    if external(connection, import_id):
+        if request.method == 'POST':
+            abort(409, 'Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben.')
+        return render_template('intake/external_probation.html', item=item)
     state=workflow.pdf_state(connection,import_id)
     parsed=json.loads(item['parsed_json'])
     if parsed.get('data',{}).get('document_kind') == 'feedback':

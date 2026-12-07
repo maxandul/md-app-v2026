@@ -16,8 +16,9 @@ Nicht den gesamten Umbau in einem Durchgang abarbeiten. Keine echten HR-Daten
 für Entwicklung oder automatisierte Tests verwenden.
 
 Ausgangsstand: `main` auf `397adca24b86da8c52165b496e62c12ccb25c104`.
-Alle Remote-Branches wurden beim Start aufgelistet. Der Arbeitszweig dieses
-Pakets ist `feat/md-ruecklauf-scanprotokoll`.
+Alle Remote-Branches wurden beim Start aufgelistet. Paket 1 liegt auf `feat/md-ruecklauf-scanprotokoll` (Commit `7341f9c`,
+Draft-PR #29). Paket 2 baut darauf auf; aktueller Arbeitszweig:
+`feat/md-postfach-weitergabe-probezeit`. Beide Pakete sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -32,25 +33,41 @@ seitenweise und frühere Scanläufe sind auffindbar.
 Technische und fachliche Grenzen sowie die Abnahme stehen im
 [Paketbericht](UMSETZUNG_01_POSTFACHSCAN.md).
 
-## Nächstes Paket: Weitergabe ans HR-Postfach und Probezeit
+## Paket 2: Weitergabe ans HR-Postfach und Probezeit
 
-Lies zuerst Abschnitt 5, insbesondere «Postfachscan – vom Dateinamen bis zur
-Übergabe», sowie die Prüffälle in Abschnitt 9 der Fachgrundlage.
+Umgesetzt ist genau eine protokollierte Hinweismail je Originalmail mit
+Probezeitunterlagen bzw. weiteren Anhängen. Sie enthält nur die zu bearbeitenden
+Originalanhänge, den Auftrag und den belegten RPA-Stand je Datei. Ein eindeutig
+ausgefülltes Ja und ein Nein sind gültige Probezeitentscheide. Ein fehlender
+Entscheid hält die automatische Ablage zurück, nicht den externen Auftrag.
+Bei erkanntem Widerspruch zwischen Formularname und Personalnummer wird der
+Probezeiteingang nach belegter Weitergabe vollständig an die Postfachbetreuung
+abgegeben. Reguläre Rückblicke und andere Klärungen bleiben in der App.
 
-1. Genau eine belegte Weiterleitung je Originalmail für Probezeitunterlagen und
-   weitere Anhänge vorbereiten. Je Datei Auftrag, Ablagestand und Verantwortung
-   nennen. Bevorzugt nur die zu bearbeitenden Anhänge übermitteln. Versand,
-   ungewisser Ausgang und anschliessendes Verschieben sind getrennte Schritte.
-2. Probezeitentscheid Ja **und** Nein als gültig behandeln. Vor Weiterleitung
-   erforderliche RPA-Übergabe prüfen. Widerspruch zwischen Name und PN im
-   Probezeitrückblick vollständig ans Postfach abgeben. Andere Zuordnungsfälle,
-   fehlende Entscheide und technische Ablagefehler bleiben in der App.
-3. Ein gesicherter Klärungsfall darf nach belegter nötiger Weitergabe verschoben
-   werden. Aktuell hält Paket 1 ungeklärte oder gemischte Mails weiterhin im
-   Posteingang. Die sichtbaren Hinweise sind bewusst ein Zwischenstand.
-4. Wiederholungen dürfen weder zweite Weiterleitungen noch RPA-Kopien erzeugen.
-   Vorhandene Zustände und ältere Originale erhalten. Mailtexte werden nicht
-   fachlich interpretiert.
+Nach gesichertem Eingang und nötiger Weitergabe kann das Original verschoben
+werden, während die Dokumentprüfung weiterläuft. Unterbruch, Weiterleitung,
+Roboterübergabe und Verschieben haben getrennte Nachweise. Eine ungewisse
+Send-Übergabe wird vor einer Wiederholung in Outlook geklärt. Auch eine manuelle
+Weitergabe ist mit bestätigtem Outlook-Stand und Notiz dokumentierbar.
+
+Details, Grenzen und Abnahme: [Paketbericht](UMSETZUNG_02_POSTFACH_WEITERGABE.md).
+Die PDF-Automatik bleibt über die bestehende Konfiguration aktivierbar; dieses
+Paket schaltet sie nicht ungefragt ein. Bei ausgeschalteter PDF-Automatik nennt
+die Hinweismail die noch offene Dokumentprüfung.
+
+## Nächstes Paket: Aktueller Word-Rückblick, PDF und Erinnerung
+
+1. Lies die Abschnitte 4, 5 und 9 der Fachgrundlage. Aktuellen Word-Rückblick als
+   Vorläufer führen: «Nur Word eingegangen – PDF ausstehend». Das Word erfüllt
+   keinen PDF-Rücklauf und darf nicht in den historischen Zieleingang geraten.
+2. Mit zugeordnetem PDF endet die PDF-Nachforderung unabhängig von Reihenfolge
+   und Eingangskanal. Ergänzendes Word erzeugt keinen zweiten Fall, keine
+   zweite SAP-Zeile und keine weitere Roboterkopie.
+3. Fallübersicht und persönliche Erinnerungsentwürfe müssen ausdrücklich das
+   fehlende PDF verlangen und den Word-Eingang bestätigen. Bereits eingegangene
+   Rückblicke werden nur noch wegen tatsächlich fehlender Scans erinnert.
+4. Historische Word-Ausblicke bleiben als Vorjahreszielquellen nutzbar. Am Ende
+   dieses Pakets wieder einen getesteten, dokumentierten Haltepunkt schaffen.
 
 ## Danach folgende Pakete
 
@@ -73,8 +90,11 @@ werden. Offene Funktionen nie als erledigt darstellen.
 - Oberfläche: `webapp/templates/intake/_scan.html`, `_mail.html`, `index.html`,
   `webapp/static/mail_scan.js`, `webapp/routes.py`.
 - Rücklauf: `return_automation.py`, `return_review.py`, `word_pdf_imports.py`.
-- Neue additive Datenmigration: `webapp/migrations/007_mail_scans.sql`.
-- Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`;
+- Additive Migrationen: `007_mail_scans.sql` und `008_mail_forwards.sql`.
+- Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
+  `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
+- Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
+  `tests/test_mail_forwards.py`, `tests/test_outlook_forward.py`;
   bestehende Rücklauf- und Migrationsprüfungen weiterverwenden.
 - Gesamtprüfung: `python scripts/run_tests_offline.py tests -q --tb=short`.
 
@@ -84,9 +104,9 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026. Lies docs/START_HIER_MD_App_2026.md,
-> docs/UMSETZUNG_01_POSTFACHSCAN.md und die relevanten Abschnitte von
-> docs/MD_App_2026_Grundlagen.md. Prüfe den aktuellen Branch und PR-Stand.
-> Paket 1 ist der Scan mit Mailtexten und Wiederaufnahme. Setze als nächstes das
-> Paket «Weitergabe ans HR-Postfach und Probezeit» um. Arbeite wieder bis zu einem
-> getesteten, dokumentierten Haltepunkt.
+> Arbeite im Repository maxandul/md-app-v2026 auf dem aktuellen Zweig
+> feat/md-postfach-weitergabe-probezeit. Lies docs/START_HIER_MD_App_2026.md und
+> docs/UMSETZUNG_02_POSTFACH_WEITERGABE.md sowie die Fachgrundlage. Paket 1 und 2
+> sind aufeinander aufgebaut und noch nicht in main. Prüfe Branch- und PR-Stand.
+> Setze als nächstes «Aktueller Word-Rückblick, PDF und Erinnerung» um. Arbeite
+> wieder bis zu einem getesteten, dokumentierten Haltepunkt.

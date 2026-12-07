@@ -4,7 +4,8 @@ from webapp.services.legacy_forms import COMPETENCY_TAGS
 
 
 def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
-             manager='111116', year=None, marker='', no_reason='', missing_page=False, blank_optional=False):
+             manager='111116', year=None, marker='', no_reason='', missing_page=False, blank_optional=False,
+             employee_name='Testperson', employment_continues='Ja'):
     year = year or (2026 if kind=='outlook' else 2025)
     count = 5
     c = canvas.Canvas(str(path), pagesize=(595,842), invariant=1)
@@ -23,7 +24,7 @@ def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
             field(x,y,w,30,value,blue)
     label='Ausblick' if kind=='outlook' else ('Rückblick auf die Probezeit' if probation else 'Rückblick')
     page(1);text(40,790,'Mitarbeitenden-Dialog (MD) - '+label)
-    text(40,765,'Name: Testperson PN: '+pn)
+    text(40,765,'Name: '+employee_name+' PN: '+pn)
     text(40,745,'Name VG: Testführung PN VG: '+('' if blank_optional else manager))
     text(40,720,'Wird der '+label+' durchgeführt? '+('' if blank_optional else 'Ja'))
     conversation='' if blank_optional else f'15.01.{year if kind=="outlook" else year+1}'
@@ -66,7 +67,7 @@ def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
         field(40,500,513,24)
         if probation:
             text(40,465,'4. Anstellungsentscheid')
-            text(40,440,'Wird das Arbeitsverhältnis weitergeführt? '+('' if blank_optional else 'Ja'))
+            text(40,440,'Wird das Arbeitsverhältnis weitergeführt? '+('' if blank_optional else employment_continues))
         else:
             text(40,465,'1.3. Gesamteindruck');text(40,440,'Der Gesamteindruck ist:')
             field(460,427,93,24,rating,required=True)

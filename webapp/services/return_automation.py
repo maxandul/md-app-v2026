@@ -54,6 +54,8 @@ def process_new(db, import_id, *, handoff_dir):
             db.rollback()
             return record(db,import_id,'needs_review',validation.get('reasons') or ['Formularformat nicht validiert.'])
         data = parsed['data']
+        if data.get('probation') == 'ja' and data.get('employment_continues') not in ('ja','nein'):
+            raise ValueError('Anstellungsentscheid fehlt oder ist nicht eindeutig lesbar (Ja oder Nein erforderlich).')
         assignments = db.execute('SELECT assignment_number FROM employment_assignments WHERE person_number=?',(data['pn'],)).fetchall()
         if len(assignments)!=1:
             raise ValueError('Anstellung fehlt oder ist nicht eindeutig. Bitte anhand des Originals zuordnen.')
@@ -69,7 +71,9 @@ def process_new(db, import_id, *, handoff_dir):
         if db.execute('SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=? AND is_current=1',
                       (part['case_id'],data['document_kind'])).fetchone():
             raise ValueError('Für diesen Gesprächsteil besteht bereits eine Fassung. Ersatz oder zusätzlichen Scan manuell klären.')
-        others = db.execute("SELECT id,parsed_json FROM word_pdf_imports WHERE id<>? AND status='pending'",(import_id,))
+        others = db.execute("""SELECT w.id,w.parsed_json FROM word_pdf_imports w
+            LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
+            WHERE w.id<>? AND w.status='pending' AND COALESCE(s.dismissed,0)=0""",(import_id,))
         for other in others:
             prior = json.loads(other['parsed_json']).get('data',{})
             if all(prior.get(k)==data.get(k) for k in ('pn','document_kind','period_start','period_end')):

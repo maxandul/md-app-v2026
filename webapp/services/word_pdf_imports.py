@@ -40,8 +40,9 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
         parsed['scope']=block.get('scope','')
         parsed['issues'].append('Frühere Arbeitsmappenfassung: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
     if parsed.get('data', {}).get('document_kind') != 'feedback':
-        from .return_identity import supplement_identity
+        from .return_identity import supplement_identity, check_form_name
         supplement_identity(parsed, filename)
+        check_form_name(connection, parsed)
     directory.mkdir(parents=True,exist_ok=True)
     stored=directory/(digest+'-'+uuid.uuid4().hex[:12]+'.pdf')
     try:
@@ -147,6 +148,9 @@ def _validate(reviewed):
 
 def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: str, case_id: str,
                    historical: bool, reason: str, user_id=None, validation_origin='manual'):
+    from .mail_forwards import external, reserved
+    if external(connection, import_id) or reserved(connection, import_id):
+        raise ValueError('Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben.')
     if validation_origin not in ('manual','automatic'):
         raise ValueError('Ungültige Herkunft der Datenprüfung.')
     _validate(reviewed)

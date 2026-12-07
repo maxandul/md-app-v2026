@@ -19,7 +19,7 @@ from webapp.services.word_pdf_imports import stage_pdf
 from webapp.services.word_pdf import parse_word_pdf_text
 from webapp.services.word_feedback import is_feedback as is_word_feedback
 from .mail_content import attachment_role
-from . import mail_scans
+from . import mail_scans, mail_forwards
 from webapp.services.feedback import (
     create_feedback_bundles_for_message,
     import_feedback_pdf,
@@ -136,6 +136,7 @@ def process_inbound_messages(
     handoff_dir: Path | None = None,
     move_message: Callable[[str, str], str] | None = None,
     scan_id: int | None = None,
+    forward_message: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
     """Importiert nur MD-relevante Inhalte und kennzeichnet gemischte Mails."""
     result: dict[str, Any] = {
@@ -157,6 +158,9 @@ def process_inbound_messages(
 
     for message in messages:
         result["read"] += 1
+        if message.generated_notice:
+            result['ignored'] += 1
+            continue
         entry_id = str(message.entry_id or "").strip()
         if not entry_id:
             result["failed"] += 1
@@ -183,7 +187,9 @@ def process_inbound_messages(
             ).fetchone()
         pending_goals = duplicate and 'status' in duplicate.keys() and duplicate['status']=='review_required' and not duplicate['review_completed_at'] and connection.execute(
             "SELECT 1 FROM inbound_mail_attachments WHERE mail_message_id=? AND status='review_required' AND (lower(original_filename) LIKE '%.docx' OR lower(original_filename) LIKE '%.docm') LIMIT 1", (duplicate['id'],)).fetchone()
-        resume = pending_goals or duplicate and 'status' in duplicate.keys() and duplicate['status'] in {'new', 'failed'}
+        resume = pending_goals or duplicate and 'status' in duplicate.keys() and (
+            duplicate['status'] in {'new', 'failed'} or
+            duplicate['status'] == 'review_required' and not duplicate['review_completed_at'])
         if duplicate and 'status' in duplicate.keys() and duplicate['status'] == 'ready_to_move':
             mail_scans.record(connection, duplicate['id'], message, scan_id)
             result['ready'] += 1
@@ -432,14 +438,25 @@ def process_inbound_messages(
                 "SELECT 1 FROM inbound_mail_attachments a JOIN word_pdf_imports w ON w.sha256=a.sha256 WHERE a.mail_message_id=? AND w.status='pending' LIMIT 1", (message_id,)).fetchone())
         # The mail text is for subsequent reading only. It creates no HR task
         # and cannot hold up an otherwise processed message.
-        if contains_probation:
-            needs_review = True
-            connection.execute("UPDATE inbound_mail_messages SET error_message=? WHERE id=?",
-                ('Probezeitprozess ausserhalb der MD-App weiterführen. Original in Outlook verwenden; automatische Weiterleitung ist noch nicht eingerichtet.', message_id))
-        if needs_review:
-            message_status = "review_required"
+        notice_ready = mail_forwards.submit(connection, message_id, message=message, callback=forward_message) if mail_forwards.available(connection) else None
+        if notice_ready is None and (needs_review or contains_probation):
+            # Legacy databases are still readable without activating a second
+            # workflow. Production startup installs the additive migration.
+            message_status = 'review_required'
+            result['review'] += 1
+        elif notice_ready is False:
+            notice = mail_forwards.get(connection, message_id)
+            uncertain = notice['status'] in ('processing','uncertain')
+            message_status = 'review_required' if uncertain else 'failed'
+            connection.execute('UPDATE inbound_mail_messages SET error_message=? WHERE id=?',
+                (('Hinweismail: Versandausgang unklar. Vor erneutem Versand in Outlook prüfen. ' if uncertain else
+                  'Hinweis zur Weiterbearbeitung konnte nicht gesendet werden. ') + notice['error_message'], message_id))
             result["review"] += 1
+            result['failed'] += 1
+            result['errors'].append('Hinweis zur Weiterbearbeitung konnte nicht abschliessend an Outlook übergeben werden: '+notice['error_message'])
         else:
+            # Secured exceptions remain in the document queue. Mail movement is
+            # independent of their later resolution after the required notice.
             message_status = "ready_to_move"
             result["ready"] += 1
         connection.execute(
@@ -465,6 +482,7 @@ def scan_outlook_inbox(
     pdf_dir: Path,
     handoff_dir: Path,
     adapter: OutlookInboxAdapter | None = None,
+    recipient_email: str = '',
 ) -> dict[str, Any]:
     outlook = adapter or OutlookInboxAdapter()
     scan_id = mail_scans.start(connection)
@@ -480,6 +498,8 @@ def scan_outlook_inbox(
             part = process_inbound_messages(connection, messages=[message], inbox_dir=inbox_dir,
                 pdf_dir=pdf_dir, handoff_dir=handoff_dir, target_folder=target_folder,
                 scan_id=scan_id,
+                forward_message=(lambda **kwargs: outlook.forward_for_processing(mailbox_name=mailbox_name,
+                    recipient_email=recipient_email, **kwargs)) if hasattr(outlook, 'forward_for_processing') else None,
                 move_message=lambda entry_id, folder: outlook.move_message(mailbox_name=mailbox_name, entry_id=entry_id, target_folder=folder))
             for key,value in part.items():
                 if key == 'errors': result[key].extend(value)
@@ -512,6 +532,9 @@ def resolve_inbound_message(
     ).fetchone()
     if not message:
         raise LookupError("Die Outlook-Nachricht wurde nicht gefunden.")
+    notice = mail_forwards.get(connection, message_id)
+    if notice and notice['status'] != 'submitted':
+        raise ValueError('Zuerst die Weitergabe ans HR-Postfach abschliessen oder ihren unklaren Ausgang in Outlook prüfen.')
     if message["status"] == "review_required":
         pending_word = connection.execute("""SELECT w.id FROM word_pdf_imports w
             JOIN inbound_mail_attachments a ON a.sha256=w.sha256
@@ -556,9 +579,15 @@ def resolve_inbound_message(
 def attachment_progress(connection, attachment):
     item=dict(attachment)
     item.update(progress='Prüfung erforderlich; noch keine Roboterübergabe', next_step='Original prüfen. Bei Unklarheit Rückfrage halten; erst nach Klärung die Mailprüfung abschliessen.', case_id='', cycle_id=None, original_available=bool(item['stored_path'] and Path(item['stored_path']).is_file()))
+    notice = mail_forwards.get(connection, item.get('mail_message_id'))
+    word = connection.execute('SELECT id FROM word_pdf_imports WHERE sha256=?', (item['sha256'],)).fetchone()
+    if attachment_role(item['original_filename']) == 'probation' and word and mail_forwards.external(connection, word['id']):
+        item.update(progress='Zur vollständigen Probezeitbearbeitung ans HR-Postfach übergeben; keine Dossierablage in der App',
+                    next_step='Die weitere Klärung und allfällige Nachforderung liegen bei der Postfachbetreuung.')
+        return item
     if not item['stored_path'] and item.get('file_kind') == 'other':
-        item.update(progress='Fremdanlage nicht im Projekt gespeichert; keine Roboterübergabe',
-            next_step='Diesen Anhang in der Originalmail in Outlook prüfen und wie üblich bearbeiten.')
+        item.update(progress='Fremdanlage ans HR-Postfach zur Prüfung übergeben; keine Roboterübergabe' if notice and notice['status']=='submitted' else 'Fremdanlage: Weitergabe ans HR-Postfach noch offen; keine Roboterübergabe',
+            next_step='Die Postfachbetreuung prüft diesen Anhang in der Hinweismail.' if notice and notice['status']=='submitted' else 'Weitergabe beim Postfacheingang prüfen. Original in Outlook verfügbar.')
         return item
     from webapp.migrations import available
     if available(connection):
@@ -672,6 +701,7 @@ def mail_inbox_overview(
         if item["status"] == "review_required" and item["review_completed_at"]:
             item["status"] = "review_completed"
         item["status_label"] = STATUS_LABELS.get(item["status"], item["status"])
+        item['forward'] = mail_forwards.get(connection, item['id'])
         item["attachments"] = [
             attachment_progress(connection, attachment)
             for attachment in connection.execute(

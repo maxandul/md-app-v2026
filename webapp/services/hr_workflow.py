@@ -22,8 +22,11 @@ def pdf_queue(db, *, query='', status='pending', page=1):
     from webapp.migrations import available
     if available(db) and status=='pending':
         where.append('NOT EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id)')
-    if status=='not_md':where.extend(['COALESCE(s.dismissed,0)=1',classification+"='not_md'"])
-    elif status=='dismissed':where.extend(['COALESCE(s.dismissed,0)=1',classification+"<>'not_md'"])
+    from .mail_forwards import available as forwards_available
+    transferred = 'EXISTS(SELECT 1 FROM hr_external_probation_imports x WHERE x.import_id=w.id)' if forwards_available(db) else '0'
+    if status=='external':where.append(transferred)
+    elif status=='not_md':where.extend(['COALESCE(s.dismissed,0)=1',classification+"='not_md'"])
+    elif status=='dismissed':where.extend(['COALESCE(s.dismissed,0)=1',classification+"<>'not_md'", 'NOT '+transferred])
     elif status=='pending':where.append("w.status='pending' AND COALESCE(s.dismissed,0)=0")
     elif status in ('imported','historical','duplicate'):where.append('w.status=?');args.append(status)
     elif status!='all':raise ValueError('Unbekannter Prüfstatus.')
@@ -49,6 +52,10 @@ def pdf_state(db, item_id):
 
 def lock_pdf(db,item_id,revision):
     db.execute('BEGIN IMMEDIATE')
+    from .mail_forwards import external, reserved
+    if external(db, item_id) or reserved(db, item_id):
+        db.rollback()
+        raise ValueError('Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben. Die Bearbeitung in der App ist abgeschlossen.')
     item=db.execute('SELECT status FROM word_pdf_imports WHERE id=?',(item_id,)).fetchone()
     state=pdf_state(db,item_id)
     if not item or item['status']!='pending' or str(state['revision'])!=str(revision):

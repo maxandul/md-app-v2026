@@ -1,0 +1,29 @@
+{% if message.forward %}
+<div class="mail-forward">
+  <p><strong>Weitergabe ans HR-Postfach:</strong>
+    {% if message.forward.status=='submitted' %}An Outlook zum Versand übergeben · {{ date_label(message.forward.submitted_at,true) }}
+    {% elif message.forward.status in ['processing','uncertain'] %}Versandausgang unklar – zuerst in Outlook prüfen
+    {% else %}Hinweis konnte noch nicht gesendet werden{% endif %}</p>
+  {% if message.forward.error_message %}<p class="message message--error">{{ message.forward.error_message }}</p>{% endif %}
+  <details><summary>Aufträge und Ablagestand je Datei</summary><div class="mail-text-preview">{{ message.forward.body_text }}</div></details>
+  {% if message.forward.status in ['processing','uncertain'] %}
+  <form method="post" action="{{ url_for('main.reconcile_mail_forward',message_id=message.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+    <label>Ergebnis der Outlook-Prüfung<input name="note" required></label>
+    <label><input type="checkbox" name="checked" value="yes" required> Ich habe den tatsächlichen Versandstand in Outlook geprüft.</label>
+    <button class="button button--small" name="outcome" value="submitted">Übergabe an Outlook bestätigt</button>
+    <button class="button button--small" name="outcome" value="not_submitted">Sicher nicht übergeben – erneuten Versuch freigeben</button>
+  </form>
+  {% elif message.forward.status in ['failed','prepared'] %}
+  <form method="post" action="{{ url_for('main.retry_mail_message',message_id=message.id) }}"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="back" value="{{ request.full_path }}"><button class="button button--small">Weitergabe erneut versuchen</button></form>
+  <details><summary>Aufträge und Anhänge in Outlook manuell weitergegeben?</summary>
+    <form method="post" action="{{ url_for('main.reconcile_mail_forward',message_id=message.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="back" value="{{ request.full_path }}"><input type="hidden" name="outcome" value="submitted">
+      <label>Manuelle Weitergabe dokumentieren<input name="note" required></label>
+      <label><input type="checkbox" name="checked" value="yes" required> Ich habe alle genannten Aufträge und Anhänge ans HR-Postfach weitergegeben und den Versandstand in Outlook geprüft.</label>
+      <button class="button button--small">Manuelle Weitergabe bestätigen</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endif %}

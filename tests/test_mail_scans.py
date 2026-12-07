@@ -24,7 +24,7 @@ class MailScansTest(TestCase):
 
     def scan(self, messages, move=None, errors=()):
         adapter = SimpleNamespace(read_messages=lambda **_: messages, read_errors=list(errors),
-            move_message=move or Mock(return_value='moved'))
+            move_message=move or (lambda **kw: 'moved-'+kw['entry_id']), forward_for_processing=Mock(return_value='notice'))
         return mail_intake.scan_outlook_inbox(self.db, mailbox_name='HR', target_folder='12 Mitarbeitenden-Dialog',
             inbox_dir=self.root/'inbox', pdf_dir=self.root/'pdf', handoff_dir=self.root/'handoff', adapter=adapter)
 
@@ -71,7 +71,8 @@ class MailScansTest(TestCase):
     def test_foreign_pdf_is_not_parsed_even_when_its_content_is_a_valid_review(self):
         result = self.scan([self.message(names=('Rueckblick.pdf', 'Beilage.pdf'))])
         self.assertEqual(result['stored'], 1)
-        self.assertEqual(result['review'], 1)
+        self.assertEqual(result['review'], 0)
+        self.assertEqual(result['moved'], 1)
         items = mail_scans.overview(self.db)['scan_messages'][0]['attachments']
         self.assertEqual(items[1]['stored_path'], '')
         self.assertIn('Fremdanlage', items[1]['progress'])
@@ -128,8 +129,8 @@ class MailScansTest(TestCase):
         self.scan([self.message(entry='probation', names=('Rueckblick_Probe-Zeit.pdf',))])
         row = self.db.execute("SELECT * FROM inbound_mail_messages WHERE internet_message_id='<probation>'").fetchone()
         self.assertEqual(row['contains_probation'], 1)
-        self.assertEqual(row['status'], 'review_required')
-        self.assertIn('Probezeitprozess', row['error_message'])
+        self.assertEqual(row['status'], 'moved')
+        self.assertIn('Probezeitprozess', self.db.execute('SELECT body_text FROM hr_mail_forwards').fetchone()[0])
 
     def test_reading_list_handles_1001_messages_with_stable_pages(self):
         scan = mail_scans.start(self.db)

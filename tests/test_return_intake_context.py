@@ -88,7 +88,7 @@ class ReturnIntakeContextTest(unittest.TestCase):
         self.assertIn(str(self.app.config['DOSSIER_HANDOFF_ROOT']),response.text)
         self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports WHERE id=?',(incoming,)).fetchone()[0],'imported')
 
-    def test_mail_handoff_links_back_to_open_mail_without_moving_it(self):
+    def test_mail_handoff_keeps_document_work_separate_from_secured_mail_movement(self):
         from datetime import datetime, timezone
         from webapp.adapters.outlook import InboundMessage, InboundAttachment
         from webapp.services.mail_intake import process_inbound_messages
@@ -106,9 +106,9 @@ class ReturnIntakeContextTest(unittest.TestCase):
         page=self.client.get(f'/arbeit/ruecklaeufe/{document}')
         self.assertEqual(page.status_code,200)
         self.assertIn('MD Rückblick zur Prüfung',page.text)
-        self.assertIn('Mailprüfung noch offen',page.text)
-        self.assertIn('Zur E-Mail-Prüfung',page.text)
-        self.assertFalse(moves)
+        self.assertIn('In Outlook verschoben',page.text)
+        self.assertIn('Mailtexte, Weitergabe und Ablagestand ansehen',page.text)
+        self.assertEqual(len(moves),1)
 
     def test_handoff_shows_saved_destination_after_configuration_changes(self):
         document,_=return_fixtures.ReturnReviewTest.imported(self,rating='C')

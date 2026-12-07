@@ -160,7 +160,7 @@ class GoalWorkflowTest(unittest.TestCase):
         init_db(self.db,hr_goals=True);init_db(self.db)
         for table,rows in before.items():
             self.assertEqual(rows,[tuple(r) for r in self.db.execute('SELECT * FROM '+table)],table)
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0],7)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0],8)
 
     def test_ui_direct_links_upload_search_and_csrf(self):
         raw=word(self.root/'ui.docx').read_bytes()
@@ -270,11 +270,11 @@ class GoalWorkflowTest(unittest.TestCase):
         self.assertEqual(len(fake.calls[0]['attachments']),1)
         self.assertEqual(delivery.get(self.db,group)['status'],'cancelled')
 
-    def test_mail_and_upload_share_original_revision_and_no_automatic_move(self):
+    def test_mail_and_upload_share_original_revision_after_secured_mail_moves(self):
         from tests.test_mail_goals import MailGoalsTest
-        from webapp.services.mail_intake import mail_inbox_overview,resolve_inbound_message
+        from webapp.services.mail_intake import mail_inbox_overview
         original=word(self.root/'Ausblick.docx')
-        self.assertEqual(MailGoalsTest.scan(self,original)['moved'],0)
+        self.assertEqual(MailGoalsTest.scan(self,original)['moved'],1)
         source=self.db.execute('SELECT id FROM hr_goal_sources').fetchone()[0]
         rev=self.confirm(source)
         duplicate=review.stage(self.db,original,filename='manual.docx',batch_id=self.group,origin_key='manual')
@@ -284,9 +284,9 @@ class GoalWorkflowTest(unittest.TestCase):
         self.assertEqual(attachment['goal_source_id'],source)
         self.assertEqual(review.get(self.db,source)['revision_id'],rev)
         message=self.db.execute('SELECT id FROM inbound_mail_messages').fetchone()[0]
-        resolve_inbound_message(self.db,message_id=message,mailbox_name='Test',target_folder='MD',review_note='Zusatzanliegen manuell geprüft')
+        self.assertEqual(self.db.execute('SELECT status FROM inbound_mail_messages WHERE id=?',(message,)).fetchone()[0],'moved')
         MailGoalsTest.scan(self,original)
-        self.assertFalse(self.moves)
+        self.assertFalse(self.moves)  # A deliberately returned known mail stays in the inbox.
         self.assertNotEqual(goal_queries.source_state(self.db,source),'done')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM legacy_form_imports').fetchone()[0],0)
 

@@ -10,6 +10,16 @@ from tempfile import TemporaryDirectory
 
 PR_SECURITY_FLAGS = "http://schemas.microsoft.com/mapi/proptag/0x6E010003"
 SECFLAG_ENCRYPTED = 0x1
+PR_MD_FORWARD = 'http://schemas.microsoft.com/mapi/string/{00020329-0000-0000-C000-000000000046}/MDAppForwardToken'
+PR_MD_FORWARD_HEADER = 'http://schemas.microsoft.com/mapi/string/{00020386-0000-0000-C000-000000000046}/X-MD-App-Forward'
+
+
+class ForwardNotSubmittedError(RuntimeError):
+    """Failure before Outlook Send; safe to prepare a new attempt."""
+
+
+class ForwardOutcomeUnknownError(RuntimeError):
+    """Send was started; inspect Outlook before any retry."""
 
 
 class OutlookUnavailableError(RuntimeError):
@@ -44,6 +54,7 @@ class InboundMessage:
     attachments: tuple[InboundAttachment, ...]
     body_text: str | None = None
     body_read_error: str = ''
+    generated_notice: bool = False
 
 
 def _embedded_image(attachment, filename):
@@ -260,6 +271,14 @@ class OutlookInboxAdapter:
                     mail = items.Item(position)
                     if int(getattr(mail, "Class", 0) or 0) != 43:
                         continue
+                    generated = False
+                    for property_name in (PR_MD_FORWARD, PR_MD_FORWARD_HEADER):
+                        try:
+                            generated = generated or bool(mail.PropertyAccessor.GetProperty(property_name))
+                        except Exception:
+                            pass
+                    if generated:
+                        continue
                     attachments: list[InboundAttachment] = []
                     from webapp.services.mail_content import attachment_role
                     descriptors = []
@@ -330,6 +349,71 @@ class OutlookInboxAdapter:
             raise OutlookUnavailableError(
                 f"Das Outlook-Postfach konnte nicht gelesen werden: {exc}"
             ) from exc
+        finally:
+            pythoncom.CoUninitialize()
+
+    def forward_for_processing(self, *, mailbox_name, entry_id, recipient_email,
+                               subject, body_text, attachment_indices, attachment_manifest, token):
+        """Forward selected original attachments; distinguish pre-Send failures."""
+        if not recipient_email:
+            raise ForwardNotSubmittedError('HR-Absenderadresse fehlt. Bitte HR_MAILBOX_EMAIL konfigurieren.')
+        try:
+            import pythoncom
+            import win32com.client as win32
+        except ImportError as exc:
+            raise ForwardNotSubmittedError('Die Weiterleitung benötigt Windows, klassisches Outlook und pywin32.') from exc
+        pythoncom.CoInitialize()
+        notice = None
+        sending = False
+        try:
+            namespace = win32.Dispatch('Outlook.Application').GetNamespace('MAPI')
+            inbox = _resolve_inbox(namespace, mailbox_name)
+            store_id = str(getattr(inbox.Store, 'StoreID', '') or '')
+            original = namespace.GetItemFromID(entry_id, store_id)
+            import hashlib
+            with TemporaryDirectory(prefix='md-forward-check-') as directory:
+                for expected in attachment_manifest:
+                    attachment = original.Attachments.Item(expected['index'])
+                    if str(attachment.FileName) != expected['name']:
+                        raise ValueError('Anhangnamen im Original haben sich geändert. Weitergabe zuerst in Outlook prüfen.')
+                    path = Path(directory) / str(expected['index'])
+                    attachment.SaveAsFile(str(path))
+                    if hashlib.sha256(path.read_bytes()).hexdigest() != expected['sha256']:
+                        raise ValueError('Ein Anhang im Original hat sich geändert. Weitergabe zuerst in Outlook prüfen.')
+            notice = original.Forward()
+            # Forward retains original order, including inline attachments.
+            if int(notice.Attachments.Count) != int(original.Attachments.Count):
+                raise ValueError('Outlook hat die Anhangliste beim Weiterleiten verändert. Original manuell prüfen.')
+            selected = set(attachment_indices)
+            if not selected or not selected <= set(range(1, int(original.Attachments.Count) + 1)):
+                raise ValueError('Die ausgewählten Anhänge sind im Original nicht mehr vorhanden.')
+            for index in range(int(notice.Attachments.Count), 0, -1):
+                if index not in selected:
+                    notice.Attachments.Remove(index)
+            notice.To = recipient_email
+            notice.CC = ''
+            notice.BCC = ''
+            notice.Subject = subject
+            notice.Body = body_text
+            notice.PropertyAccessor.SetProperty(PR_MD_FORWARD, token)
+            notice.PropertyAccessor.SetProperty(PR_MD_FORWARD_HEADER, token)
+            notice.PropertyAccessor.SetProperty(PR_SECURITY_FLAGS, SECFLAG_ENCRYPTED)
+            notice.Save()
+            if not int(notice.PropertyAccessor.GetProperty(PR_SECURITY_FLAGS) or 0) & SECFLAG_ENCRYPTED:
+                raise EncryptionVerificationError('Die Hinweismail konnte nicht als S/MIME-verschlüsselt vorbereitet werden.')
+            notice_id = str(getattr(notice, 'EntryID', '') or '')
+            sending = True
+            notice.Send()
+            return notice_id
+        except Exception as exc:
+            if sending:
+                raise ForwardOutcomeUnknownError(str(exc)) from exc
+            if notice is not None:
+                try:
+                    notice.Delete()
+                except Exception:
+                    pass
+            raise ForwardNotSubmittedError(str(exc)) from exc
         finally:
             pythoncom.CoUninitialize()
 

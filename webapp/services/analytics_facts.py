@@ -86,6 +86,11 @@ def facts(db, *, cycle_id=None, event_type=''):
                 from .text_metrics import word_count
                 metrics.setdefault('assessment_word_counts',{}).update({v['competency']:word_count(v.get('text'))
                     for v in section['competencies'] if isinstance(v,dict) and v.get('competency')})
+            for group in section.get('unavailable_content', block.get('unavailable_content', [])):
+                metric = {'assessments':'assessment_word_counts','performance_goals':'performance_goals_word_counts',
+                          'development_goals':'development_goals_word_counts','narratives':'word_counts'}.get(group)
+                if metric:
+                    metrics.pop(metric,None)
             result.append(dict(event=event,kind=kind,org_unit=org or '',section=section,block=block,
                 document=doc,signature_pending=signature.get(doc['id'],bool(doc['scan_required'] and not doc['signature_checked'])) if doc else False,obligation=obligation,expected=expected,waiver=waiver,
                 observed=bool(doc or section or (kind=='review' and event['overall_rating_code'])),

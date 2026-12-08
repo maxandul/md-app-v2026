@@ -3,8 +3,8 @@
 Lokale HR-Anwendung für Mitarbeitenden-Dialoge mit Word-Vorlagen und PDF-Rücklauf.
 Die neue Arbeitsübersicht mit den Etappen A–F und E2 ist der einzige Standardablauf.
 
-Dieser Arbeitsbranch enthält die noch nicht nach `main` integrierten Umbaupakete.
-Aktueller Stand und offene Abnahmen: [Releaseplan](docs/RELEASEPLAN_MD_APP_2026.md)
+Der kumulierte Umbau ist für die Abnahme in der App vorbereitet.
+Aktueller Stand und offene Arbeitsplatzprüfungen: [Releaseplan](docs/RELEASEPLAN_MD_APP_2026.md)
 und [Einstieg für die Weiterarbeit](docs/START_HIER_MD_App_2026.md).
 
 ## Start unter Windows

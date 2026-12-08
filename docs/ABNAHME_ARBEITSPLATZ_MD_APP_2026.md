@@ -16,7 +16,8 @@ Die synthetischen Linux-Prüfungen stehen im [Releaseplan](RELEASEPLAN_MD_APP_20
 | SAP-Testziel und zuständige Person | Offen |
 | Sicherungsstand und Wiederherstellungsnachweis | Offen |
 
-Den kumulierten Branch mit Paket 10 und dieser Etappe verwenden, nicht `main`.
+Nach der beauftragten kumulierten Integration den neuen main-Stand mit Paket 11
+verwenden. Den tatsächlichen Merge-Commit im Prüfprotokoll festhalten.
 Abnahmebestand und Organisationskonfiguration getrennt von der laufenden App
 halten. Vor jedem Schritt kontrollieren, welches Postfach und welcher Zielpfad
 tatsächlich angezeigt werden. PDF-Automatik und Postfachzeitplan getrennt einstellen.
@@ -61,7 +62,8 @@ Auflösung und Vergrösserung im Nachweis ergänzen. Ein HTTP-200 ersetzt das ni
 
 ## Eingangsvarianten entscheiden
 
-Zusätzlich I1–I5 im [Releaseplan](RELEASEPLAN_MD_APP_2026.md) prüfen. Besonders:
+Zusätzlich I1–I5 im [Releaseplan](RELEASEPLAN_MD_APP_2026.md) prüfen. I1/I2 sind
+in Paket 11 implementiert und synthetisch geprüft; hier folgt die Arbeitsplatzabnahme. Besonders:
 gültige Pflichtdaten mit unlesbarem Zieltext, unlesbarer Periodenbeginn bei
 lesbarem Ende, unbekannte Kopfzeile, Bildscan, zwei Personen im Sammelscan und
 nur eine Unterschriftenseite. Ergebnis und manuellen Weg je Variante festhalten.

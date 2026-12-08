@@ -183,6 +183,15 @@ def inspect_sap_upload(connection, cycle_id, *, today=None):
             lower, upper = map(date.fromisoformat, bounded_review_period(year, entry, exit_date))
             original_start = case['period_start'] or review.get('period_start') or payload.get('period_start') or block.get('period_start', '')
             original_end = case['period_end'] or review.get('period_end') or payload.get('period_end') or block.get('period_end', '')
+            import_id = block.get('word_pdf_import_id') or review.get('word_pdf_import_id')
+            import_item = connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone() if import_id else None
+            normalized = _object(import_item['reviewed_json']).get('period_normalization',{}) if import_item else {}
+            # Keep the raw fault in the SAP evidence while allowing a later
+            # explicit HR correction to replace the imported default.
+            if original_start == normalized.get('period_start',{}).get('value'):
+                original_start = normalized['period_start']['original']
+            if original_end == normalized.get('period_end',{}).get('value'):
+                original_end = normalized['period_end']['original']
             raw_start, raw_end = _date(original_start), _date(original_end)
             start = min(upper, max(lower, raw_start or lower))
             end = min(upper, max(lower, raw_end or upper))
@@ -191,10 +200,7 @@ def inspect_sap_upload(connection, cycle_id, *, today=None):
             rating = _rating_code(case['overall_rating_code'] or review.get('overall_rating') or block.get('rating'), pn)
             original_date = case['dialog_date'] or review.get('dialog_date') or payload.get('dialog_date') or block.get('dialog_date', '')
             origin = 'form'
-            import_item = None
-            import_id = block.get('word_pdf_import_id') or review.get('word_pdf_import_id')
             if import_id:
-                import_item = connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
                 if import_item:
                     filled = _object(import_item['reviewed_json']).get('filled_fields', {}).get('dialog_date', {})
                     if filled and original_date == filled.get('value'):

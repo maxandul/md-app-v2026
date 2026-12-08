@@ -237,7 +237,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     source=Path(item['stored_path'])
     if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest()!=item['sha256']:
         raise ValueError('Das gespeicherte Original-PDF fehlt oder wurde verändert.')
-    comparable = lambda value: {k:v for k,v in value.items() if k in ('data','scope','performance_goals','development_goals','assessments','scan_required','narratives')}
+    comparable = lambda value: {k:v for k,v in value.items() if k in ('data','scope','performance_goals','development_goals','assessments','scan_required','narratives','unavailable_content') and (k!='unavailable_content' or v)}
     for previous in connection.execute("SELECT id,reviewed_json,case_id FROM word_pdf_imports WHERE status IN ('imported','historical') ORDER BY id"):
         if (previous['case_id'] or '') == (case_id if not historical else '') and comparable(json.loads(previous['reviewed_json'])) == comparable(reviewed):
             with connection:
@@ -253,7 +253,8 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     timestamp=now(); document_id=None
     with connection:
         # Alle Änderungen in einer Transaktion; kein partieller Ziel-/Dokumentimport.
-        if kind=='outlook' and data['conducted']!='nein':
+        unavailable = reviewed.get('unavailable_content', [])
+        if kind=='outlook' and data['conducted']!='nein' and not set(unavailable).intersection(('performance_goals','development_goals')):
             old=connection.execute('''SELECT * FROM word_pdf_goal_versions WHERE employee_pn=? AND assignment_number=? AND goal_year=? AND is_current=1''',(pn,assignment,year)).fetchone()
             if old:
                 if old['case_id'] and old['case_id']!=case_id:
@@ -268,6 +269,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             block={**data,'source':'word_pdf','word_pdf_import_id':str(import_id),
                    'review_competencies':'|'.join(k for k,v in reviewed.get('assessments',{}).items() if v.strip()),
                    'development_competencies':'|'.join(dict.fromkeys(g.get('competency','') for g in reviewed.get('development_goals',[]) if kind=='outlook' and g.get('competency')))}
+            block['unavailable_content'] = unavailable
             not_conducted = data['conducted']=='nein'
             document_id=_store_current_document(connection,case=case,document_kind=kind,variant='administrative' if not_conducted else 'digital',original_filename=item['original_filename'],stored_path=source,digest=item['sha256'],received_at=item['created_at'],inspection=PdfInspection(inspection.text,block,inspection.page_count,inspection.fill_sign_detected,inspection.fill_sign_count),signature_checked=False,scan_required=False if not_conducted else (kind=='review' and data.get('rating') in ('D','E')),handoff_status='not_applicable' if not_conducted else 'needs_signature_check',replacement_reason=reason)
             payload=json.loads(case['data_json'] or '{}')
@@ -278,6 +280,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
                 section.update(previous_performance_goals=reviewed.get('performance_goals',[]),previous_development_goals=reviewed.get('development_goals',[]),competencies=[{'competency':k,'text':v} for k,v in reviewed.get('assessments',{}).items() if v.strip()])
             section.update({key: data.get(key, '') for key in ('conducted', 'no_md_reason', 'period_start', 'period_end', 'dialog_date', 'higher_manager_requested', 'sap_current', 'career_requested')})
             section['narratives'] = reviewed.get('narratives', {})
+            section['unavailable_content'] = unavailable
             section['character_counts'] = {key: len(value.strip()) for key, value in section['narratives'].items()}
             section['assessment_character_counts'] = {key: len(value.strip()) for key, value in reviewed.get('assessments', {}).items()}
             section['sap_clarification_required'] = data.get('sap_current') == 'nein'

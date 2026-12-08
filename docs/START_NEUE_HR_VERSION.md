@@ -1,7 +1,7 @@
 # MD-App einrichten und verwenden
 
-Stand: 8. Dezember 2026. Diese Anleitung beschreibt den kumulierten Umbau-Branch;
-Pakete 1 bis 10 sind noch nicht in `main` und noch nicht produktiv freigegeben.
+Stand: 8. Dezember 2026. Diese Anleitung beschreibt den kumulierten Umbau samt
+Importkorrekturen aus Paket 11. Die Arbeitsplatzabnahme steht noch aus.
 Abnahme und Einführung: [Releaseplan](RELEASEPLAN_MD_APP_2026.md).
 Die neue HR-Oberfläche ist der Standard. Für den Alltag
 gibt es **MD-Web.bat**, für die einmalige Installation **INSTALL_MD.bat**.
@@ -79,6 +79,14 @@ PDFs werden verbessert ausgelesen und vor der Übernahme von HR geprüft.
 Die begrenzte Rücklaufautomatik ist standardmässig ausgeschaltet. Sie kann später
 über `MD_HR_RETURN_AUTOMATION=1` vor dem Start aktiviert werden. Das ist kein
 Oberflächenwechsel und aktiviert keinen Postfachscan.
+
+Bei aktivierter PDF-Automatik halten unsicher gelesene Zusatztexte ein ansonsten
+eindeutiges validiertes Formular nicht zurück. Die betroffenen Angaben bleiben in
+der Auswertung unbekannt. Im regulären Rückblick werden fehlerhafte Periodengrenzen
+erst nach eindeutiger Zuordnung auf das erkennbare Beurteilungsjahr und die
+Anstellung begrenzt bzw. ergänzt. Der Rücklauf zeigt Original und eingesetzten
+Wert; SAP erhält denselben nachvollziehbaren Nachweis. Unbekanntes Jahr,
+widersprüchliche Identität und fehlende Gesamtbeurteilung bleiben zu klären.
 
 Den ersten Word-Versand samt Empfängern sowie die erste Dossier-/SAP-Übergabe bis
 zum Ziel prüfen. Diese Anbindungen sind nicht durch einen Linux-Test bestätigt.

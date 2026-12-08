@@ -105,7 +105,7 @@ def analytics_data(connection, *, cycle_id=None, org_unit='', event_type='', min
                 sap_current=answer('sap_current') if kind=='review' else '–',
                 sap_clarification='Klärung erforderlich' if block.get('sap_current')=='nein' else '',
                 career_requested=answer('career_requested') if kind=='outlook' else '–',
-                performance_goal_count=len(section['performance_goals']) if kind=='outlook' and isinstance(section.get('performance_goals'),list) and not fact['waiver'] else '',
+                performance_goal_count=len(section['performance_goals']) if kind=='outlook' and isinstance(section.get('performance_goals'),list) and 'performance_goals' not in section.get('unavailable_content',[]) and not fact['waiver'] else '',
                 review_competencies=block.get('review_competencies','') if kind=='review' else '',
                 development_competencies=block.get('development_competencies','') if kind=='outlook' else '',
                 character_counts=section.get('character_counts',{}),assessment_character_counts=section.get('assessment_character_counts',{}),
@@ -126,12 +126,16 @@ def analytics_data(connection, *, cycle_id=None, org_unit='', event_type='', min
         # Count a competency once per person in the selected OE and time range.
         source='competencies' if kind=='review' else 'development_goals'
         known=isinstance(section.get(source),list) or ('review_competencies' if kind=='review' else 'development_competencies') in block
-        names=_names(section.get(source)) | _pipe_names(block.get('review_competencies' if kind=='review' else 'development_competencies'))
+        unavailable = set(section.get('unavailable_content', block.get('unavailable_content', [])))
+        if ('assessments' if kind=='review' else 'development_goals') in unavailable:
+            known=False;names=set()
+        else:
+            names=_names(section.get(source)) | _pipe_names(block.get('review_competencies' if kind=='review' else 'development_competencies'))
         if known or names:competency_people[kind].setdefault(pn,set()).update(names)
         stats_keys=('review_competencies',) if kind=='review' else ('performance_goals','development_goals','development_competencies')
         for key in stats_keys:
             values=person_values[key]
-            key_known=known if 'competencies' in key else isinstance(section.get(key),list)
+            key_known=known if 'competencies' in key else isinstance(section.get(key),list) and key not in unavailable
             if not key_known:values[pn]=None
             elif values.get(pn,'new') is not None:
                 if 'competencies' in key:values.setdefault(pn,set()).update(names)

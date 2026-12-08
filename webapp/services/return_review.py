@@ -93,6 +93,8 @@ def view(db,document_id,*,include_history=True):
     if not row:raise ValueError('Der übernommene Rücklauf wurde nicht gefunden.')
     result=dict(row)
     result['filled_fields']=json.loads(row['validation_json'] or '{}').get('filled_fields',{})
+    result['period_normalization']=json.loads(row['validation_json'] or '{}').get('period_normalization',{})
+    result['content_warnings']=json.loads(row['validation_json'] or '{}').get('content_warnings',[])
     result['required']=signatures_required(db,row['case_id'])
     result['signature_state']=row['signature_status'] if result['required'] else 'not_required'
     result['signature_label']=LABELS[result['signature_state']]

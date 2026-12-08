@@ -2,16 +2,21 @@
 
 Stand: 8. Dezember 2026. **Technische Regression erfolgreich; Produktivfreigabe offen.**
 Dieser Haltepunkt bereitet eine überprüfbare Einführung vor. Die visuelle und die
-externe Abnahme sowie bestätigte, noch nicht vollständig umgesetzte Eingangsregeln
-bleiben ausdrücklich offen. Massgebend sind die [Fachgrundlage](MD_App_2026_Grundlagen.md)
+externe Abnahme bleiben ausdrücklich offen. Die Importlücken I1/I2 sind in
+[Paket 11](UMSETZUNG_11_IMPORTLUECKEN_RELEASE.md) geschlossen. Der Nutzer hat den
+kumulierten Merge nach erfolgreichen Tests ausdrücklich beauftragt, damit er
+danach mit seinem vorhandenen Durchlauf in der App testen kann. Dieser Auftrag
+ersetzt keine dokumentierte Arbeitsplatzabnahme. Massgebend sind die [Fachgrundlage](MD_App_2026_Grundlagen.md)
 und die folgenden belegten Grenzen.
 
 ## Geprüfter Umfang und Integration
 
-`main` steht beim Abgleich auf `397adca24b86da8c52165b496e62c12ccb25c104`.
-Der kumulierte Fachstand ist Paket 10, `23474fe4c4eee8454d2de9b3003272d4a0994277`.
-Die zehn Commits sind linear voneinander abhängig und noch nicht in `main`.
-Diese Etappe liegt separat auf `feat/md-restabnahme-releaseplanung`.
+Vor der beauftragten Integration steht `main` auf
+`397adca24b86da8c52165b496e62c12ccb25c104`. Die Pakete bauen linear aufeinander auf.
+Paket 10 liegt auf `23474fe4c4eee8454d2de9b3003272d4a0994277`, Restabnahme und
+Releaseplanung auf `8e9cda8` (PR #39). Paket 11 baut darauf auf:
+`feat/md-importluecken-release`. Sein kumulierter PR gegen main ist der
+Integrationsnachweis; den tatsächlichen Merge-Commit vor dem Update prüfen.
 
 | Paket | Branch | Entwurfs-PR | Basis |
 |---|---|---|---|
@@ -30,14 +35,15 @@ Für Paket 3 fehlte beim Start ein PR. #38 ergänzt die Kette mit dem unverände
 bereits vorhandenen Commit `8e74532`. Die höhere PR-Nummer ändert die fachliche
 Reihenfolge nicht. Kein PR wurde in dieser Etappe zusammengeführt.
 
-**Vorschlag für die spätere Integration:** Nach Abnahme einen kumulierten PR vom
+**Beauftragte Integration zur App-Abnahme:** Einen kumulierten PR vom
 abschliessend geprüften Release-Branch nach `main` erstellen und mit Merge-Commit
 integrieren. So ist kein manuelles Neuaufbauen der zehn Pakete erforderlich.
 Die Paket-PRs dienen bis dahin als einzelne Prüfnachweise. Vor einer späteren
 Bereinigung ihren tatsächlichen Integrationsstand prüfen. Alternativ ist eine
 Integration in Paketreihenfolge möglich; dabei die Basis der Folge-PRs jeweils
 prüfen. Keine blinde Reihenfolge nach PR-Nummern und keine isolierte Integration
-von Paket 10. Merge, Tag und Einführung benötigen einen eigenen Entscheid.
+von Paket 10. Der Merge ist ausdrücklich freigegeben; ein Release-Tag und eine
+als abgeschlossen bezeichnete Produktiveinführung sind damit nicht beauftragt.
 
 ## Technische Nachweise dieser Etappe
 
@@ -92,18 +98,17 @@ ausdrücklichen Entscheid mit benanntem manuellen Weg später folgen.
 | A1 | R1 | Visuelle Bedienung des kumulierten Stands ungeprüft | Desktopwege und Wiederaufnahme nach [Arbeitsplatzplan](ABNAHME_ARBEITSPLATZ_MD_APP_2026.md) durchführen |
 | A2 | R1 | Reale Zustellung, Verschiebung, Verschlüsselung und Abholung ungeprüft | Outlook-/S/MIME-/SAP-/RPA-Nachweise je Vorgang erfassen |
 | A3 | R1 | Produktiver Altbestand noch nicht migriert/wiederhergestellt | Geschützte Kopie des tatsächlichen Bestands mit isolierten Zielpfaden prüfen, Sicherung und Rückfall belegen |
-| I1 | R1 | Automatik trennt unlesbaren Auswertungsfreitext noch nicht vollständig von gültigen Pflichtdaten | Fiktives validiertes Formular mit eindeutiger Identität/Beurteilung und nur unlesbarem Zieltext prüfen; Freitext bleibt unbekannt, Pflichtdaten müssten weiterlaufen. Gezieltes Folgepaket erforderlich oder begrenzten manuellen Betrieb ausdrücklich akzeptieren |
-| I2 | R1 | Unlesbare/abweichende Perioden können bereits die Eingangsannahme stoppen | Fiktiver Rückblick mit lesbarem Ende, unlesbarem Beginn und bekanntem Eintritt: Eingang und SAP getrennt prüfen. Paket 9 normalisiert den Export, erweitert aber nicht die Importannahme |
+| I1 | erledigt in Paket 11 | Unsichere Zusatztexte von fachlichen Sperrgründen getrennt | Echte synthetische PDFs: Rücklauf, SAP und Ablage laufen; betroffene Text-/Kompetenzgrundlagen bleiben unbekannt statt 0 |
+| I2 | erledigt in Paket 11 | Periodenfehler bei eindeutigem Jahr und Anstellungsbezug verarbeitet | Echte synthetische PDFs: unlesbarer Beginn, Teilperiode, Jahresgrenzen und vertauschte Daten; Originalangaben bis in SAP-Nachweis erhalten |
 | I3 | R2 | Unbekannte Kopf-/Layoutvarianten und Namensgleichheit | Beispiel ohne PN bzw. mit geänderter Kopfzeile; manuell am Original zuordnen. Automatik nicht als allgemein freigegeben bezeichnen |
 | I4 | R2 | Reine Bildscans und Sammelscans ohne lesbare Kopfzeilen | Bild-PDF und zwei Personen in einer Datei prüfen; vollständige Sichtprüfung und manuelles Trennen. Keine zuverlässige OCR-Automatik zugesagt |
 | I5 | R2 | Nur letzte Unterschriftenseite ist kein vollständiger Nachweis | Vollständigen Scan nachfordern; SAP bleibt vom Scan unabhängig |
 | F1 | R2 | Wegfall-Mitteilung nach bereits versendeter Pflicht nicht eigenständig protokolliert | Bestehenden HR-Kontakt verwenden; ausdrücklicher Entscheid, ob eigener App-Auftrag benötigt wird |
 
-Für I1 und I2 bestehen bestätigte Zielregeln in der Fachgrundlage. Sie sind nicht
-durch diese Planung erledigt. Die folgenden Schritte brauchen keine erneute
-allgemeine Architekturarbeit: je ein fiktives Gegenbeispiel, gezielte Korrektur
-des Importwegs und Regression gegen Identitätswiderspruch und fehlende Beurteilung.
-Bildscans, unbekannte Layouts und generische OCR nicht gleichzeitig einbauen.
+I1/I2 sind durch Implementierung und Regression in Paket 11 erledigt. Unbekannte
+Jahre, Identitätswidersprüche, fehlende Beurteilungen und konkurrierende Fassungen
+bleiben bewusst zur Klärung offen. Bildscans und unbekannte Layouts werden dadurch
+nicht als generell automatisch auswertbar freigegeben.
 
 ## Ablauf bis zur Einführung
 
@@ -116,9 +121,10 @@ Bildscans, unbekannte Layouts und generische OCR nicht gleichzeitig einbauen.
    Gesamtkandidaten die vollständige Regression und CI erneut ausführen.
 3. Geschützte Bestandskopie mit isolierten Pfaden prüfen. Kein kopierter
    produktiver RPA-Pfad und kein aktiver Scan in der Abnahmeumgebung.
-4. Nach dokumentierter Fach- und Betriebsfreigabe den kumulierten PR gegen den
-   dann aktuellen main-Stand prüfen. Bei Änderungen an main Abgleich und
-   erforderliche Regression vor dem Merge wiederholen.
+4. Den ausdrücklich beauftragten kumulierten PR gegen den dann aktuellen
+   main-Stand prüfen und nach erfolgreicher Regression und CI integrieren.
+   Bei Änderungen an main Abgleich und erforderliche Regression wiederholen.
+   Die Arbeitsplatzabnahme erfolgt anschliessend durch den Nutzer in der App.
 5. Freigegebenen Commit/Tag und Paketdatei festhalten, Einführungstermin und
    zuständige Person für den ersten Durchlauf bestimmen. Erst dann installieren.
 
@@ -147,6 +153,8 @@ Automatik wieder arbeiten. Ein Backup macht externe Verarbeitung nicht rückgän
 
 ## Nächster Haltepunkt
 
-**Arbeitsplatzabnahme und Entscheid zu I1/I2.** Die Releaseplanung ist vorbereitet;
-Merge und Produktiveinführung sind offen. Ein gezieltes Folgepaket für die beiden
-bestätigten Eingangsregeln ist unabhängig von der Arbeitsplatzabnahme möglich.
+**App aktualisieren und Arbeitsplatzabnahme.** I1/I2 sind geschlossen. Vor dem
+Update App stoppen und bestehenden Code, Datenbank, Konfiguration sowie eigene
+Dateien sichern. Bestehenden Datenbestand weiterverwenden, nicht neu anlegen.
+Die automatische Anpassung ergänzt die Migrationen 007–014; Paket 11 fügt keine
+weitere Migration hinzu. Danach Durchlauf, Originale und offene Vorgänge prüfen.

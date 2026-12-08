@@ -63,7 +63,23 @@ def process_new(db, import_id, *, handoff_dir):
         if data.get('probation') == 'ja' and data.get('employment_continues') not in ('ja','nein'):
             raise ValueError('Anstellungsentscheid fehlt oder ist nicht eindeutig lesbar (Ja oder Nein erforderlich).')
         from .return_assignment import select_part
-        part = select_part(db, data)
+        regular_review = data.get('document_kind')=='review' and data.get('probation')!='ja'
+        if regular_review:
+            from .import_periods import review_year, normalize
+            year = review_year(data, parsed.get('period_original',{}))
+            # Selection uses the explicit year, while normalisation below still
+            # uses the original, independently extracted boundaries.
+            selection = {**data, 'period_end':data.get('period_end') or f'{year}-12-31'}
+            if data.get('period_start') and data['period_start'][:4]!=str(year):
+                raise ValueError('Beurteilungsjahr ist nicht eindeutig lesbar.')
+            part = select_part(db, selection, normalize_review=True)
+            employment = db.execute('SELECT * FROM employment_assignments WHERE person_number=? AND assignment_number=?',
+                                    (data['pn'],part['employment_assignment'])).fetchone()
+            period = normalize(data, employment, year)
+            if data.get('dialog_date') and data['dialog_date'] < period['period_start']:
+                raise ValueError('Das Gesprächsdatum liegt vor dem Rückblickzeitraum. Datum und Zuordnung klären.')
+        else:
+            part = select_part(db, data)
         if db.execute('SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=? AND is_current=1',
                       (part['case_id'],data['document_kind'])).fetchone():
             raise ValueError('Für diesen Gesprächsteil besteht bereits eine Fassung. Ersatz oder zusätzlichen Scan manuell klären.')
@@ -71,11 +87,42 @@ def process_new(db, import_id, *, handoff_dir):
             LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
             WHERE w.id<>? AND w.status='pending' AND COALESCE(s.dismissed,0)=0""",(import_id,))
         for other in others:
-            prior = json.loads(other['parsed_json']).get('data',{})
-            if all(prior.get(k)==data.get(k) for k in ('pn','document_kind','period_start','period_end')):
+            prior_parsed = json.loads(other['parsed_json'])
+            prior = prior_parsed.get('data',{})
+            same = all(prior.get(k)==data.get(k) for k in ('pn','document_kind','period_start','period_end'))
+            if (regular_review and prior.get('pn')==data.get('pn') and prior.get('document_kind')=='review'
+                and prior.get('probation')!='ja' and (not prior.get('ans') or prior['ans']==part['employment_assignment'])):
+                try:
+                    prior_year = review_year(prior, prior_parsed.get('period_original',{}))
+                    if prior_year==year:
+                        prior_period = normalize(prior,employment,year)
+                        same = part['period_start'] <= prior_period['period_start'] <= prior_period['period_end'] <= part['period_end']
+                except ValueError:
+                    # An undated pending return of this person cannot safely be
+                    # discarded as belonging to a different conversation.
+                    same = True
+            if same:
                 raise ValueError('Ein weiterer ungeklärter Rücklauf für denselben Gesprächsteil liegt bereits vor.')
         reviewed = {k:deepcopy(parsed.get(k,{} if k in ('data','narratives','assessments') else []))
                     for k in ('data','narratives','assessments','performance_goals','development_goals')}
+        if regular_review:
+            changed = {key:{'original':data.get(key) or parsed.get('period_original',{}).get(key,''),
+                            'value':value, 'origin':'employment_year'}
+                       for key,value in period.items() if value!=data.get(key)}
+            if changed:
+                reviewed['period_normalization'] = changed
+                reviewed['filled_fields'] = {key:{'value':v['value'],'origin':v['origin']} for key,v in changed.items()}
+            reviewed['data'].update(period)
+        reviewed['content_warnings'] = parsed.get('content_warnings',[])
+        reviewed['unavailable_content'] = parsed.get('unavailable_content',[])
+        if data.get('conducted')=='nein' and reviewed['unavailable_content']:
+            raise ValueError('Nichtdurchführung und unklare Inhalte: Widersprüche zuerst am Original prüfen.')
+        for field in reviewed['unavailable_content']:
+            group, _, name = field.partition('.')
+            if name:
+                reviewed[group].pop(name,None)
+            elif group in reviewed:
+                reviewed[group] = {} if group in ('narratives','assessments') else []
         for key in ('performance_goals','development_goals'):
             for goal in reviewed[key]:goal.pop('evidence',None)
         if parsed.get('form_name_hint'):
@@ -86,6 +133,8 @@ def process_new(db, import_id, *, handoff_dir):
         # confirm_import commits this reservation and all data in one transaction.
         doc = confirm_import(db,import_id,reviewed=reviewed,assignment=part['employment_assignment'],case_id=part['case_id'],
                              historical=False,reason='',validation_origin='automatic')
+        if regular_review and not part['responsibility_revision']:
+            part = {**part, **period}
     except (ValueError,LookupError) as exc:
         db.rollback()
         return record(db,import_id,'needs_review',[str(exc)])

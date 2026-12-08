@@ -1,6 +1,9 @@
 # MD-App einrichten und verwenden
 
-Stand: 29. Oktober 2026. Die neue HR-Oberfläche ist der Standard. Für den Alltag
+Stand: 8. Dezember 2026. Diese Anleitung beschreibt den kumulierten Umbau-Branch;
+Pakete 1 bis 10 sind noch nicht in `main` und noch nicht produktiv freigegeben.
+Abnahme und Einführung: [Releaseplan](RELEASEPLAN_MD_APP_2026.md).
+Die neue HR-Oberfläche ist der Standard. Für den Alltag
 gibt es **MD-Web.bat**, für die einmalige Installation **INSTALL_MD.bat**.
 
 **Node.js und npm werden nicht benötigt.** Alle fertigen Oberflächen-Dateien
@@ -102,8 +105,9 @@ und Fall müssen weiterhin eindeutig zugeordnet sein; die Bestätigung der Prüf
 am Original sowie erforderliche Unterschriftennachweise bleiben bestehen.
 
 Bei neu erstellten Rückblicken aus nachgereichten Ausblicken erhält jede
-Führungskraft eine Mail mit **einem ZIP für alle ausgewählten Rückblicke**.
-Das ZIP enthält die geprüften Word-Dateien direkt. Einzelne Ausgaben bleiben
+Führungskraft eine Mail mit den geprüften Unterlagen. Bis zu fünf Dateien mit
+unterschiedlichen Dateinamen werden einzeln angehängt. Bei mehr Dateien oder
+gleichnamigen Dateien wird das gespeicherte ZIP verwendet. Einzelne Ausgaben bleiben
 in der App zur Prüfung verfügbar. Bereits erstellte Outlook-Entwürfe werden
 nicht nachträglich verändert. Einen noch offenen alten Entwurf bei Bedarf in
 Outlook löschen, in der App «Abbruch bestätigen» und den Versand erneut vorbereiten.
@@ -114,10 +118,11 @@ zusätzliche E-Mail-Anliegen weiterhin manuell prüfen.
 
 ## Rücklaufprüfung und Dossierbereitstellung
 
-Bei eindeutiger PN und Anstellung sind Person und passender Gesprächsteil in der
-PDF-Prüfung vorausgewählt. Die PN kann aus einem standardmässig benannten
-Rückblick-/Ausblick-PDF ergänzt werden; die Herkunft wird angezeigt. Widersprüche
-zwischen Dateiname und Dokument sowie Mehrfachanstellungen müssen geklärt werden.
+Bei eindeutiger Identität und genau einem passenden Gesprächsteil sind Person und
+Teil in der PDF-Prüfung vorausgewählt. Ein falscher Dateiname allein blockiert ein
+eindeutig ausgefülltes Formular nicht. Eine fehlende PN kann bei genau einem
+zuverlässig gedruckten vollständigen Namen aufgelöst werden. Widersprüchliche
+Formularangaben und mehrere passende Anstellungen müssen geklärt werden.
 Bei Feedback bezieht sich die PN auf die beurteilte Führungskraft. Die Angaben
 weiterhin mit dem Original vergleichen. Der MD-Umfang stammt aus dem bestehenden
 Fall; ein einzelner eingereichter Teil ändert ihn nicht. Umfangsänderungen separat
@@ -140,10 +145,14 @@ Das Original bleibt in der App. Die Bereitstellung bestätigt noch keine Ablage
 im Personaldossier durch den RPA-Roboter.
 
 Bei einem Postfacheingang führt die Rücklaufseite zur zugehörigen Mailprüfung.
-Den Nachrichtentext in Outlook auf zusätzliche Anliegen prüfen. «Prüfung als
-erledigt markieren» dokumentiert den Abschluss in der App und verschiebt keine
-Mail. Eine noch im Posteingang liegende Mail anschliessend in Outlook in den
-konfigurierten MD-Zielordner verschieben.
+Die Aufnahme richtet sich nach MD-Schlüsselbegriffen im Anhangnamen. Nach
+gesichertem Eingang und nötiger Weitergabe verschiebt der Scan das Original in
+den konfigurierten MD-Zielordner. Fehlgeschlagenes Verschieben lässt sich separat
+wiederholen. Nachrichtentexte sind vorübergehend in der App nachlesbar und lösen
+keine Aufgabe oder Friständerung aus. Weitere Anhänge und Probezeitaufträge werden
+in einer protokollierten Hinweismail an das HR-Postfach weitergegeben.
+«Prüfung als erledigt markieren» dokumentiert nur den Abschluss in der App und
+verschiebt keine Mail. Ein bewusst zurückgeholtes Original bleibt im Posteingang.
 
 ## Sicherung und spätere Updates
 
@@ -154,10 +163,15 @@ Postfachverarbeitung pausieren und laufende Vorgänge beenden; nach der Sicherun
 die App stoppen. Nur den Programmstand aktualisieren; `instance` und eigene
 Dateien behalten. Danach wieder `MD-Web.bat` verwenden.
 
-Die fünf versionierten Migrationen werden beim Start angewendet und nicht
+Die 14 versionierten Migrationen werden beim Start angewendet und nicht
 nachträglich verändert. Bei Rückkehr zu einer früheren Version passenden Code
 und Datenstand gemeinsam wiederherstellen. Bereits extern verarbeitete Mails,
 Dateien und SAP-Importe werden durch eine lokale Wiederherstellung nicht zurückgenommen.
+Eine Wiederherstellung ersetzt keine Pfadanpassung: Datenbanknachweise enthalten
+absolute Dateipfade. Für den Rückfall dieselben Ablagepfade verwenden. Vor dem
+Wiederherstellen einen überwachten Roboterordner pausieren und seinen Inhalt mit
+bereits abgeholten Dateien abgleichen; eine Sicherung kann inzwischen verarbeitete
+Dateien enthalten. Solche Dateien nicht erneut in den überwachten Eingang geben.
 
 ## Bereinigung
 

@@ -3,6 +3,10 @@
 Lokale HR-Anwendung für Mitarbeitenden-Dialoge mit Word-Vorlagen und PDF-Rücklauf.
 Die neue Arbeitsübersicht mit den Etappen A–F und E2 ist der einzige Standardablauf.
 
+Dieser Arbeitsbranch enthält die noch nicht nach `main` integrierten Umbaupakete.
+Aktueller Stand und offene Abnahmen: [Releaseplan](docs/RELEASEPLAN_MD_APP_2026.md)
+und [Einstieg für die Weiterarbeit](docs/START_HIER_MD_App_2026.md).
+
 ## Start unter Windows
 
 1. Das ZIP von `main` vollständig entpacken.
@@ -70,7 +74,8 @@ node --test tests/test_action_position.cjs tests/test_dispatch_download.cjs test
 Für lokale Entwicklung: `.\.venv\Scripts\python.exe run_web.py --dev`.
 Die Tests verwenden synthetische Daten; historische Datenbank-Fixtures prüfen
 Migration und unterstützte Altformate. Die neue App benötigt keinen Umschalter.
-Der CI-Lauf prüft `main` und HR-Arbeitsbranches ohne Netzwerkzugriff im Testprozess.
+Der CI-Lauf prüft `main`, `feat/hr-*` und `feat/md-*` sowie PRs gegen diese Branches
+ohne Netzwerkzugriff im Testprozess; ein manueller Start ist ebenfalls möglich.
 
 Die sechs anonymisierten Originaldateien der E2-Prüfung werden nicht mitgeliefert:
 `python scripts/validate_e2_samples.py --input-dir "C:\Pfad\zu\Testdateien"`.

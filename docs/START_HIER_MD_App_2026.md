@@ -1,6 +1,6 @@
 # MD-App 2026: Einstieg für die nächste Umsetzungsetappe
 
-Stand: 7. Dezember 2026. Verbindliche Fachgrundlage:
+Stand: 8. Dezember 2026. Verbindliche Fachgrundlage:
 [Arbeitsabläufe und Fachregeln](MD_App_2026_Grundlagen.md).
 Die Kennzeichnungen «Bestätigt», «Bestand» und «Vorschlag» bleiben massgebend.
 Frühere UX-Konzepte dokumentieren die Vorgeschichte. Bei Abweichungen gilt die
@@ -30,7 +30,9 @@ Draft-PR #34). Paket 8 baut darauf auf, Arbeitszweig:
 baut darauf auf, Arbeitszweig: `feat/md-sap-export` (veröffentlicht als `33c6208`,
 Draft-PR #36; Dateibaum identisch mit lokalem Commit `97c2d9d`). Paket 10 baut
 darauf auf, Arbeitszweig `feat/md-auswertung-gesamtbedienung`. Alle zehn Pakete
-sind noch nicht in `main`.
+sind noch nicht in `main`. Restabnahme und Releaseplanung bauen separat auf
+Paket 10 auf: `feat/md-restabnahme-releaseplanung`. Der fehlende Entwurfs-PR
+für Paket 3 wurde als #38 ergänzt; die fachliche Reihenfolge bleibt 1 bis 10.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -195,18 +197,40 @@ Word-PDF-Importe speichern Wortzahlen ohne zusätzliche Migration.
 
 Details und Grenzen: [Paketbericht](UMSETZUNG_10_AUSWERTUNG_GESAMTBEDIENUNG.md).
 
-## Nächster Haltepunkt: Restabnahme und Releaseplanung
+## Restabnahme und Releaseplanung: vorbereiteter Stand
+
+Der [Releaseplan](RELEASEPLAN_MD_APP_2026.md) enthält den geprüften Branch-/PR-Stand,
+die Integrationsreihenfolge, priorisierte Eingangsgrenzen und Einführung/Rückfall.
+Der [Arbeitsplatzplan](ABNAHME_ARBEITSPLATZ_MD_APP_2026.md) beschreibt die noch
+offenen visuellen und externen Abnahmen mit fiktiven Fällen und Ergebnisprotokoll.
+
+Erneut erfolgreich: 670 Offline-Tests und 101 Unterprüfungen, 11 JavaScript-Prüfungen,
+Kompilierung und Abhängigkeitsprüfung. Neu erfolgreich: Wiederherstellung aller
+81 Datentabellen samt Originalen und neuen Prozessnachweisen, ohne erneute
+Bereitstellung einer bereits abgeholten Testdatei. Die separate Upgradeprobe
+vom tatsächlichen main-Stand erhält alle bisherigen Daten/Originale, ergänzt
+Migrationen 007–014 und stellt bei Rückfall die sechs alten Migrationsnachweise
+wieder her. Es wurden keine produktiven Daten verwendet.
+
+Die Workflow-Auslösung wurde auf `feat/md-*`, PRs und manuellen Start erweitert.
+Die Betriebsanleitung ist an Einzelanhänge bis fünf Dateien, aktuelle
+Postfachregeln und 14 Migrationen angepasst. Visuelle Abnahme bleibt offen:
+lokale Chromium-Datei fehlt, verfügbarer Browser erreicht die lokale App nicht.
+Keine neue Fachfunktion oder zusätzliche Migration, kein Merge und kein Release.
+
+## Nächster Haltepunkt: Arbeitsplatzabnahme und Entscheid zu Eingangsgrenzen
 
 1. Die gestapelten Pakete 1 bis 10 sind noch nicht in `main`. Branch-/PR-Stand
    prüfen, bevor über eine Integration entschieden wird. Keine Freigabe zum
    Zusammenführen aus einer bisherigen Commit-/Push-Freigabe ableiten.
-2. Visuelle Desktop-/Browserabnahme nachholen, sobald ein ausführbarer Browser
-   vorhanden ist. Die HTTP- und Grössenchecks ersetzen diese Abnahme nicht.
+2. Visuelle Desktop-/Browserabnahme nach Arbeitsplatzplan nachholen. Die HTTP-
+   und Grössenchecks ersetzen diese Abnahme nicht.
 3. Echte Windows-/Outlook-/S/MIME-/SAP-/RPA-Abläufe am Arbeitsplatz prüfen,
    insbesondere tatsächliche Zustellung, SAP-Übernahme und Roboterabholung.
-4. Offene Formularvarianten, Bildscans und verbleibende Freitext-/Importgrenzen
-   anhand fiktiver konkreter Rückläufe priorisieren. Die Exportnormalisierung
-   und Auswertung erweitern nicht automatisch die Annahme solcher Eingänge.
+4. Die priorisierten Importlücken I1/I2 im Releaseplan gezielt umsetzen oder
+   einen begrenzten manuellen Betrieb ausdrücklich entscheiden. Unlesbarer
+   Auswertungsfreitext und unlesbare Perioden können den Import noch stoppen;
+   SAP-Normalisierung und Auswertung erweitern die Eingangsannahme nicht.
 5. Neue bestätigte Wünsche als eigenes Paket umsetzen. Die bisherigen Grenzen
    dürfen nicht als abgeschlossene Abnahme dargestellt werden.
 
@@ -249,8 +273,9 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-auswertung-gesamtbedienung.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_10_AUSWERTUNG_GESAMTBEDIENUNG.md
-> sowie die Fachgrundlage. Pakete 1 bis 10 bauen aufeinander auf und sind noch
-> nicht in main. Prüfe Branch- und PR-Stand. Nächster Haltepunkt ist die
-> Restabnahme und Releaseplanung; offene Eingangsvarianten bleiben sichtbar.
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-restabnahme-releaseplanung.
+> Lies docs/START_HIER_MD_App_2026.md, docs/RELEASEPLAN_MD_APP_2026.md und
+> docs/ABNAHME_ARBEITSPLATZ_MD_APP_2026.md sowie die Fachgrundlage. Pakete 1 bis 10
+> bauen aufeinander auf und sind noch nicht in main. Für Paket 3 gibt es jetzt
+> Entwurfs-PR #38. Prüfe Branch-/PR-/CI-Stand. Nächster Haltepunkt ist die
+> Arbeitsplatzabnahme und der Entscheid zu I1/I2; Merge und Release bleiben offen.

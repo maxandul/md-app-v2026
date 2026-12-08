@@ -204,8 +204,8 @@ def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
     return page(db,sql,params,number=page_number,size=page_size,order='complete,stamp DESC,kind,id')
 
 def operational_counts(db, *, cycle_id=None, org_unit='', event_type=''):
-    where=["o.required=1","o.event_status<>'cancelled'","o.document_kind IN ('review','outlook')"];params=[]
-    for key,value in (('o.cycle_id',cycle_id),('o.employee_org_unit',org_unit),('o.event_type',event_type)):
+    where=["o.required=1","o.active=1","o.event_status<>'cancelled'","o.document_kind IN ('review','outlook')"];params=[]
+    for key,value in (('o.cycle_id',cycle_id),('o.form_org_unit',org_unit),('o.event_type',event_type)):
         if value:where.append(key+'=?');params.append(value)
     return [dict(r) for r in db.execute("""SELECT o.document_kind,o.form_org_unit,o.status,COUNT(*) AS count
         FROM hr_resolved_obligations o WHERE """+' AND '.join(where)+' GROUP BY o.document_kind,o.form_org_unit,o.status ORDER BY o.form_org_unit,o.document_kind,o.status',params)]

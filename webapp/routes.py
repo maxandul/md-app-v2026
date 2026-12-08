@@ -199,7 +199,9 @@ def master_data():
 
 def _planning_back():
     from urllib.parse import urlsplit
-    value=request.values.get('back','');parsed=urlsplit(value)
+    value=request.values.get('back','')
+    try:parsed=urlsplit(value)
+    except ValueError:return ''
     return value if not parsed.scheme and not parsed.netloc and '\\' not in value and (parsed.path=='/durchlauf' or parsed.path.startswith(('/stammdaten/abgleich','/arbeit/dialogteile/'))) else ''
 
 
@@ -602,18 +604,24 @@ def analytics():
     org_unit = request.args.get("org_unit", "").strip()
     event_type = request.args.get("event_type", "").strip()
     minimum_group_size = current_app.config["ANALYTICS_MIN_GROUP_SIZE"]
-    return render_template(
-        "analytics.html",
-        active_nav="analytics",
-        selected_cycle_id=cycle_id,
-        selected_org_unit=org_unit,
-        selected_event_type=event_type,
-        **analysis_options(connection),
-        **analytics_data(
-            connection, cycle_id=cycle_id, org_unit=org_unit,
-            event_type=event_type, minimum_group_size=minimum_group_size,
-        ),
-    )
+    try:data=analytics_data(connection,cycle_id=cycle_id,org_unit=org_unit,event_type=event_type,minimum_group_size=minimum_group_size)
+    except ValueError as exc:abort(400,str(exc))
+    pages=max(1,(len(data['form_fields'])+24)//25)
+    page=min(max(request.args.get('form_page',1,type=int),1),pages)
+    return render_template('analytics.html',active_nav='analytics',selected_cycle_id=cycle_id,
+        selected_org_unit=org_unit,selected_event_type=event_type,form_page=page,form_pages=pages,
+        visible_form_fields=data['form_fields'][(page-1)*25:page*25],**analysis_options(connection),**data)
+
+
+@bp.get('/hr-klaerungen')
+def hr_clarifications():
+    cycle_id=request.args.get('cycle_id',type=int);org_unit=request.args.get('org_unit','');event_type=request.args.get('event_type','')
+    try:data=analytics_data(get_db(),cycle_id=cycle_id,org_unit=org_unit,event_type=event_type,minimum_group_size=current_app.config['ANALYTICS_MIN_GROUP_SIZE'])
+    except ValueError as exc:abort(400,str(exc))
+    rows=data['followups'];pages=max(1,(len(rows)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
+    return render_template('hr_clarifications.html',active_nav='work',rows=rows[(page-1)*25:page*25],page=page,pages=pages,
+        total=len(rows),selected_cycle_id=cycle_id,selected_org_unit=org_unit,selected_event_type=event_type,**analysis_options(get_db()))
+
 
 
 @bp.post('/hr-followups/<case_id>/<topic>')
@@ -634,7 +642,7 @@ def save_hr_followup(case_id,topic):
         flash('Kontaktstatus gespeichert.','success')
     except ValueError as exc:
         db.rollback();flash(str(exc),'error')
-    return redirect(url_for('main.analytics',cycle_id=request.form.get('cycle_id'),org_unit=request.form.get('org_unit',''),event_type=request.form.get('event_type',''))+'#hr-klaerungen')
+    return redirect(url_for('main.hr_clarifications',cycle_id=request.form.get('cycle_id'),org_unit=request.form.get('org_unit',''),event_type=request.form.get('event_type',''),page=request.form.get('page',1,type=int)))
 
 
 @bp.get("/administration")
@@ -767,7 +775,7 @@ def export_analytics():
     audit(
         "analytics_exported", "analytics", report,
         cycle_id=cycle_id, org_unit=org_unit, event_type=event_type,
-        row_count=len(data["followups"] if report == "followups" else data["career_requests"] if report == "career_requests" else data["form_fields"] if report == "form_fields" else data["timings"] if report == "timings" else data["ratings"] if report == "ratings" else data["competencies"]),
+        row_count=(2+3*(len(data["person_statistics"])+len(data["word_statistics"]))) if report=="summary" else len(data["followups"] if report == "followups" else data["career_requests"] if report == "career_requests" else data["form_fields"] if report == "form_fields" else data["timings"] if report == "timings" else data["ratings"] if report == "ratings" else data["competencies"]),
     )
     return send_file(
         BytesIO(content), as_attachment=True, download_name=filename,
@@ -937,6 +945,12 @@ def manager_detail(cycle_id: int, manager_pn: str):
     )
 
 
+def _analysis_return():
+    from urllib.parse import urlsplit
+    value=request.values.get('back','');parsed=urlsplit(value)
+    return value if not parsed.scheme and not parsed.netloc and '\\' not in value and parsed.path in ('/hr-klaerungen','/auswertungen') else ''
+
+
 @bp.get("/cycles/<int:cycle_id>/cases/<case_id>")
 def case_detail(cycle_id: int, case_id: str):
     try:
@@ -946,7 +960,7 @@ def case_detail(cycle_id: int, case_id: str):
     declined_returns=get_db().execute(
         "SELECT id,original_filename,created_at,review_note FROM word_pdf_imports WHERE case_id=? AND json_extract(NULLIF(reviewed_json,''),'$._intake_decision.action')='expect_current' ORDER BY id",(case_id,)).fetchall()
     return render_template(
-        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, declined_returns=declined_returns, **detail
+        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, selection_back=_analysis_return(), declined_returns=declined_returns, **detail
     )
 
 
@@ -975,7 +989,7 @@ def correct_case(cycle_id: int, case_id: str):
             fields=changed, reason=request.form.get("reason", "").strip(),
         )
         flash(f"{len(changed)} Angabe(n) wurden korrigiert.", "success")
-    return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id))
+    return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id,back=_analysis_return() or None))
 
 
 @bp.post("/cycles/<int:cycle_id>/cases/<case_id>/replacement-pdf")

@@ -1016,7 +1016,7 @@ class WebAppIntegrationTest(unittest.TestCase):
                 JOIN dialog_events de ON de.legacy_case_id = dc.case_id
                 JOIN employees e ON e.pn = dc.employee_pn
                 WHERE dc.cycle_id = ? AND de.required_scope = 'full'
-                ORDER BY dc.id LIMIT 5
+                GROUP BY dc.employee_pn ORDER BY dc.id LIMIT 5
                 """,
                 (cycle_id,),
             ).fetchall()

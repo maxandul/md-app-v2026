@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ case.first_name }} {{ case.last_name }} · Einzelfallprüfung{% endblock %}
 {% block content %}
+  {% if selection_back %}<p><a href="{{ selection_back }}">Zurück zur gefilterten Auswahl</a></p>{% endif %}
   <nav class="breadcrumb" aria-label="Brotkrumen">
     <a href="{{ url_for('main.dashboard') }}">Übersicht</a><span aria-hidden="true">/</span>
     <a href="{{ url_for('main.dialogs',cycle_id=cycle_id) }}">Dialoge {{ case.review_year }}/{{ case.outlook_year }}</a><span aria-hidden="true">/</span>
@@ -22,6 +23,7 @@
     <div class="section-heading"><div><p class="kicker">Übernommene Angaben</p><h2 id="case-data-title">Fachdaten prüfen</h2></div></div>
     {% if correction_locked %}<div class="info-box"><p>Mindestens ein aktuelles Dokument wurde bereits freigegeben. Direkte Datenkorrekturen sind deshalb gesperrt; Bereits zur Ablage bereitgestellte Dokumente lassen sich auch durch eine neue PDF-Version nicht automatisch ersetzen. Kläre solche Korrekturen zuerst mit der zuständigen Dossier- und SAP-Verarbeitung.</p></div>{% endif %}
     <form action="{{ url_for('main.correct_case', cycle_id=cycle_id, case_id=case.case_id) }}" method="post">
+      {% if selection_back %}<input type="hidden" name="back" value="{{ selection_back }}">{% endif %}
       <div class="form-grid form-grid--three">
         <div><label for="official_scope">Verbindlicher Umfang</label><select id="official_scope" name="official_scope"{% if correction_locked %} disabled{% endif %}>{% if not case.official_scope %}<option value="" selected>Noch nicht festgelegt</option>{% endif %}<option value="full"{% if case.official_scope == 'full' %} selected{% endif %}>Rückblick und Ausblick</option><option value="review_only"{% if case.official_scope == 'review_only' %} selected{% endif %}>Nur Rückblick</option><option value="outlook_only"{% if case.official_scope == 'outlook_only' %} selected{% endif %}>Nur Ausblick</option><option value="none"{% if case.official_scope == 'none' %} selected{% endif %}>Kein MD</option></select></div>
         <div><label for="dialog_date">Gesprächsdatum</label><input id="dialog_date" name="dialog_date" type="date" value="{{ case.dialog_date }}"{% if correction_locked %} disabled{% endif %}></div>

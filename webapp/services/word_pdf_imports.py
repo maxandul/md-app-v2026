@@ -281,6 +281,8 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             section['character_counts'] = {key: len(value.strip()) for key, value in section['narratives'].items()}
             section['assessment_character_counts'] = {key: len(value.strip()) for key, value in reviewed.get('assessments', {}).items()}
             section['sap_clarification_required'] = data.get('sap_current') == 'nein'
+            from .text_metrics import section_metrics
+            section.update(section_metrics({**section,'assessments':reviewed.get('assessments',{})}))
             section['word_pdf_import_id']=import_id
             payload[kind]=section
             connection.execute('UPDATE dialog_cases SET data_json=?,official_scope=?,updated_at=? WHERE case_id=?',(json.dumps(payload,ensure_ascii=False),scope,timestamp,case_id))

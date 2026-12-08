@@ -27,8 +27,10 @@ Der Dateibaum entspricht exakt dem lokal freigegebenen Commit `6c16e96`. Paket 7
 baut darauf auf, Arbeitszweig: `feat/md-probezeitanfrage` (Commit `4659105`,
 Draft-PR #34). Paket 8 baut darauf auf, Arbeitszweig:
 `feat/md-jahresabschluss-feedback` (Commit `511f989`, Draft-PR #35). Paket 9
-baut darauf auf, Arbeitszweig: `feat/md-sap-export`. Alle neun Pakete sind noch
-nicht in `main`.
+baut darauf auf, Arbeitszweig: `feat/md-sap-export` (veröffentlicht als `33c6208`,
+Draft-PR #36; Dateibaum identisch mit lokalem Commit `97c2d9d`). Paket 10 baut
+darauf auf, Arbeitszweig `feat/md-auswertung-gesamtbedienung`. Alle zehn Pakete
+sind noch nicht in `main`.
 
 ## Paket 1: Postfachaufnahme, Scanergebnis und Mailtexte
 
@@ -173,28 +175,40 @@ dieselbe SAP-Prüfung. Eine Excel-Datei belegt weiterhin keinen SAP-Import.
 
 Details und Grenzen: [Paketbericht](UMSETZUNG_09_SAP_EXPORT.md).
 
-## Nächstes Paket: Auswertung und Gesamtbedienung
+## Paket 10: Auswertung und Gesamtbedienung
 
-1. Abschnitte 3, 6, 7 und 9 der Fachgrundlage und die Export-Herkunft aus Paket 9
-   lesen. Tatsächliche gegenüber bereits beim Import eingesetzten Gesprächsdaten
-   trennen. Ersatzdaten erzeugen weder Gesprächsmonat noch scheinbares Gesprächspaar.
-2. OE der Gesprächsteile und die Bezugsmenge der Kennzahlen prüfen; Gesprächswunsch
-   als solchen beschriften. Wörter statt Zeichen berechnen, fehlend gegenüber null
-   erhalten und vorhandene Auswertungen passend weiterverwenden.
-3. Fallfinden, Eingänge, Jahresübersicht, Export und Auswertungen mit mehr als
-   1'000 fiktiven Fällen prüfen. Filter, Seiten und Rückwege erhalten.
-4. Einen überprüfbaren Haltepunkt schaffen. Offene Formularvarianten, Bildscans und
-   Freitext-/Importgrenzen ausdrücklich dokumentieren; reale Windows-/Outlook-/SAP-
-   und RPA-Abnahme nicht durch Offline-Tests als erledigt darstellen.
+Umgesetzt sind die durchgängige Auswahl nach Formular-OE des Gesprächsteils,
+belegte gegenüber eingesetzten Gesprächsdaten, Kennzahlen mit gültiger
+Bezugsmenge und fehlenden Angaben sowie Wortanzahlen aus tatsächlichen Texten.
+Die Auswertung trennt Rücklauf, Verzicht, A–E, Kompetenzhäufigkeiten, Mengen
+pro Person, Gesprächswunsch und Paare am selben Tag. Bekannte leere Angaben
+bleiben 0; unbekannte Grundlagen werden nicht ersetzt. Mehrfachanstellungen
+werden für Personenauswertungen zusammengefasst. Die Mindestgruppengrösse
+bezieht sich auf Personen statt auf eine künstlich vergrösserte Zahl von Texten.
 
-## Danach folgende Pakete
+Operative HR-Klärungen und Kontaktaufnahme haben einen eigenen, gefilterten
+Arbeitsbereich. Formularübersicht und Kontaktliste sind auf 25 Zeilen je Seite
+begrenzt; Exporte enthalten die ganze Auswahl. Der Grössencheck umfasst 1'105
+fiktive Fälle mit 2'210 Formularen bis zu Auswertung, Kontaktliste, Personen-/
+Teilliste, Jahresabschluss, SAP-Vorschau, Eingängen und Start. Neue bestätigte
+Word-PDF-Importe speichern Wortzahlen ohne zusätzliche Migration.
 
-| Paket | Vollständiger Arbeitsweg |
-|---|---|
-| Auswertung und Gesamtbedienung | OE des Gesprächsteils, korrekte Bezugsgrössen, Wörter statt Zeichen, echte Gesprächsdaten, Test mit mehr als 1'000 Fällen. |
+Details und Grenzen: [Paketbericht](UMSETZUNG_10_AUSWERTUNG_GESAMTBEDIENUNG.md).
 
-Die Paketgrössen dürfen anhand der tatsächlichen Abhängigkeiten angepasst
-werden. Offene Funktionen nie als erledigt darstellen.
+## Nächster Haltepunkt: Restabnahme und Releaseplanung
+
+1. Die gestapelten Pakete 1 bis 10 sind noch nicht in `main`. Branch-/PR-Stand
+   prüfen, bevor über eine Integration entschieden wird. Keine Freigabe zum
+   Zusammenführen aus einer bisherigen Commit-/Push-Freigabe ableiten.
+2. Visuelle Desktop-/Browserabnahme nachholen, sobald ein ausführbarer Browser
+   vorhanden ist. Die HTTP- und Grössenchecks ersetzen diese Abnahme nicht.
+3. Echte Windows-/Outlook-/S/MIME-/SAP-/RPA-Abläufe am Arbeitsplatz prüfen,
+   insbesondere tatsächliche Zustellung, SAP-Übernahme und Roboterabholung.
+4. Offene Formularvarianten, Bildscans und verbleibende Freitext-/Importgrenzen
+   anhand fiktiver konkreter Rückläufe priorisieren. Die Exportnormalisierung
+   und Auswertung erweitern nicht automatisch die Annahme solcher Eingänge.
+5. Neue bestätigte Wünsche als eigenes Paket umsetzen. Die bisherigen Grenzen
+   dürfen nicht als abgeschlossene Abnahme dargestellt werden.
 
 ## Einstieg in Code und Tests
 
@@ -215,7 +229,7 @@ werden. Offene Funktionen nie als erledigt darstellen.
   `templates/year_end/*.html`, `tests/test_feedback_workflow.py`.
 - Feedback: `services/feedback_workflow.py`, `word_feedback.py`; durable
   Bereitstellung getrennt von der bestätigten Zuordnung.
-- Additive Migrationen: `007_mail_scans.sql` bis `013_feedback_closure.sql`.
+- Additive Migrationen: `007_mail_scans.sql` bis `014_sap_export_versions.sql`.
 - Weitergabe: `webapp/services/mail_forwards.py`, `intake/_forward.html`,
   `intake/external_probation.html`; Namensabgleich in `return_identity.py`.
 - Regressionen: `tests/test_mail_scans.py`, `tests/test_outlook_read.py`,
@@ -224,6 +238,9 @@ werden. Offene Funktionen nie als erledigt darstellen.
 - SAP: `services/sap_export.py`, `services/export_closure_views.py`,
   `export_routes.py`, `templates/export_work/*`; Migration 014 und
   `tests/test_sap_export_workflow.py`.
+- Auswertung: `services/analytics.py`, `analytics_facts.py`, `text_metrics.py`,
+  `templates/analytics.html`, `hr_clarifications.html`;
+  `tests/test_analytics_workflow.py` einschliesslich Grössencheck.
 - Gesamtprüfung: `python scripts/run_tests_offline.py tests -q --tb=short`.
 
 Outlook-COM, S/MIME, echte Postfachverschiebung und der produktive RPA-Ordner
@@ -232,8 +249,8 @@ synthetische Browserprüfung sind kein Beleg für diese Integrationen.
 
 ## Startnachricht bei Agentenwechsel
 
-> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-sap-export.
-> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_09_SAP_EXPORT.md
-> sowie die Fachgrundlage. Pakete 1 bis 9 bauen aufeinander auf und sind noch
-> nicht in main. Prüfe Branch- und PR-Stand. Setze als nächstes
-> «Auswertung und Gesamtbedienung» bis zu einem getesteten Haltepunkt um.
+> Arbeite im Repository maxandul/md-app-v2026 auf feat/md-auswertung-gesamtbedienung.
+> Lies docs/START_HIER_MD_App_2026.md und docs/UMSETZUNG_10_AUSWERTUNG_GESAMTBEDIENUNG.md
+> sowie die Fachgrundlage. Pakete 1 bis 10 bauen aufeinander auf und sind noch
+> nicht in main. Prüfe Branch- und PR-Stand. Nächster Haltepunkt ist die
+> Restabnahme und Releaseplanung; offene Eingangsvarianten bleiben sichtbar.

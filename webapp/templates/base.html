@@ -52,6 +52,13 @@
 
   <div class="app-shell page-layout">
   <main id="main-content"{% if active_nav in ['start','data'] %} data-chapters="off"{% endif %}>
+    {% if (g.user or config.AUTH_DISABLED) and config.get('DOSSIER_HANDOFF_STARTUP_ERROR') %}
+    <div class="message message--error" role="status"><strong>Roboterablage beim Start nicht erreichbar.</strong>
+      Du kannst in der App weiterarbeiten. Prüfe die Verbindung zum Laufwerk und starte die App danach erneut.
+      Der konfigurierte Zielordner bleibt <code>{{ config.DOSSIER_HANDOFF_ROOT }}</code>.
+      Fehlgeschlagene Bereitstellungen bleiben offen; sie werden nicht automatisch in einen anderen Ordner umgeleitet.
+    </div>
+    {% endif %}
     {% if config.get('HR_REVIEW_SANDBOX') %}<div class="message message--error" role="status"><strong>HR-TEST · ausschliesslich erfundene Personen und Testvorlagen.</strong> Eigene Testdatenbank. Outlook, Postfachzugriff und externe Übergaben sind gesperrt. Bitte keine echten Personaldokumente hochladen.</div>{% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}

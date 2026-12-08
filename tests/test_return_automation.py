@@ -72,6 +72,29 @@ class ReturnAutomationTest(unittest.TestCase):
         self.assertEqual(self.stage(),i)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_return_handoffs').fetchone()[0],1)
 
+    def test_unavailable_robot_drive_keeps_return_open_and_can_be_delivered_after_reconnect(self):
+        robot=self.root/'offline-network'/'robot-input'
+        mkdir=Path.mkdir
+        def unavailable(path,*args,**kwargs):
+            if path==robot:raise FileNotFoundError("[WinError 3] Pfad nicht gefunden: 'K:\\'")
+            return mkdir(path,*args,**kwargs)
+        path=form_pdf(self.root/'return.pdf')
+        with patch.object(Path,'mkdir',unavailable), patch('webapp.services.dossier_files.publish_copy') as publish:
+            incoming=stage_pdf(self.db,path,filename='Rueckblick.pdf',directory=self.root/'queue',auto_handoff_dir=robot)[0]
+            publish.assert_not_called()
+        item=self.item(incoming)
+        self.assertEqual(item['status'],'imported',item['parsed_json'])
+        self.assertEqual(json.loads(item['parsed_json'])['automation']['state'],'handoff_pending')
+        state=return_review.view(self.db,item['official_document_id'])
+        self.assertFalse(state['locally_staged']);self.assertFalse(state['complete'])
+        self.assertFalse(state['handoff'])
+        self.assertFalse(list((self.root/'handoff').glob('*.pdf')))
+        delivered=return_review.handoff(self.db,item['official_document_id'],directory=robot,
+            revision=state['revision'],token=state['token'])
+        self.assertTrue(delivered['locally_staged'])
+        self.assertTrue(Path(delivered['handoff']['destination']).is_file())
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_return_handoffs').fetchone()[0],1)
+
     def test_automation_off_and_started_draft_are_preserved(self):
         self.app.config['HR_RETURN_AUTOMATION']=False
         i=self.stage();self.assertEqual(self.item(i)['status'],'pending')

@@ -75,6 +75,13 @@ Bei Verwendung von `.venv` stattdessen `.\.venv\Scripts\python.exe` verwenden.
 Das Fenster offen lassen und nach «MD-Verwaltung läuft auf …» die angezeigte
 Adresse öffnen. Ein pip-Update ist für diese Diagnose nicht erforderlich.
 
+Ist der konfigurierte Roboterordner auf einem derzeit nicht verbundenen Laufwerk
+(z. B. `K:`), startet die App mit einem sichtbaren Hinweis trotzdem. Datenbank und
+eigene Dokumentablage müssen weiterhin erreichbar sein. Der Roboterpfad wird
+nicht auf einen lokalen Ersatzordner umgestellt. Fehlgeschlagene Bereitstellungen
+bleiben offen; nach Wiederherstellung des Zugriffs können sie gezielt erneut
+bereitgestellt werden. Zum Entfernen des Starthinweises die App neu starten.
+
 PDFs werden verbessert ausgelesen und vor der Übernahme von HR geprüft.
 Die begrenzte Rücklaufautomatik ist standardmässig ausgeschaltet. Sie kann später
 über `MD_HR_RETURN_AUTOMATION=1` vor dem Start aktiviert werden. Das ist kein

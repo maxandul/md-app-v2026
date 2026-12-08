@@ -81,7 +81,15 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["STORAGE_ROOT"]).mkdir(parents=True, exist_ok=True)
     Path(app.config["BACKUP_ROOT"]).mkdir(parents=True, exist_ok=True)
-    Path(app.config["DOSSIER_HANDOFF_ROOT"]).mkdir(parents=True, exist_ok=True)
+    app.config['DOSSIER_HANDOFF_STARTUP_ERROR'] = ''
+    try:
+        Path(app.config["DOSSIER_HANDOFF_ROOT"]).mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # The robot input is an external integration, not the app's data store.
+        # Keep its configured destination and let each handoff report its result.
+        app.config['DOSSIER_HANDOFF_STARTUP_ERROR'] = str(exc)
+        app.logger.warning('Roboterablage beim Start nicht erreichbar (%s): %s',
+                           app.config['DOSSIER_HANDOFF_ROOT'], exc)
 
     db.init_app(app)
 

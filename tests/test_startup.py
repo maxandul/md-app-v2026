@@ -1,5 +1,6 @@
 """Startup failures must remain visible and must not open a broken browser page."""
 from unittest.mock import Mock, patch
+from pathlib import Path
 
 import pytest
 
@@ -64,3 +65,59 @@ def test_browser_failure_keeps_the_manual_address_visible(result, capsys):
     with patch.object(run_web.webbrowser, 'open', **options):
         run_web.open_browser('http://127.0.0.1:5050/arbeit')
     assert 'Bitte diese Adresse im Browser öffnen: http://127.0.0.1:5050/arbeit' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('failure', [
+    FileNotFoundError("[WinError 3] Pfad nicht gefunden: 'K:\\'"),
+    PermissionError('synthetic robot folder access denied'),
+])
+def test_unavailable_robot_folder_keeps_app_and_existing_database_usable(tmp_path, failure):
+    from webapp import create_app
+    from webapp.db import get_db
+    from webapp.organisation import DEFAULTS
+    robot = tmp_path/'offline-network'/'robot-input'
+    config = dict(TESTING=True, AUTH_DISABLED=True, SECRET_KEY='synthetic',
+        DATABASE=str(tmp_path/'existing.sqlite3'), STORAGE_ROOT=str(tmp_path/'data'),
+        BACKUP_ROOT=str(tmp_path/'backup'), DOSSIER_HANDOFF_ROOT=str(robot), WORD_TEMPLATE_PATHS={})
+    with patch('webapp.organisation.load_organisation', return_value=dict(DEFAULTS)):
+        app = create_app(config, instance_path=str(tmp_path/'instance'))
+        with app.app_context():
+            db=get_db()
+            db.execute('CREATE TABLE startup_marker (value TEXT)')
+            db.execute("INSERT INTO startup_marker VALUES ('existing populated database')")
+            db.commit()
+        mkdir = Path.mkdir
+        def unavailable(path, *args, **kwargs):
+            if path == robot:
+                raise failure
+            return mkdir(path, *args, **kwargs)
+        with patch.object(Path, 'mkdir', unavailable):
+            restarted = create_app(config, instance_path=str(tmp_path/'instance'))
+        assert restarted.config['DOSSIER_HANDOFF_ROOT'] == str(robot)
+        assert restarted.config['DOSSIER_HANDOFF_STARTUP_ERROR'] == str(failure)
+        page = restarted.test_client().get('/arbeit')
+        assert page.status_code == 200
+        assert 'Roboterablage beim Start nicht erreichbar' in page.text
+        assert str(robot) in page.text
+        with restarted.app_context():
+            assert get_db().execute('SELECT value FROM startup_marker').fetchone()[0] == 'existing populated database'
+        # A subsequent normal start clears the startup warning without changing paths.
+        recovered = create_app(config, instance_path=str(tmp_path/'instance'))
+        assert recovered.config['DOSSIER_HANDOFF_STARTUP_ERROR'] == ''
+
+
+def test_unavailable_document_store_still_prevents_start(tmp_path):
+    from webapp import create_app
+    from webapp.organisation import DEFAULTS
+    storage = tmp_path/'unavailable-originals'
+    mkdir = Path.mkdir
+    def unavailable(path, *args, **kwargs):
+        if path == storage:
+            raise FileNotFoundError('synthetic document store unavailable')
+        return mkdir(path, *args, **kwargs)
+    with patch('webapp.organisation.load_organisation', return_value=dict(DEFAULTS)), patch.object(Path, 'mkdir', unavailable):
+        with pytest.raises(FileNotFoundError, match='document store unavailable'):
+            create_app(dict(TESTING=True, SECRET_KEY='synthetic', DATABASE=str(tmp_path/'db'),
+                STORAGE_ROOT=str(storage), BACKUP_ROOT=str(tmp_path/'backup'),
+                DOSSIER_HANDOFF_ROOT=str(tmp_path/'robot'), WORD_TEMPLATE_PATHS={}),
+                instance_path=str(tmp_path/'instance'))

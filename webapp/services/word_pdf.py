@@ -101,6 +101,7 @@ def parse_word_pdf_text(text: str, *, page_count: int = 0) -> dict:
     flat = re.sub(r"\s+", " ", text.replace("\u00ad", "")).strip()
     issues: list[str] = []
     data: dict[str, str] = {}
+    period_issues, period_original = [], {}
     kinds = set(re.findall(
         r"Mitarbeitenden[-–]Dialog\s*\(MD\)\s*[-–]\s*(Rückblick|Ausblick)",
         flat, re.IGNORECASE,
@@ -113,20 +114,26 @@ def parse_word_pdf_text(text: str, *, page_count: int = 0) -> dict:
         data['probation'] = 'ja' if re.search(r'Rückblick auf (?:die )?Probezeit', flat, re.I) else 'nein'
         data["pn"] = _single(r"\b(?:PN|Personalnummer)\s*:\s*(\d+)\b", flat, "Personalnummer", issues)
         data["manager_pn"] = _single(r"\b(?:PN\s+VG|Personalnummer\s+Vorgesetzte/r)\s*:\s*(\d+)\b", flat, "Personalnummer VG", issues, required=False)
+        # Keep each printed boundary independently, including illegible text.
+        # A failed start must not discard a readable end (or the explicit year).
         periods = set(re.findall(
-            rf"(?:Rückblick|Ausblick)\s+auf\s*:\s*({DATE})?\s+bis\s*({DATE})?", flat,
-            re.IGNORECASE,
+            r"(?:Rückblick|Ausblick)\s+auf\s*:\s*(.*?)\s+bis\s*(.*?)(?=\s+Gespräch\s+vom\s*:|$)",
+            flat, re.IGNORECASE,
         ))
+        period_issues = []
+        period_original = {}
         if len(periods) == 1:
             start, end = periods.pop()
-            data["period_start"] = _iso_date(start, "Zeitraum von", issues)
-            data["period_end"] = _iso_date(end, "Zeitraum bis", issues)
+            period_original = {'period_start':start.strip(), 'period_end':end.strip()}
+            data["period_start"] = _iso_date(start, "Zeitraum von", period_issues)
+            data["period_end"] = _iso_date(end, "Zeitraum bis", period_issues)
             if data["period_start"] > data["period_end"] and data["period_end"]:
-                issues.append("Der Zeitraum endet vor seinem Beginn.")
+                period_issues.append("Der Zeitraum endet vor seinem Beginn.")
         elif periods or (data['document_kind']=='review' and data['probation']!='ja'):
             issues.append("Zeitraum: nicht eindeutig lesbar oder nicht ausgefüllt.")
         data.setdefault('period_start','')
         data.setdefault('period_end','')
+        issues.extend(period_issues)
         label = 'Rückblick' if data['document_kind'] == 'review' else 'Ausblick'
         data['conducted'] = _single(rf'Wird der {label}(?: auf (?:die )?Probezeit)? durchgeführt\?\s*(Ja|Nein)\b', flat,
                                     'Durchführung', issues, required=False).lower()
@@ -146,6 +153,8 @@ def parse_word_pdf_text(text: str, *, page_count: int = 0) -> dict:
     return {
         "data": data,
         "issues": issues,
+        "period_issues": period_issues,
+        "period_original": period_original,
         "page_count": page_count,
         "text_length": len(flat),
         "text": text,
@@ -158,8 +167,15 @@ def extract_form_content(path: Path, kind: str, *, probation: bool = False) -> d
     from .legacy_forms import COMPETENCY_TAGS
     performance, development, assessments, fields, issues = [], [], {}, [], []
     narratives, scalar_fields, field_evidence = {}, {}, {}
+    content_warnings, unavailable_content = [], set()
+
+    def unavailable(message, *groups):
+        issues.append(message)
+        content_warnings.append(message)
+        unavailable_content.update(groups)
     competency_anchors = set()
     no_md_reason = ''
+    reason_seen = False
     context = ''
     assessment_done = False
     goal_rows = 0
@@ -239,6 +255,9 @@ def extract_form_content(path: Path, kind: str, *, probation: bool = False) -> d
                 # Tabellen-Zielnummer ist keine Nummerierung innerhalb des Ziels.
                 goal['title']=re.sub(r'^\d+\.\s+', '', goal['title'])
                 goal['evidence']=evidence
+                if any('\ufffd' in value or '\x00' in value for value in values):
+                    unavailable('Zieltext nicht vollständig lesbar; Textauswertung unbekannt.',
+                                'performance_goals' if context=='performance' else 'development_goals')
                 if context=='performance':
                     performance.append(goal)
                 else:
@@ -252,12 +271,22 @@ def extract_form_content(path: Path, kind: str, *, probation: bool = False) -> d
                         if narrative_key and cell['x1']-cell['x0']>300:
                             assigned = True
                             if narrative_key == 'no_md_reason':
+                                if reason_seen:
+                                    issues.append('Begründung der Nichtdurchführung mehrfach erkannt. Am Original klären.')
+                                reason_seen = True
                                 no_md_reason = _field_text(value)
                             elif narrative_key in narratives:
-                                issues.append('Freitextfeld mehrfach erkannt: ' + NARRATIVE_FIELDS[narrative_key][0])
+                                # Contradictory process answers remain blocking below.
+                                if narrative_key in ('sap_comment','higher_manager_comment','higher_employee_comment') and _field_text(value):
+                                    narratives[narrative_key] = (narratives[narrative_key]+'\n'+_field_text(value)).strip()
+                                unavailable('Freitextfeld mehrfach erkannt: ' + NARRATIVE_FIELDS[narrative_key][0],
+                                            'narratives.'+narrative_key)
                             else:
                                 narratives[narrative_key] = _field_text(value)
                             narrative_key = ''
+                        if '\ufffd' in value or '\x00' in value:
+                            unavailable('Freitext nicht vollständig lesbar; Textauswertung unbekannt.',
+                                        'narratives', 'assessments' if kind=='review' else 'development_goals')
                         if kind=='review' and context=='performance' and cell['x1']-cell['x0']>300 and not assessment_done:
                             assigned = True
                             assessment_done = True
@@ -271,7 +300,9 @@ def extract_form_content(path: Path, kind: str, *, probation: bool = False) -> d
                             if assessment:
                                 assessments[context]=assessment
                         if not assigned and cell['x1']-cell['x0']>300 and _field_text(value):
-                            issues.append(f"Freitext auf Seite {page['page']} nicht eindeutig zugeordnet. Mögliche Fortsetzung: im Original prüfen und im passenden Feld ergänzen.")
+                            unavailable(f"Freitext auf Seite {page['page']} nicht eindeutig zugeordnet. Mögliche Fortsetzung: im Original prüfen und im passenden Feld ergänzen.",
+                                        'narratives', 'assessments' if kind=='review' else 'performance_goals',
+                                        'development_goals' if kind=='outlook' else 'assessments')
         # Kontext auch dann übertragen, wenn am Seitenende keine Zelle folgt.
         if anchor_index<len(anchors):
             context=anchors[-1][1]
@@ -280,5 +311,6 @@ def extract_form_content(path: Path, kind: str, *, probation: bool = False) -> d
         issues.append('Zieltabellen nicht sicher erkannt. Ältere oder abweichende Vorlage: Ziele anhand des Original-PDF prüfen und nötigenfalls erfassen.')
     return {'performance_goals':performance, 'development_goals':development,
             'assessments':assessments, 'narratives':narratives, 'no_md_reason':no_md_reason, 'fields':fields, 'content_issues':issues,
+            'content_warnings':list(dict.fromkeys(content_warnings)), 'unavailable_content':sorted(unavailable_content),
             'goal_context':'previous' if kind=='review' else 'agreed', 'scalar_fields':scalar_fields,
             'field_evidence':field_evidence, 'coverage':{'goal_rows':goal_rows,'competencies':sorted(competency_anchors)}}

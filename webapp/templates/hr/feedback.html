@@ -1,6 +1,7 @@
 {% extends 'base.html' %}{% from 'hr/_filters.html' import search with context %}
 {% block title %}Feedback-Sammlungen · MD{% endblock %}{% block content %}
 <section class="page-head"><h1>Feedback-Sammlungen</h1><p>Nach Führungskraft und Rückblickjahr. Bündel und Nachträge werden bewusst ausgelöst. Aus einer leeren Sammlung entsteht keine Vollständigkeitsmahnung.</p></section>
+<p><a class="button button--primary" href="{{ url_for('year_end.index') }}">Durchlauf wählen: Feedbacks bündeln und ablegen</a></p>
 {{ search(filters,years=true,manager=true) }}
 <p>Getrennte Durchläufe bleiben getrennt nachvollziehbar, auch innerhalb desselben Jahres. Eine temporäre MD-Vertretung verändert die Feedback-Zuordnung nicht.</p>
 {% include 'hr/_pager.html' %}

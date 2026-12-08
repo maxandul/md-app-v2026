@@ -391,6 +391,8 @@ progress::-moz-progress-bar { background: var(--zh-blue); }
 .task-workspace .form-grid > .button { justify-self:start; align-self:end; }
 .task-workspace [data-deadline-field][hidden] { display: none; }
 .intake-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px; border-bottom:1px solid #dce3e8; }
+.mail-text-preview { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 16px 0; }
+[data-mail-scan] [hidden] { display: none; }
 .intake-tabs a { display:block; padding:12px 16px; color:var(--zh-dark-blue); text-decoration:none; border-bottom:3px solid transparent; }
 .intake-tabs a[aria-current="page"] { border-bottom-color:var(--zh-blue); background:white; font-weight:700; }
 .intake-tabs span { display:block; font-size:12px; font-weight:400; color:#53616b; }

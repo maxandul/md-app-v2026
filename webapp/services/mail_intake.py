@@ -18,6 +18,8 @@ from webapp.services.documents import import_official_pdf, inspect_pdf
 from webapp.services.word_pdf_imports import stage_pdf
 from webapp.services.word_pdf import parse_word_pdf_text
 from webapp.services.word_feedback import is_feedback as is_word_feedback
+from .mail_content import attachment_role
+from . import mail_scans, mail_forwards
 from webapp.services.feedback import (
     create_feedback_bundles_for_message,
     import_feedback_pdf,
@@ -51,11 +53,25 @@ def _kind(filename: str) -> str:
 
 
 def _md_hint(value: str) -> bool:
-    folded = value.casefold().replace("ü", "ue")
-    return any(
-        word in folded
-        for word in ("rueckblick", "ausblick", "mitarbeitenden-dialog", "mitarbeitendendialog", "kein_md", "probezeit", "feedback")
-    )
+    return attachment_role(value) != 'other'
+
+
+def _move_registered(connection, message_id, entry_id, target_folder, move_message, result):
+    if move_message is None:
+        return
+    timestamp = datetime.now().astimezone().isoformat(timespec='seconds')
+    try:
+        new_entry_id = move_message(entry_id, target_folder)
+    except Exception as exc:
+        connection.execute('UPDATE inbound_mail_messages SET error_message=?,updated_at=? WHERE id=?',
+                           (str(exc), timestamp, message_id))
+        result['errors'].append(str(exc))
+    else:
+        connection.execute("UPDATE inbound_mail_messages SET outlook_entry_id=?,status='moved',error_message='',updated_at=? WHERE id=?",
+                           (new_entry_id or entry_id, timestamp, message_id))
+        mail_scans.original_location(connection, message_id, in_inbox=False)
+        result['moved'] += 1
+    connection.commit()
 
 
 def _existing_attachment_path(
@@ -119,6 +135,8 @@ def process_inbound_messages(
     target_folder: str,
     handoff_dir: Path | None = None,
     move_message: Callable[[str, str], str] | None = None,
+    scan_id: int | None = None,
+    forward_message: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
     """Importiert nur MD-relevante Inhalte und kennzeichnet gemischte Mails."""
     result: dict[str, Any] = {
@@ -140,6 +158,9 @@ def process_inbound_messages(
 
     for message in messages:
         result["read"] += 1
+        if message.generated_notice:
+            result['ignored'] += 1
+            continue
         entry_id = str(message.entry_id or "").strip()
         if not entry_id:
             result["failed"] += 1
@@ -147,7 +168,7 @@ def process_inbound_messages(
             continue
         duplicate = connection.execute(
             """
-            SELECT id, status, review_completed_at FROM inbound_mail_messages
+            SELECT id, status, review_completed_at, target_folder FROM inbound_mail_messages
             WHERE outlook_entry_id = ?
                OR (internet_message_id <> '' AND internet_message_id = ?)
             LIMIT 1
@@ -166,13 +187,34 @@ def process_inbound_messages(
             ).fetchone()
         pending_goals = duplicate and 'status' in duplicate.keys() and duplicate['status']=='review_required' and not duplicate['review_completed_at'] and connection.execute(
             "SELECT 1 FROM inbound_mail_attachments WHERE mail_message_id=? AND status='review_required' AND (lower(original_filename) LIKE '%.docx' OR lower(original_filename) LIKE '%.docm') LIMIT 1", (duplicate['id'],)).fetchone()
-        resume = pending_goals or duplicate and 'status' in duplicate.keys() and duplicate['status'] in {'new', 'failed'}
+        resume = pending_goals or duplicate and 'status' in duplicate.keys() and (
+            duplicate['status'] in {'new', 'failed'} or
+            duplicate['status'] == 'review_required' and not duplicate['review_completed_at'])
+        if duplicate and 'status' in duplicate.keys() and duplicate['status'] == 'ready_to_move':
+            mail_scans.record(connection, duplicate['id'], message, scan_id)
+            result['ready'] += 1
+            _move_registered(connection, duplicate['id'], entry_id, duplicate['target_folder'], move_message, result)
+            continue
         if duplicate and not resume:
+            if 'status' in duplicate.keys() and duplicate['status'] == 'moved':
+                # It is back in the inbox deliberately. Preserve the completed
+                # processing and do not move it a second time.
+                mail_scans.original_location(connection, duplicate['id'], in_inbox=True)
+                connection.execute('UPDATE inbound_mail_messages SET outlook_entry_id=? WHERE id=?', (entry_id, duplicate['id']))
+                connection.commit()
             result["duplicates"] += 1
             continue
 
         received_at = _timestamp(message.received_at)
         created_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        attachments = tuple(a for a in message.attachments if not a.is_inline)
+        if not resume and not any(_md_hint(a.filename) for a in attachments):
+            connection.execute('''INSERT OR IGNORE INTO ignored_mail_messages
+                (outlook_entry_id,internet_message_id,ignored_at) VALUES (?,?,?)''',
+                (entry_id, message.internet_message_id or '', created_at))
+            connection.commit()
+            result['ignored'] += 1
+            continue
         if resume:
             message_id = duplicate['id']
             connection.execute("UPDATE inbound_mail_messages SET status='new', error_message='' WHERE id=?", (message_id,))
@@ -193,25 +235,26 @@ def process_inbound_messages(
             message_id = int(cursor.lastrowid)
             connection.commit()
 
+        mail_scans.record(connection, message_id, message, scan_id)
         message_dir = inbox_dir / f"mail-{message_id:06d}"
         saved = connection.execute('SELECT * FROM inbound_mail_attachments WHERE mail_message_id=?', (message_id,)).fetchall()
         needs_review = any(a['status']=='review_required' for a in saved)
-        contains_probation = False
+        contains_probation = any(attachment_role(a.filename) == 'probation' for a in attachments)
         md_relevant = bool(saved)
         foreign_attachments: list[tuple[Any, str, str]] = []
 
         with TemporaryDirectory(prefix="md-intake-") as temporary:
             temporary_dir = Path(temporary)
-            for attachment in message.attachments:
+            for attachment in attachments:
                 filename = Path(attachment.filename or f"Anhang-{attachment.index}").name
                 digest = hashlib.sha256(attachment.content).hexdigest()
                 if any(a['attachment_index']==attachment.index and a['sha256']==digest for a in saved):
                     continue
+                if attachment_role(filename) == 'other':
+                    foreign_attachments.append((attachment, filename, digest))
+                    continue
                 file_kind = _kind(filename)
-                is_word = Path(filename).suffix.lower() in {".docx", ".docm"}
                 hint = _md_hint(filename)
-                probation = "probezeit" in f"{filename} {message.subject}".casefold()
-                contains_probation = contains_probation or probation
                 existing_path = _existing_attachment_path(connection, digest)
                 if existing_path:
                     pending_word = connection.execute("SELECT id FROM word_pdf_imports WHERE sha256=? AND status='pending'", (digest,)).fetchone()
@@ -329,19 +372,7 @@ def process_inbound_messages(
                         connection.commit()
                         md_relevant = True
                         result["stored"] += 1
-                elif hint or is_word:
-                    if is_word and not hint:
-                        from .legacy_forms import parse_legacy_form
-                        probe = temporary_path.with_suffix(Path(filename).suffix.lower())
-                        temporary_path.rename(probe)
-                        temporary_path = probe
-                        try:
-                            recognized = parse_legacy_form(probe)['document_type']=='outlook'
-                        except Exception:
-                            recognized = False
-                        if not recognized and not _md_hint(message.subject):
-                            foreign_attachments.append((attachment, filename, digest))
-                            continue
+                elif hint:
                     message_dir.mkdir(parents=True, exist_ok=True)
                     safe_name = secure_filename(filename) or f"Anhang-{attachment.index}"
                     stored_path = message_dir / f"{attachment.index:02d}_{safe_name}"
@@ -365,10 +396,6 @@ def process_inbound_messages(
                     foreign_attachments.append((attachment, filename, digest))
 
         # Feedbacks bleiben bis zur manuellen Bündelung ausschliesslich im Projekt.
-        if not md_relevant and _md_hint(message.subject):
-            md_relevant = True
-            needs_review = True
-
         if not md_relevant:
             connection.execute("DELETE FROM inbound_mail_messages WHERE id = ?", (message_id,))
             connection.execute(
@@ -397,8 +424,8 @@ def process_inbound_messages(
                 status="review_required",
                 created_at=created_at,
                 error_message=(
-                    "Fremdanlage nicht gespeichert. Die MD-Dokumente dieser E-Mail "
-                    "wurden bereits verarbeitet; bitte nur diese Fremdanlage manuell prüfen."
+                    "Fremdanlage nicht gespeichert. Bitte diesen Anhang in Outlook prüfen und wie üblich bearbeiten. "
+                    "Den Stand der MD-Unterlagen separat beachten."
                 ),
             )
             needs_review = True
@@ -409,17 +436,27 @@ def process_inbound_messages(
         if processed:
             needs_review = any(a['status']=='review_required' for a in processed) or bool(connection.execute(
                 "SELECT 1 FROM inbound_mail_attachments a JOIN word_pdf_imports w ON w.sha256=a.sha256 WHERE a.mail_message_id=? AND w.status='pending' LIMIT 1", (message_id,)).fetchone())
-        from .return_review import available as return_model
-        if return_model(connection):
-            # The adapter has no message body. Attachment success cannot certify
-            # that there are no additional requests in the original message.
-            needs_review=True
-            connection.execute("UPDATE inbound_mail_messages SET error_message=CASE WHEN error_message='' THEN ? ELSE error_message END WHERE id=?",
-                ('Zusätzliche Anliegen in Outlook prüfen: Der Nachrichtentext ist der App nicht verfügbar. Keine automatische Verschiebung allein aufgrund verarbeiteter Anhänge.',message_id))
-        if needs_review:
-            message_status = "review_required"
+        # The mail text is for subsequent reading only. It creates no HR task
+        # and cannot hold up an otherwise processed message.
+        notice_ready = mail_forwards.submit(connection, message_id, message=message, callback=forward_message) if mail_forwards.available(connection) else None
+        if notice_ready is None and (needs_review or contains_probation):
+            # Legacy databases are still readable without activating a second
+            # workflow. Production startup installs the additive migration.
+            message_status = 'review_required'
+            result['review'] += 1
+        elif notice_ready is False:
+            notice = mail_forwards.get(connection, message_id)
+            uncertain = notice['status'] in ('processing','uncertain')
+            message_status = 'review_required' if uncertain else 'failed'
+            connection.execute('UPDATE inbound_mail_messages SET error_message=? WHERE id=?',
+                (('Hinweismail: Versandausgang unklar. Vor erneutem Versand in Outlook prüfen. ' if uncertain else
+                  'Hinweis zur Weiterbearbeitung konnte nicht gesendet werden. ') + notice['error_message'], message_id))
             result["review"] += 1
+            result['failed'] += 1
+            result['errors'].append('Hinweis zur Weiterbearbeitung konnte nicht abschliessend an Outlook übergeben werden: '+notice['error_message'])
         else:
+            # Secured exceptions remain in the document queue. Mail movement is
+            # independent of their later resolution after the required notice.
             message_status = "ready_to_move"
             result["ready"] += 1
         connection.execute(
@@ -432,28 +469,7 @@ def process_inbound_messages(
         )
         connection.commit()
         if message_status == "ready_to_move" and move_message is not None:
-            try:
-                new_entry_id = move_message(entry_id, target_folder)
-            except Exception as exc:
-                connection.execute(
-                    """
-                    UPDATE inbound_mail_messages
-                    SET error_message = ?, updated_at = ? WHERE id = ?
-                    """,
-                    (str(exc), created_at, message_id),
-                )
-                connection.commit()
-                result["errors"].append(str(exc))
-            else:
-                connection.execute(
-                    """
-                    UPDATE inbound_mail_messages
-                    SET outlook_entry_id = ?, status = 'moved', updated_at = ? WHERE id = ?
-                    """,
-                    (new_entry_id or entry_id, created_at, message_id),
-                )
-                connection.commit()
-                result["moved"] += 1
+            _move_registered(connection, message_id, entry_id, target_folder, move_message, result)
     return result
 
 
@@ -466,15 +482,24 @@ def scan_outlook_inbox(
     pdf_dir: Path,
     handoff_dir: Path,
     adapter: OutlookInboxAdapter | None = None,
+    recipient_email: str = '',
 ) -> dict[str, Any]:
     outlook = adapter or OutlookInboxAdapter()
-    messages = outlook.read_messages(mailbox_name=mailbox_name)
+    scan_id = mail_scans.start(connection)
+    try:
+        messages = outlook.read_messages(mailbox_name=mailbox_name)
+    except Exception as exc:
+        mail_scans.finish(connection, scan_id, {}, str(exc))
+        raise
     result = {key: 0 for key in ('read','stored','ready','moved','review','ignored','duplicates','feedback_bundles','failed')}
     result['errors'] = []
     for message in messages:
         try:
             part = process_inbound_messages(connection, messages=[message], inbox_dir=inbox_dir,
                 pdf_dir=pdf_dir, handoff_dir=handoff_dir, target_folder=target_folder,
+                scan_id=scan_id,
+                forward_message=(lambda **kwargs: outlook.forward_for_processing(mailbox_name=mailbox_name,
+                    recipient_email=recipient_email, **kwargs)) if hasattr(outlook, 'forward_for_processing') else None,
                 move_message=lambda entry_id, folder: outlook.move_message(mailbox_name=mailbox_name, entry_id=entry_id, target_folder=folder))
             for key,value in part.items():
                 if key == 'errors': result[key].extend(value)
@@ -489,6 +514,7 @@ def scan_outlook_inbox(
     read_errors = getattr(outlook, "read_errors", [])
     result["failed"] += len(read_errors)
     result["errors"].extend(read_errors)
+    mail_scans.finish(connection, scan_id, result)
     return result
 
 
@@ -506,6 +532,9 @@ def resolve_inbound_message(
     ).fetchone()
     if not message:
         raise LookupError("Die Outlook-Nachricht wurde nicht gefunden.")
+    notice = mail_forwards.get(connection, message_id)
+    if notice and notice['status'] != 'submitted':
+        raise ValueError('Zuerst die Weitergabe ans HR-Postfach abschliessen oder ihren unklaren Ausgang in Outlook prüfen.')
     if message["status"] == "review_required":
         pending_word = connection.execute("""SELECT w.id FROM word_pdf_imports w
             JOIN inbound_mail_attachments a ON a.sha256=w.sha256
@@ -542,6 +571,7 @@ def resolve_inbound_message(
         """,
         (new_entry_id or message["outlook_entry_id"], timestamp, message_id),
     )
+    mail_scans.original_location(connection, message_id, in_inbox=False)
     connection.commit()
     return {"id": message_id, "status": "moved", "target_folder": target_folder}
 
@@ -549,6 +579,28 @@ def resolve_inbound_message(
 def attachment_progress(connection, attachment):
     item=dict(attachment)
     item.update(progress='Prüfung erforderlich; noch keine Roboterübergabe', next_step='Original prüfen. Bei Unklarheit Rückfrage halten; erst nach Klärung die Mailprüfung abschliessen.', case_id='', cycle_id=None, original_available=bool(item['stored_path'] and Path(item['stored_path']).is_file()))
+    from . import word_returns
+    if word_returns.available(connection):
+        predecessor = connection.execute('SELECT * FROM hr_word_returns WHERE sha256=?', (item['sha256'],)).fetchone()
+        if predecessor:
+            item['word_return_id'] = predecessor['id']
+            part = connection.execute('SELECT * FROM hr_resolved_obligations WHERE id=?', (predecessor['obligation_id'],)).fetchone()
+            state = dict(part) if part else {}
+            if part:
+                word_returns.decorate(connection, state)
+            item.update(progress=word_returns.LABEL if state.get('word_only') else 'Word als Ergänzung gesichert; PDF-Stand beim Gesprächsteil prüfen.' if part else 'Word-Rückblick gesichert – Zuordnung offen',
+                        next_step='Word-Eingänge öffnen und Gesprächszuordnung prüfen. Word erfüllt keinen PDF-Rücklauf.')
+            return item
+    notice = mail_forwards.get(connection, item.get('mail_message_id'))
+    word = connection.execute('SELECT id FROM word_pdf_imports WHERE sha256=?', (item['sha256'],)).fetchone()
+    if attachment_role(item['original_filename']) == 'probation' and word and mail_forwards.external(connection, word['id']):
+        item.update(progress='Zur vollständigen Probezeitbearbeitung ans HR-Postfach übergeben; keine Dossierablage in der App',
+                    next_step='Die weitere Klärung und allfällige Nachforderung liegen bei der Postfachbetreuung.')
+        return item
+    if not item['stored_path'] and item.get('file_kind') == 'other':
+        item.update(progress='Fremdanlage ans HR-Postfach zur Prüfung übergeben; keine Roboterübergabe' if notice and notice['status']=='submitted' else 'Fremdanlage: Weitergabe ans HR-Postfach noch offen; keine Roboterübergabe',
+            next_step='Die Postfachbetreuung prüft diesen Anhang in der Hinweismail.' if notice and notice['status']=='submitted' else 'Weitergabe beim Postfacheingang prüfen. Original in Outlook verfügbar.')
+        return item
     from webapp.migrations import available
     if available(connection):
         source=connection.execute('SELECT id FROM hr_goal_sources WHERE sha256=?',(item['sha256'],)).fetchone()
@@ -661,6 +713,7 @@ def mail_inbox_overview(
         if item["status"] == "review_required" and item["review_completed_at"]:
             item["status"] = "review_completed"
         item["status_label"] = STATUS_LABELS.get(item["status"], item["status"])
+        item['forward'] = mail_forwards.get(connection, item['id'])
         item["attachments"] = [
             attachment_progress(connection, attachment)
             for attachment in connection.execute(

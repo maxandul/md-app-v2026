@@ -168,8 +168,15 @@ def detail(case_id,kind):
     manager_label=(selected['first_name']+' '+selected['last_name']+' · '+selected['org_unit']) if selected else 'Auswahl erneut prüfen'
     changed_event=next((r for r in history if r['id']==request.args.get('changed',type=int)),None)
     pending=[r for r in current['effects']['reminders'] if r['status'] in ('prepared','draft_created','failed') and not r['resolution']]
+    from .services.word_returns import decorate
+    word_state = {'id': part['obligation_id']}
+    decorate(db, word_state)
+    part.update({k:v for k,v in word_state.items() if k != 'id'})
     part_change_links.enrich(db,current,request.full_path)
-    return render('parts/detail.html',part=part,context=current,values=values,manager_label=manager_label,
+    from .services import case_requirements
+    requirement=case_requirements.override(db,part['obligation_id'])
+    probation_option=db.execute('SELECT case_id,decision FROM hr_probation_outlook_options WHERE case_id=?',(case_id,)).fetchone() if case_requirements.available(db) else None
+    return render('parts/detail.html',requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
         history=history,pending_reminders=pending,date_label=date_label,changed_event=changed_event,
         additions=[json.loads(r[0]) for r in db.execute("SELECT details_json FROM hr_goal_events WHERE action='additional_conversation_created' AND case_id=? ORDER BY id DESC",(case_id,))])
 

@@ -208,7 +208,7 @@ def create_feedback_bundles_for_message(
             f"Feedback_{group['review_year']}_"
             f"{_filename_part(group['manager_last_name'])}_"
             f"{_filename_part(group['manager_first_name'])}_"
-            f"{_filename_part(group['manager_pn'])}{suffix}.pdf"
+            f"{suffix.lstrip('_') + '_' if suffix else ''}{_filename_part(group['manager_pn'])}.pdf"
         )
         destination = handoff_dir / filename
         if destination.exists():

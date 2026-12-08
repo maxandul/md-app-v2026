@@ -12,6 +12,7 @@ from datetime import datetime, date
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from .mail_attachments import individual_attachments, outlook_attachments, package_documents
+from .outlook_lock import serialized_goal_delivery
 
 from webapp.adapters.outlook import OutlookDraftAdapter
 from .form_data import _secondary_employment_text
@@ -26,7 +27,7 @@ def _hash(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def source_snapshot(connection, *, cycle_id, manager_pn, template_paths):
+def source_snapshot(connection, *, cycle_id, manager_pn, template_paths, selected_parts=None):
     cycle = connection.execute('SELECT review_year,outlook_year,sap_import_id FROM cycles WHERE id=?', (cycle_id,)).fetchone()
     manager = connection.execute('SELECT pn,first_name,last_name,email FROM employees WHERE pn=?', (manager_pn,)).fetchone()
     if not cycle or not manager:
@@ -43,6 +44,8 @@ def source_snapshot(connection, *, cycle_id, manager_pn, template_paths):
     from .part_responsibilities import case_rows,case_parts,assigned_kinds
     modern=available(connection)
     if modern:cases=case_rows(connection,cycle_id,manager_pn)
+    if selected_parts is not None:
+        cases = [c for c in cases if c['case_id'] in selected_parts]
     snapshot = {'package_format': 3 if modern else 2, 'cycle':dict(cycle),'manager':dict(manager),'cases':[],'templates':{}}
     needed = set()
     for row in cases:
@@ -51,11 +54,20 @@ def source_snapshot(connection, *, cycle_id, manager_pn, template_paths):
         scope = row['official_scope'] or row['suggested_scope']
         if modern and scope!='none':
             kinds=assigned_kinds(connection,row['case_id'],manager_pn)
-            scope='full' if len(kinds)==2 else ('outlook_only' if kinds==['outlook'] else 'review_only' if kinds else 'none')
+            if selected_parts is not None:
+                kinds=[k for k in kinds if k in selected_parts[row['case_id']]]
+            scope='full' if len(kinds)==2 else ('outlook_only' if kinds==['outlook'] else 'review_only' if any(k in ('review','probation') for k in kinds) else 'none')
             item['official_scope']=scope if row['official_scope'] else ''
             item['suggested_scope']=scope
             item['parts']=[{key:p[key] for key in ('kind','manager_pn','recipient_email','form_org_unit','form_org_source','period_start','period_end','responsibility_revision')}
-                           for p in case_parts(connection,row['case_id']) if p['manager_pn']==manager_pn and p['required']]
+                           for p in case_parts(connection,row['case_id']) if p['manager_pn']==manager_pn and p['required'] and (selected_parts is None or ('probation' if p['kind']=='review' and row['event_type']=='probation_review' else p['kind']) in selected_parts[row['case_id']])]
+            if selected_parts is not None:
+                for saved in item['parts']:
+                    saved['due_date']=next(p['due_date'] for p in case_parts(connection,row['case_id']) if p['kind']==saved['kind'])
+            if selected_parts is not None and item['parts']:
+                item['period_start']=item['parts'][0]['period_start']
+                item['period_end']=item['parts'][0]['period_end']
+                item['org_unit']=item['parts'][0]['form_org_unit']
             review_part=next((p for p in item['parts'] if p['kind']=='review'),None)
             if review_part:item['period_end']=review_part['period_end']
         if scope in ('full','review_only'):
@@ -87,11 +99,12 @@ def source_snapshot(connection, *, cycle_id, manager_pn, template_paths):
     return snapshot
 
 
-def source_fingerprint(connection, *, cycle_id, manager_pn, template_paths):
-    snapshot=source_snapshot(connection,cycle_id=cycle_id,manager_pn=manager_pn,template_paths=template_paths)
+def source_fingerprint(connection, *, cycle_id, manager_pn, template_paths, selected_parts=None):
+    snapshot=source_snapshot(connection,cycle_id=cycle_id,manager_pn=manager_pn,template_paths=template_paths,selected_parts=selected_parts)
     return hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 
+@serialized_goal_delivery
 def prepare_word_batch(connection, *, cycle_id, manager_pns, template_paths, output_dir):
     selected = list(dict.fromkeys(str(pn).strip() for pn in manager_pns if str(pn).strip()))
     if not selected:
@@ -102,6 +115,11 @@ def prepare_word_batch(connection, *, cycle_id, manager_pns, template_paths, out
     try:
         with connection:
             for pn in selected:
+                if connection.execute("""SELECT 1 FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
+                        WHERE p.cycle_id=? AND p.manager_pn=? AND p.discarded_at=''
+                        AND json_extract(p.manifest_json,'$.stage_key') IS NOT NULL
+                        AND COALESCE(d.status,'')<>'cancelled'""",(cycle_id,pn)).fetchone():
+                    raise ValueError('Für diese Führungskraft bestehen Versandetappen. Weitere Unterlagen über «Versandetappe zusammenstellen» auswählen; Korrekturen einzeln am Fall bearbeiten.')
                 pending = connection.execute("""SELECT d.status FROM word_dispatch_packages p
                     JOIN word_mail_deliveries d ON d.package_id=p.id
                     WHERE p.cycle_id=? AND p.manager_pn=? AND d.status IN ('processing','draft_created','failed')
@@ -148,21 +166,23 @@ def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn
         FROM word_dispatch_packages p JOIN cycles c ON c.id=p.cycle_id
         LEFT JOIN employees e ON e.pn=p.manager_pn
         LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
-        WHERE p.cycle_id=? AND (? IS NULL OR p.manager_pn=?) AND p.id=(SELECT MAX(p2.id) FROM word_dispatch_packages p2 WHERE p2.cycle_id=p.cycle_id AND p2.manager_pn=p.manager_pn AND p2.discarded_at='')
+        WHERE p.cycle_id=? AND (? IS NULL OR p.manager_pn=?) AND p.id=(SELECT MAX(p2.id) FROM word_dispatch_packages p2 WHERE p2.cycle_id=p.cycle_id AND p2.manager_pn=p.manager_pn AND p2.discarded_at='' AND COALESCE(json_extract(p2.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
         ORDER BY manager_name,p.manager_pn''', (cycle_id,manager_pn,manager_pn)).fetchall()
     result = []
     for row in rows:
         item = dict(row)
         last_sent = connection.execute("""SELECT p.id,d.updated_at FROM word_dispatch_packages p
             JOIN word_mail_deliveries d ON d.package_id=p.id
-            WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed'
-            ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""", (cycle_id,row['manager_pn'])).fetchone()
+            WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' AND COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')=?
+            ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""", (cycle_id,row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()
         item['last_sent_at'] = last_sent['updated_at'] if last_sent else ''
         item['last_sent_package_id'] = last_sent['id'] if last_sent else None
         item['can_discard'] = row['delivery_status'] in (None, 'cancelled')
         item['filename'] = Path(row['stored_path']).name
         manifest = json.loads(row['manifest_json'])
         item['redelivery'] = manifest.get('redelivery')
+        item['stage_key'] = manifest.get('stage_key')
+        item['stage_documents'] = manifest['documents'] if item['stage_key'] else []
         item['goal_warnings'] = manifest.get('goal_warnings', [])
         item['performance_goal_count'] = sum(d.get('performance_goals', 0) for d in manifest['documents'])
         item['development_goal_count'] = sum(d.get('development_goals', 0) for d in manifest['documents'])
@@ -173,9 +193,9 @@ def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn
         try:
             if not Path(row['stored_path']).is_file() or _hash(row['stored_path'])!=row['sha256']:
                 raise ValueError('Die Versanddatei fehlt oder wurde verändert. Bitte neu erzeugen.')
-            if source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths)!=row['source_fingerprint']:
+            if source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))!=row['source_fingerprint']:
                 from .dispatch_changes import changes_for_package
-                current=source_snapshot(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths)
+                current=source_snapshot(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))
                 item['source_changes']=changes_for_package(row,manifest,current)
                 for change in item['source_changes']:
                     decision=connection.execute('SELECT * FROM word_change_decisions WHERE package_id=? AND case_id=? AND source_signature=? ORDER BY id DESC LIMIT 1',(row['id'],change['case_id'],change['signature'])).fetchone()
@@ -291,6 +311,8 @@ def word_message(row, *, sender_email, subject_template='', body_template=''):
     try:
         subject = (subject_template.strip() or DEFAULT_WORD_SUBJECT).format_map(values)
         body = (body_template.strip() or DEFAULT_WORD_BODY).format_map(values)
+        if manifest.get('stage_key') and body_template.strip()==DEFAULT_WORD_BODY.strip():
+            body_template=''
         if not body_template.strip() and any(d.get('responsibility') for d in manifest.get('documents',[])):
             labels={'review':'Rückblick','outlook':'Ausblick','probation':'Probezeit-Rückblick'}
             entries='\n'.join('- '+labels[d['kind']]+': '+d['filename'] for d in manifest['documents'])
@@ -300,6 +322,21 @@ def word_message(row, *, sender_email, subject_template='', body_template=''):
                   "Eine vorübergehende MD-Vertretung ändert die Feedback-Zuordnung nicht. Eine beigefügte Feedbackvorlage gilt für deine regulären Mitarbeitenden, nicht automatisch für vertretene Gesprächsteile.\n\nFreundliche Grüsse\nHR")
     except (ValueError,KeyError,IndexError,AttributeError) as exc:
         raise ValueError(f'Ungültiger Platzhalter im Word-E-Mailtext: {exc}') from exc
+    probation=manifest.get('probation_request')
+    if probation:
+        if not subject_template.strip() or subject_template.strip()==DEFAULT_WORD_SUBJECT:
+            subject='Probezeitunterlagen – '+probation['person_name']
+        if not body_template.strip():
+            entries=[]
+            for doc in manifest['documents']:
+                label='Rückblick Probezeit' if doc['kind']=='probation' else 'Ausblick fürs Restjahr'
+                deadline=probation['review_due_date'] if doc['kind']=='probation' else probation['outlook_due_date']
+                entries.append('- '+label+': '+due(doc['period_start'])+' bis '+due(doc['period_end'])+'; Einreichefrist '+due(deadline)+'. Datei: '+doc['filename'])
+            body=(values['greeting']+'\n\nAuf deine Anfrage erhältst du die Probezeitunterlagen für '+probation['person_name']+':\n'+'\n'.join(entries)+
+                  '\n\n'+values['attachment_instructions']+' Bitte sende die ausgefüllten Formulare als PDF S/MIME-verschlüsselt an '+sender_email+
+                  '. Beachte die Unterschriftenhinweise im jeweiligen Formular. Weitere Jahresaufträge bleiben separat vorgesehen.\n\nFreundliche Grüsse\nHR')
+    if manifest.get('stage_key') and body_template.strip():
+        body+='\n\nUnterlagen dieser Versandetappe:\n'+'\n'.join('- '+d['filename']+' · '+d.get('responsibility',{}).get('form_org_unit','') for d in manifest['documents'])
     return subject, _mail_html(body)
 
 
@@ -337,11 +374,11 @@ def _dispatch_word_packages(connection, *, cycle_id, package_ids, template_paths
         # Ein zweiter Browser darf dieselbe Ausgabe nicht parallel zustellen.
         try:
             connection.execute('BEGIN IMMEDIATE')
-            latest = connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at=''",(cycle_id,row['manager_pn'])).fetchone()[0]
+            latest = connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(cycle_id,row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
             existing = connection.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?',(package_id,)).fetchone()
             if latest!=package_id or (existing and existing['status']!='failed'):
                 raise ValueError('Die Word-Ausgabe wurde inzwischen abgelöst oder bereits für Outlook übernommen.')
-            if _hash(row['stored_path'])!=row['sha256'] or source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths)!=row['source_fingerprint']:
+            if _hash(row['stored_path'])!=row['sha256'] or source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))!=row['source_fingerprint']:
                 raise ValueError('Die Word-Ausgabe ist nicht mehr aktuell. Bitte neu erzeugen.')
             connection.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,created_at,updated_at)
                 VALUES (?,?,?,?,?,'processing',?,?) ON CONFLICT(package_id) DO UPDATE SET
@@ -392,7 +429,7 @@ def discard_word_package(connection, package_id):
         try:
             connection.execute('BEGIN IMMEDIATE')
             latest = connection.execute("""SELECT MAX(id) FROM word_dispatch_packages
-                WHERE cycle_id=? AND manager_pn=? AND discarded_at=''""", (row['cycle_id'], row['manager_pn'])).fetchone()[0]
+                WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?""", (row['cycle_id'], row['manager_pn'], json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
             delivery = connection.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?', (package_id,)).fetchone()
             if latest != package_id:
                 raise ValueError('Diese Ausgabe ist nicht mehr aktuell. Bitte die Ansicht aktualisieren.')
@@ -403,9 +440,6 @@ def discard_word_package(connection, package_id):
         except Exception:
             connection.rollback()
             raise
-
-
-from .outlook_lock import serialized_goal_delivery
 
 
 @serialized_goal_delivery

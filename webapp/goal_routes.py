@@ -89,6 +89,10 @@ def accept_uploads(uploads,goal_year=None):
         try:
             file_id=save_upload(directory,upload)
             path=next((directory/'files'/file_id).iterdir())
+            from .services.word_returns import stage as stage_word
+            if stage_word(get_db(), path, filename=upload.filename, directory=root('word_returns')):
+                flash(f'{upload.filename}: Word-Rückblick unter Eingänge erfasst; PDF-Stand beim Gesprächsteil prüfen.', 'info')
+                continue
             review.stage(get_db(),path,filename=Path(upload.filename.replace('\\','/')).name,
                          batch_id=group,origin_key=f'upload:{group}:{file_id}',goal_year=goal_year)
         except (ValueError,OSError) as exc:

@@ -181,7 +181,7 @@ def check_sap_assignments(connection, cycle_id, numbers):
 
 def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manager_pn: str,
                         template_paths: dict, output_dir: Path, case_id: str = "", document_kinds: list[str] | None = None,
-                        resolved_review: bool = False) -> tuple[Path, dict]:
+                        resolved_review: bool = False, selected_parts=None) -> tuple[Path, dict]:
     if document_kinds is not None and (not case_id or not document_kinds or not set(document_kinds) <= {'review','probation','outlook'}):
         raise ValueError('Bitte eine Person und mindestens einen gültigen Formulartyp auswählen.')
     from webapp.migrations import available
@@ -214,6 +214,8 @@ def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manage
     ).fetchall()
     if modern:
         cases=case_rows(connection,cycle_id,manager_pn,case_id=case_id)
+    if selected_parts is not None:
+        cases = [c for c in cases if c['case_id'] in selected_parts]
     if not cases:
         raise LookupError("Keine aktiven MD-Fälle für diese Auswahl gefunden.")
     numbers = list(dict.fromkeys([manager_pn, *(row["employee_pn"] for row in cases)]))
@@ -243,6 +245,8 @@ def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manage
                     kinds.append("outlook")
                 if modern:
                     kinds=[kind for kind in kinds if kind in assigned_kinds(connection,case['case_id'],manager_pn)]
+                if selected_parts is not None:
+                    kinds = [k for k in kinds if k in selected_parts[case['case_id']]]
                 if document_kinds is not None:
                     if not set(document_kinds) <= set(kinds):
                         raise ValueError('Die Auswahl passt nicht zum aktuellen Pflichtumfang dieser Person.')

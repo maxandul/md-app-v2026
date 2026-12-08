@@ -5,7 +5,7 @@ from datetime import date
 
 
 def scope(*,q='',manager='',kind='',state='open',year=None,org_unit='',due='',cycle_id=None,**unused):
-    where=["o.document_kind IN ('review','outlook')",'o.required=1'];params=[]
+    where=["o.document_kind IN ('review','outlook')", "(o.required=1 OR o.status='waived')" if state in ('all','waived') else 'o.required=1'];params=[]
     if cycle_id:where.append('o.cycle_id=?');params.append(cycle_id)
     if q:where.append("o.first_name||' '||o.last_name||' '||o.employee_pn LIKE ?");params.append('%'+q+'%')
     if manager:where.append("o.manager_pn||' '||COALESCE(m.first_name,'')||' '||COALESCE(m.last_name,'') LIKE ?");params.append('%'+manager+'%')
@@ -16,7 +16,10 @@ def scope(*,q='',manager='',kind='',state='open',year=None,org_unit='',due='',cy
         params.append(str(year))
     if due=='overdue':
         where.append("o.due_date<>'' AND o.due_date<? AND o.status NOT IN ('complete','waived') AND o.active=1 AND o.event_status<>'cancelled'");params.append(date.today().isoformat())
-    if state in ('received','complete','waived','scan_pending','rejected','open') and state!='open':
+    if state == 'word_only':
+        from .word_returns import pending_sql
+        where.append(pending_sql())
+    elif state in ('received','complete','waived','scan_pending','rejected','open') and state!='open':
         where.append('o.status=?');params.append(state)
     elif state!='all':where.extend(["o.status NOT IN ('complete','waived')","o.event_status<>'cancelled'",'o.active=1'])
     base=''' FROM hr_resolved_obligations o LEFT JOIN employees m ON m.pn=o.manager_pn
@@ -39,6 +42,8 @@ def listing(connection,*,q='',manager='',kind='',state='open',year=None,org_unit
         +base+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',[*params,page_size,(page-1)*page_size])]
     for row in rows:
         row['part']=resolve(connection,row['case_id'],row['document_kind']) if row['case_id'] else None
+        from .word_returns import decorate
+        decorate(connection, row)
     enrich(connection, rows)
     return {'rows':rows,'total':total,'page':page,'pages':pages,'page_size':page_size}
 

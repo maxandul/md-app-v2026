@@ -1,5 +1,8 @@
 # Übergabe: Umsetzung der HR-Nutzerführung
 
+> Aktueller Umbau ab 6. Dezember 2026: [Start und Paketstand](START_HIER_MD_App_2026.md).
+> Bestätigte Zielregeln stehen in [MD_App_2026_Grundlagen.md](MD_App_2026_Grundlagen.md); bei Abweichungen haben sie Vorrang.
+
 > Entwicklungsnachweis: Startangaben und Zwischenstände in diesem Dokument sind historisch.
 > Aktuell: [MD-Web.bat und Einrichtung](START_NEUE_HR_VERSION.md).
 

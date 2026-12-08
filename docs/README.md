@@ -1,5 +1,7 @@
 # Dokumentation MD-App 2026
 
+Umbau ab 6. Dezember 2026: [Start und Paketstand](START_HIER_MD_App_2026.md) · [Fachgrundlage](MD_App_2026_Grundlagen.md) · [Paket 1: Postfachscan](UMSETZUNG_01_POSTFACHSCAN.md) · [Paket 2: Weitergabe](UMSETZUNG_02_POSTFACH_WEITERGABE.md) · [Paket 3: Word und PDF](UMSETZUNG_03_WORD_RUECKBLICK_PDF.md).
+
 Aktueller Einstieg: **MD-Web.bat**. Die neue HR-Oberfläche ist der Standard.
 
 | Dokument | Zweck |

@@ -199,7 +199,9 @@ def master_data():
 
 def _planning_back():
     from urllib.parse import urlsplit
-    value=request.values.get('back','');parsed=urlsplit(value)
+    value=request.values.get('back','')
+    try:parsed=urlsplit(value)
+    except ValueError:return ''
     return value if not parsed.scheme and not parsed.netloc and '\\' not in value and (parsed.path=='/durchlauf' or parsed.path.startswith(('/stammdaten/abgleich','/arbeit/dialogteile/'))) else ''
 
 
@@ -512,10 +514,8 @@ def dispatch_package(package_id):
             audit('word_package_focused_action','word_package',str(package_id),action_taken=action)
         except (ValueError,LookupError,OSError) as exc:flash(str(exc),'error')
         return redirect(url_for('main.dispatch_package',package_id=package_id,back=_dispatch_back()))
-    latest=db.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at=''",(package['cycle_id'],package['manager_pn'])).fetchone()[0]
-    candidate=None
-    if latest==package_id:
-        candidate=next(iter(word_dispatch_candidates(db,cycle_id=package['cycle_id'],manager_pn=package['manager_pn'],template_paths=current_app.config['WORD_TEMPLATE_PATHS'])),None)
+    candidate=next((item for item in word_dispatch_candidates(db,cycle_id=package['cycle_id'],manager_pn=package['manager_pn'],template_paths=current_app.config['WORD_TEMPLATE_PATHS']) if item['id']==package_id),None)
+    latest=db.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(package['cycle_id'],package['manager_pn'],json.loads(package['manifest_json']).get('stage_key',''))).fetchone()[0]
     delivery=db.execute('SELECT * FROM word_mail_deliveries WHERE package_id=?',(package_id,)).fetchone()
     manifest=json.loads(package['manifest_json'])
     names={r['case_id']:r for r in db.execute('''SELECT c.case_id,p.first_name,p.last_name,a.org_unit AS employee_org_unit FROM dialog_cases c
@@ -527,7 +527,7 @@ def dispatch_package(package_id):
     doc_pages=max(1,(len(manifest['documents'])+49)//50)
     doc_page=min(max(request.args.get('doc_page',1,type=int),1),doc_pages)
     sent=db.execute("""SELECT p.id,d.updated_at,d.recipient_email FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
-        WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""",(package['cycle_id'],package['manager_pn'])).fetchone()
+        WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' AND COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')=? ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""",(package['cycle_id'],package['manager_pn'],manifest.get('stage_key',''))).fetchone()
     from .services.dispatch_views import LABELS
     from .services.intake_views import date_label
     return render_template('shipping/package.html',active_nav='dispatch',package=package,candidate=candidate,latest_id=latest,
@@ -552,6 +552,9 @@ def returns_overview():
                 data=mail_inbox_overview(get_db(),query=request.args.get('mail_q',''),
                     status=request.args.get('mail_status','open'),page=request.args.get('mail_page',1,type=int))
                 data['mail_status_labels']={'open':'Zu bearbeiten',**data['mail_status_labels']}
+                from .services import mail_scans
+                data.update(mail_scans.overview(get_db(),scan_id=request.args.get('mail_scan',type=int),
+                    page=request.args.get('mail_text_page',1,type=int),before=request.args.get('mail_before',type=int)))
             else:
                 data=intake_views.returns(get_db(),q=request.args.get('q',''),state=request.args.get('state','open'),page=request.args.get('page',1,type=int))
         except ValueError as exc:abort(400,str(exc))
@@ -601,18 +604,24 @@ def analytics():
     org_unit = request.args.get("org_unit", "").strip()
     event_type = request.args.get("event_type", "").strip()
     minimum_group_size = current_app.config["ANALYTICS_MIN_GROUP_SIZE"]
-    return render_template(
-        "analytics.html",
-        active_nav="analytics",
-        selected_cycle_id=cycle_id,
-        selected_org_unit=org_unit,
-        selected_event_type=event_type,
-        **analysis_options(connection),
-        **analytics_data(
-            connection, cycle_id=cycle_id, org_unit=org_unit,
-            event_type=event_type, minimum_group_size=minimum_group_size,
-        ),
-    )
+    try:data=analytics_data(connection,cycle_id=cycle_id,org_unit=org_unit,event_type=event_type,minimum_group_size=minimum_group_size)
+    except ValueError as exc:abort(400,str(exc))
+    pages=max(1,(len(data['form_fields'])+24)//25)
+    page=min(max(request.args.get('form_page',1,type=int),1),pages)
+    return render_template('analytics.html',active_nav='analytics',selected_cycle_id=cycle_id,
+        selected_org_unit=org_unit,selected_event_type=event_type,form_page=page,form_pages=pages,
+        visible_form_fields=data['form_fields'][(page-1)*25:page*25],**analysis_options(connection),**data)
+
+
+@bp.get('/hr-klaerungen')
+def hr_clarifications():
+    cycle_id=request.args.get('cycle_id',type=int);org_unit=request.args.get('org_unit','');event_type=request.args.get('event_type','')
+    try:data=analytics_data(get_db(),cycle_id=cycle_id,org_unit=org_unit,event_type=event_type,minimum_group_size=current_app.config['ANALYTICS_MIN_GROUP_SIZE'])
+    except ValueError as exc:abort(400,str(exc))
+    rows=data['followups'];pages=max(1,(len(rows)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
+    return render_template('hr_clarifications.html',active_nav='work',rows=rows[(page-1)*25:page*25],page=page,pages=pages,
+        total=len(rows),selected_cycle_id=cycle_id,selected_org_unit=org_unit,selected_event_type=event_type,**analysis_options(get_db()))
+
 
 
 @bp.post('/hr-followups/<case_id>/<topic>')
@@ -633,7 +642,7 @@ def save_hr_followup(case_id,topic):
         flash('Kontaktstatus gespeichert.','success')
     except ValueError as exc:
         db.rollback();flash(str(exc),'error')
-    return redirect(url_for('main.analytics',cycle_id=request.form.get('cycle_id'),org_unit=request.form.get('org_unit',''),event_type=request.form.get('event_type',''))+'#hr-klaerungen')
+    return redirect(url_for('main.hr_clarifications',cycle_id=request.form.get('cycle_id'),org_unit=request.form.get('org_unit',''),event_type=request.form.get('event_type',''),page=request.form.get('page',1,type=int)))
 
 
 @bp.get("/administration")
@@ -766,7 +775,7 @@ def export_analytics():
     audit(
         "analytics_exported", "analytics", report,
         cycle_id=cycle_id, org_unit=org_unit, event_type=event_type,
-        row_count=len(data["followups"] if report == "followups" else data["career_requests"] if report == "career_requests" else data["form_fields"] if report == "form_fields" else data["timings"] if report == "timings" else data["ratings"] if report == "ratings" else data["competencies"]),
+        row_count=(2+3*(len(data["person_statistics"])+len(data["word_statistics"]))) if report=="summary" else len(data["followups"] if report == "followups" else data["career_requests"] if report == "career_requests" else data["form_fields"] if report == "form_fields" else data["timings"] if report == "timings" else data["ratings"] if report == "ratings" else data["competencies"]),
     )
     return send_file(
         BytesIO(content), as_attachment=True, download_name=filename,
@@ -936,14 +945,22 @@ def manager_detail(cycle_id: int, manager_pn: str):
     )
 
 
+def _analysis_return():
+    from urllib.parse import urlsplit
+    value=request.values.get('back','');parsed=urlsplit(value)
+    return value if not parsed.scheme and not parsed.netloc and '\\' not in value and parsed.path in ('/hr-klaerungen','/auswertungen') else ''
+
+
 @bp.get("/cycles/<int:cycle_id>/cases/<case_id>")
 def case_detail(cycle_id: int, case_id: str):
     try:
         detail = case_review_detail(get_db(), cycle_id=cycle_id, case_id=case_id)
     except LookupError:
         abort(404)
+    declined_returns=get_db().execute(
+        "SELECT id,original_filename,created_at,review_note FROM word_pdf_imports WHERE case_id=? AND json_extract(NULLIF(reviewed_json,''),'$._intake_decision.action')='expect_current' ORDER BY id",(case_id,)).fetchall()
     return render_template(
-        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, **detail
+        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, selection_back=_analysis_return(), declined_returns=declined_returns, **detail
     )
 
 
@@ -972,7 +989,7 @@ def correct_case(cycle_id: int, case_id: str):
             fields=changed, reason=request.form.get("reason", "").strip(),
         )
         flash(f"{len(changed)} Angabe(n) wurden korrigiert.", "success")
-    return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id))
+    return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id,back=_analysis_return() or None))
 
 
 @bp.post("/cycles/<int:cycle_id>/cases/<case_id>/replacement-pdf")
@@ -1209,6 +1226,25 @@ def mail_attachment_original(attachment_id):
     return send_file(row['stored_path'],download_name=row['original_filename'],as_attachment=True)
 
 
+@bp.post('/mail-inbox/<int:message_id>/forward-outcome')
+def reconcile_mail_forward(message_id):
+    from .services import mail_forwards
+    from .services.outlook_lock import package_lock
+    try:
+        if not session.get('goal_csrf') or not secrets.compare_digest(session['goal_csrf'], request.form.get('csrf_token','')):
+            abort(400)
+        if request.form.get('checked') != 'yes' or request.form.get('outcome') not in ('submitted','not_submitted'):
+            raise ValueError('Bitte zuerst den tatsächlichen Versandstand in Outlook prüfen.')
+        with package_lock(Path(current_app.config['DATABASE']).with_suffix('.mail-scan')):
+            mail_forwards.reconcile(get_db(), message_id,
+                submitted=request.form['outcome']=='submitted', note=request.form.get('note',''))
+        audit('mail_forward_reconciled','inbound_mail_message',str(message_id),outcome=request.form['outcome'])
+        flash('Versandstand festgehalten. Der nächste Postfachscan setzt beim offenen Schritt fort.', 'success')
+    except (ValueError,OSError,RuntimeError) as exc:
+        flash(str(exc), 'error')
+    return redirect(_mail_return_url())
+
+
 @bp.post("/mail-inbox/scan")
 def scan_mail_inbox():
     try:
@@ -1353,6 +1389,14 @@ def upload_word_pdfs():
     for upload in uploads:
         temporary = _storage_dir('word_pdf_preview') / _stored_name(upload.filename)
         try:
+            if upload.filename.lower().endswith(('.docx', '.docm')):
+                from .services.word_returns import stage as stage_word
+                upload.save(temporary)
+                word_id = stage_word(get_db(), temporary, filename=upload.filename, directory=_storage_dir('word_returns'))
+                if not word_id:
+                    raise ValueError('Kein Word-Rückblick erkannt. Alte Ausblicke bitte über die Zielnachreichung einlesen.')
+                flash(f'{upload.filename}: Word-Eingang gesichert. PDF-Stand beim Gesprächsteil prüfen.', 'info')
+                continue
             if not upload.filename.lower().endswith('.pdf'):
                 raise ValueError('Bitte eine PDF-Datei auswählen.')
             upload.save(temporary)
@@ -1365,6 +1409,50 @@ def upload_word_pdfs():
         finally:
             temporary.unlink(missing_ok=True)
     return redirect(url_for('main.word_pdf_review', import_id=ids[0]) if len(ids)==1 else url_for('main.returns_overview'))
+
+
+@bp.route('/word-returns', methods=['GET', 'POST'])
+def word_returns():
+    from .services import word_returns as service
+    if not service.available(get_db()):
+        abort(404)
+    session.setdefault('goal_csrf', secrets.token_urlsafe(32))
+    if request.method == 'POST':
+        if not secrets.compare_digest(request.form.get('csrf_token', ''), session['goal_csrf']):
+            abort(400)
+        try:
+            service.assign(get_db(), request.form.get('word_id', type=int), request.form.get('obligation_id', type=int), request.form.get('note', ''))
+            audit('word_return_assigned', 'word_return', str(request.form.get('word_id', type=int)),
+                  obligation_id=request.form.get('obligation_id', type=int), reason=request.form.get('note', ''))
+            flash('Word-Eingang zugeordnet. Das PDF bleibt erforderlich.', 'success')
+        except ValueError as exc:
+            flash(str(exc), 'error')
+        return redirect(url_for('main.word_returns'))
+    from .services.hr_views import page
+    q = request.args.get('q', '').strip()
+    result = page(get_db(), '''SELECT w.*,p.first_name,p.last_name,o.case_id,o.cycle_id
+        FROM hr_word_returns w LEFT JOIN hr_resolved_obligations o ON o.id=w.obligation_id
+        LEFT JOIN persons p ON p.person_number=o.employee_pn
+        WHERE w.original_filename LIKE ?''', ['%'+q+'%'], number=request.args.get('page', 1, type=int),
+        order='w.obligation_id IS NOT NULL,w.id DESC')
+    for row in result['rows']:
+        row['parsed'] = json.loads(row['parsed_json'])
+    choices = [dict(row) for row in get_db().execute('''SELECT * FROM hr_resolved_obligations WHERE document_kind='review'
+        AND first_name||' '||last_name||' '||employee_pn LIKE ? ORDER BY last_name,first_name,id LIMIT 50''', ['%'+request.args.get('person', '').strip()+'%']).fetchall()
+        if row['case_id']]
+    from .services.part_responsibilities import resolve
+    for choice in choices:
+        part = resolve(get_db(), choice['case_id'], 'review')
+        choice.update(period_start=part['period_start'], period_end=part['period_end'], manager_name=part['manager_name'])
+    return render_template('intake/word_returns.html', active_nav='returns', csrf_token=session['goal_csrf'], choices=choices, **result)
+
+
+@bp.get('/word-returns/<int:word_id>/original')
+def word_return_original(word_id):
+    row = get_db().execute('SELECT * FROM hr_word_returns WHERE id=?', (word_id,)).fetchone()
+    if not row:
+        abort(404)
+    return send_file(row['stored_path'], as_attachment=True, download_name=row['original_filename'])
 
 
 def _reviewed_word_form(form):
@@ -1405,6 +1493,11 @@ def word_pdf_review(import_id):
     item=connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
     if not item:
         abort(404)
+    from .services.mail_forwards import external
+    if external(connection, import_id):
+        if request.method == 'POST':
+            abort(409, 'Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben.')
+        return render_template('intake/external_probation.html', item=item)
     state=workflow.pdf_state(connection,import_id)
     parsed=json.loads(item['parsed_json'])
     if parsed.get('data',{}).get('document_kind') == 'feedback':
@@ -1449,6 +1542,29 @@ def word_pdf_review(import_id):
                 flash({'draft':'Prüfentwurf gespeichert. Es wurden noch keine Fachdaten übernommen.','dismiss':'Prüfung zurückgestellt. Das Original bleibt erhalten; unter «Zurückgestellt» kannst du sie wieder öffnen.','reopen':'Prüfung wieder geöffnet.',
                        'not_md':'Als kein MD-Dokument ausgeschlossen. Dieser Eingang blockiert keine Rückblicke mehr. Das Original bleibt erhalten; du kannst den Ausschluss wieder aufheben.'}[action],'success')
                 return redirect(url_for('main.word_pdf_review',import_id=import_id,**({'back':goal_back} if goal_back else {})))
+            if action=='expect_current':
+                from .services.part_responsibilities import resolve
+                reason=request.form.get('reason','').strip()
+                if not reason or request.form.get('checked')!='yes':
+                    raise ValueError('Bitte Original und Zuordnung prüfen und den Entscheid begründen.')
+                kind=parsed.get('data',{}).get('document_kind')
+                part=resolve(connection,request.form.get('case_id',''),kind)
+                if part['employee_pn']!=parsed.get('data',{}).get('pn') or not parsed.get('data',{}).get('manager_pn') or part['manager_pn']==parsed['data']['manager_pn']:
+                    raise ValueError('Dieser Entscheid verlangt einen passenden Gesprächsteil mit abweichender Führungskraft.')
+                if item['status']!='pending' or state['dismissed']:
+                    raise ValueError('Dieser Eingang ist nicht mehr offen.')
+                from .services.return_assignment import candidates as return_candidates
+                if part['case_id'] not in {p['case_id'] for p in return_candidates(connection,parsed['data'])}:
+                    raise ValueError('Person, Anstellung und Zeitraum passen nicht zum gewählten offenen Gesprächsteil.')
+                original_decision=dict(parsed)
+                original_decision['_intake_decision']={'action':'expect_current','reason':reason,'manager_pn':part['manager_pn']}
+                connection.execute('UPDATE word_pdf_imports SET case_id=?,review_note=?,reviewed_json=? WHERE id=?',
+                    (part['case_id'],'Aktuelle Fassung weiter erwarten: '+reason,json.dumps(original_decision,ensure_ascii=False),import_id))
+                workflow.advance_pdf(connection,import_id,dismissed=1,reason='Aktuelle Fassung weiter erwarten: '+reason)
+                connection.commit()
+                audit('return_current_expected','word_pdf_import',str(import_id),reason=reason,case_id=part['case_id'])
+                flash('Entscheid gespeichert. Der Gesprächsteil bleibt offen; das eingereichte Original bleibt im Verlauf.','success')
+                return redirect(url_for('main.word_pdf_review',import_id=import_id))
             if state['dismissed']:
                 raise ValueError('Diese Prüfung ist zurückgestellt. Bitte zuerst wieder öffnen.')
             if request.form.get('checked')!='yes':
@@ -1466,7 +1582,12 @@ def word_pdf_review(import_id):
             elif status == 'duplicate':
                 message = 'Inhaltliche Dublette erkannt. Es wurden keine zusätzlichen Fachdaten übernommen.'
             elif reviewed['data'].get('conducted') == 'nein':
-                message = 'Nichtdurchführung übernommen. Der Nachweis bleibt gespeichert; eine Unterschriften- oder Ablagefreigabe ist dafür nicht vorgesehen.'
+                from .services import return_review
+                if return_review.available(connection):
+                    doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
+                    flash('Verzicht übernommen. Das Original kann für das Dossier bereitgestellt werden.','success')
+                    return redirect(url_for('return_work.detail',document_id=doc['official_document_id']))
+                message = 'Nichtdurchführung übernommen. Der Nachweis bleibt gespeichert.'
             else:
                 doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
                 from .services import return_review
@@ -1535,6 +1656,9 @@ def word_pdf_review(import_id):
         for candidate in candidates:
             for document in connection.execute("SELECT id FROM official_documents WHERE case_id=? AND document_kind=? AND variant='digital' AND is_current=1",(candidate['case_id'],reviewed.get('data',{}).get('document_kind',''))):
                 evidence_targets.append(return_review.view(connection,document['id'],include_history=False))
+    if return_review.available(connection) and item['status']=='pending' and parsed.get('shared_scan_person') and not parsed.get('multiple_people'):
+        evidence_targets=[return_review.view(connection,d['id'],include_history=False) for d in connection.execute(
+            "SELECT id FROM official_documents WHERE employee_pn=? AND variant='digital' AND is_current=1 AND document_kind IN ('review','outlook')",(parsed['shared_scan_person'],))]
     return render_template('word_pdf_review.html',active_nav='returns',employment_choices=choices,selected_employment=selected_employment,selected_case=selected_case,manager_choice=manager_choice,goal_back=goal_back,item=item,parsed=parsed,reviewed=reviewed,pdf_state=state,candidates=candidates,evidence_targets=evidence_targets,return_document_id=return_document_id,assignments=assignments,competencies=COMPETENCY_TAGS,narrative_fields=NARRATIVE_FIELDS, scan_cases=connection.execute("SELECT d.case_id,d.cycle_id,e.first_name,e.last_name,d.employee_pn,c.employment_assignment,c.period_start,c.period_end FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id JOIN employees e ON e.pn=d.employee_pn WHERE d.is_current=1 AND d.variant='digital' AND d.scan_required=1 AND d.handoff_status='waiting_scan'").fetchall())
 
 
@@ -1584,6 +1708,8 @@ def prepare_word_packages(cycle_id):
             _cycle, managers = cycle_overview(get_db(),cycle_id)
             numbers = [row['manager_pn'] for row in managers]
         elif selection=='org_unit':
+            if current_app.config.get('HR_GOAL_WORKFLOW'):
+                return redirect(url_for('dispatch_stages.index',cycle_id=cycle_id,org_unit=request.form.get('org_unit','').strip()))
             numbers = _manager_pns_for_org_unit(get_db(),cycle_id,request.form.get('org_unit','').strip())
         elif selection=='selected':
             numbers = request.form.getlist('manager_pn')
@@ -1623,22 +1749,29 @@ def preview_word_mail(cycle_id):
     cycle = get_db().execute('SELECT * FROM cycles WHERE id=?', (cycle_id,)).fetchone()
     if not cycle:
         abort(404)
+    preview_id=request.form.get('preview_word_package_id',type=int)
+    preview_package=None
+    preview_manager=request.form.get('preview_manager_pn','')
+    if preview_id:
+        preview_package=get_db().execute("SELECT manager_pn,manifest_json FROM word_dispatch_packages WHERE id=? AND cycle_id=? AND discarded_at=''",(preview_id,cycle_id)).fetchone()
+        if not preview_package:return {'error':'Ausgabe nicht gefunden.'},400
+        preview_manager=preview_package['manager_pn']
     if current_app.config.get('HR_GOAL_WORKFLOW'):
         manager=get_db().execute('''SELECT e.pn,e.first_name,e.salutation,TRIM(e.first_name||' '||e.last_name) AS name
             FROM employees e WHERE e.pn=? AND EXISTS(SELECT 1 FROM hr_resolved_obligations o
                 WHERE o.cycle_id=? AND o.manager_pn=e.pn AND o.active=1 AND o.required=1
                 AND o.document_kind IN ('review','outlook') AND o.event_status<>'cancelled')''',
-            (request.form.get('preview_manager_pn',''),cycle_id)).fetchone()
+            (preview_manager,cycle_id)).fetchone()
     else:
         manager = get_db().execute("""SELECT e.pn, e.first_name, e.salutation, TRIM(e.first_name || ' ' || e.last_name) AS name
             FROM employees e WHERE e.pn=? AND EXISTS
             (SELECT 1 FROM dialog_cases dc WHERE dc.cycle_id=? AND dc.manager_pn=e.pn AND dc.active=1)""",
-            (request.form.get('preview_manager_pn', ''), cycle_id)).fetchone()
+            (preview_manager, cycle_id)).fetchone()
     if not manager:
         return {'error': 'Bitte eine Führungskraft für die Vorschau auswählen.'}, 400
     row = dict(cycle, manager_pn=manager['pn'], manager_name=manager['name'],
                manager_first_name=manager['first_name'], manager_salutation=manager['salutation'])
-    package = get_db().execute(
+    package = preview_package or get_db().execute(
         "SELECT manifest_json FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? "
         "AND discarded_at='' ORDER BY id DESC LIMIT 1", (cycle_id, manager['pn'])
     ).fetchone()
@@ -1997,10 +2130,14 @@ def feedback_review(import_id):
                 flash('Prüfstand gespeichert.','success')
             elif action=='confirm':
                 if request.form.get('checked')!='yes': raise ValueError('Bitte Führungskraft, Jahr und Inhalte am Original prüfen und bestätigen.')
-                word_feedback.confirm_feedback(connection,import_id,cycle_id=int(reviewed['cycle_id']),manager_pn=reviewed['manager_pn'],fields=reviewed['feedback_fields'],reason=reason,user_id=g.user['id'] if g.user else None)
+                late_bundle=word_feedback.confirm_feedback(connection,import_id,cycle_id=int(reviewed['cycle_id']),manager_pn=reviewed['manager_pn'],fields=reviewed['feedback_fields'],reason=reason,user_id=g.user['id'] if g.user else None,handoff_dir=_handoff_dir(),archive_dir=_storage_dir('feedback_bundles'))
                 workflow.advance_pdf(connection,import_id); connection.commit()
                 audit('feedback_confirmed','word_pdf_import',str(import_id),cycle_id=reviewed['cycle_id'],manager_pn=reviewed['manager_pn'])
-                flash('Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
+                if late_bundle:
+                    from .services.feedback_workflow import publish
+                    status=publish(connection,late_bundle)
+                    flash('Spätes Feedback einzeln im Roboterordner bereitgestellt.' if status=='staged' else 'Feedback übernommen; Einzelübergabe offen. Unter Jahresabschluss → Feedbacks fortsetzen.','success' if status=='staged' else 'error')
+                else:flash('Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
             else: raise ValueError('Unbekannte Aktion.')
             return redirect(url_for('main.feedback_review',import_id=import_id))
         except (ValueError,LookupError) as exc:
@@ -2020,6 +2157,9 @@ def feedback_collection(cycle_id,manager_pn):
             ids=[int(value) for value in request.form.getlist('import_id')]
             bundle_id=word_feedback.bundle_feedback(connection,cycle_id=cycle_id,manager_pn=manager_pn,expected_ids=ids,handoff_dir=_handoff_dir(),archive_dir=_storage_dir('feedback_bundles'))
             audit('feedback_bundle_created','feedback_bundle',str(bundle_id),cycle_id=cycle_id,manager_pn=manager_pn)
+            from .services import feedback_workflow as feedback_flow
+            if feedback_flow.available(connection):
+                return redirect(url_for('year_end.feedback',cycle_id=cycle_id))
             flash('Feedback-Sammel-PDF für die Dossierablage bereitgestellt.','success')
             return redirect(url_for('main.returns_overview',cycle_id=cycle_id)+'#feedbacks')
         except (ValueError,OSError) as exc:
@@ -2032,7 +2172,9 @@ def feedback_collection(cycle_id,manager_pn):
     pending=connection.execute("SELECT COUNT(*) FROM word_pdf_imports WHERE status='pending' AND json_extract(parsed_json,'$.data.document_kind')='feedback'").fetchone()[0]
     bundle_page=request.args.get('bundle_page',1,type=int)
     from .services.hr_views import page as paged
-    history=paged(connection,'SELECT * FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?',(cycle_id,manager_pn),number=bundle_page,size=25,order='id DESC')
+    from .services.feedback_workflow import available as feedback_model
+    history_query=("SELECT b.*,COALESCE(h.status,'staged') AS handoff_state,h.action_id FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs h ON h.bundle_id=b.id WHERE b.cycle_id=? AND b.manager_pn=?" if feedback_model(connection) else "SELECT *,'staged' AS handoff_state,NULL AS action_id FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?")
+    history=paged(connection,history_query,(cycle_id,manager_pn),number=bundle_page,size=25,order='id DESC')
     return render_template('feedback_collection.html', bundle_history=history,collection=next((x for x in word_feedback.collections(connection) if x['cycle_id']==cycle_id and x['manager_pn']==manager_pn),None),active_nav='returns',rows=rows,cycle=cycle,manager=manager,pending=pending)
 
 
@@ -2102,7 +2244,7 @@ def person_word_correction(cycle_id, case_id):
     return render_template('person_word_correction.html',active_nav='dispatch',case=case,corrections=rows,preselected_kinds=set(request.args.getlist('kind')) & set(case['kinds']),redelivery_sources=db.execute("""SELECT DISTINCT p.id,p.created_at,m.first_name||' '||m.last_name AS manager_name FROM word_dispatch_packages p
         JOIN word_mail_deliveries d ON d.package_id=p.id LEFT JOIN employees m ON m.pn=p.manager_pn
         WHERE p.cycle_id=? AND d.status='sent_confirmed' AND p.discarded_at=''
-        AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='')
+        AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
         AND EXISTS(SELECT 1 FROM json_each(p.manifest_json,'$.documents') j WHERE json_extract(j.value,'$.case_id')=?) ORDER BY p.id DESC""",(cycle_id,case_id)).fetchall(),correction_back=_dispatch_back() if request.args.get('back') else '')
 
 

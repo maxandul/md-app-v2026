@@ -102,25 +102,8 @@ def cockpit_overview(
 
     if selected_cycle:
         cycle_id = selected_cycle["id"]
-        metrics["sap_exports_pending"] = connection.execute(
-            """
-            SELECT COUNT(DISTINCT de.id) AS count
-            FROM dialog_cases dc
-            JOIN dialog_events de ON de.legacy_case_id = dc.case_id
-            WHERE dc.cycle_id = ? AND dc.status = 'vollstaendig'
-              AND COALESCE(
-                  NULLIF(dc.official_scope, ''),
-                  CASE WHEN json_valid(dc.data_json)
-                       THEN json_extract(dc.data_json, '$.scope') END,
-                  ''
-              ) IN ('full', 'review_only')
-              AND de.sap_leading = 1
-              AND NOT EXISTS (
-                  SELECT 1 FROM sap_export_rows ser WHERE ser.dialog_event_id = de.id
-              )
-            """,
-            (cycle_id,),
-        ).fetchone()["count"]
+        from .sap_export import inspect_sap_upload
+        metrics['sap_exports_pending'] = sum(r['state']=='ready' for r in inspect_sap_upload(connection,cycle_id))
         if metrics["sap_exports_pending"]:
             tasks.append(
                 {
@@ -252,7 +235,7 @@ def cockpit_overview(
             d.status FROM word_dispatch_packages p LEFT JOIN employees e ON e.pn=p.manager_pn
             LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
             WHERE p.cycle_id=? AND p.id=(SELECT MAX(p2.id) FROM word_dispatch_packages p2
-                WHERE p2.cycle_id=p.cycle_id AND p2.manager_pn=p.manager_pn AND p2.discarded_at='')
+                WHERE p2.cycle_id=p.cycle_id AND p2.manager_pn=p.manager_pn AND p2.discarded_at='' AND COALESCE(json_extract(p2.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
             AND COALESCE(d.status,'')<>'sent_confirmed'""",(cycle_id,)).fetchall()
         for package in pending_word_mail:
             tasks.append({'priority':'mittel','priority_rank':5,'kind':'Versand',

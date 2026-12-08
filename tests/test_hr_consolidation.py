@@ -97,7 +97,7 @@ class ConsolidationTest(unittest.TestCase):
         self.assertEqual(views.feedback(self.db,manager='111116',state='open')['total'],0)
         self.assertEqual(views.feedback(self.db,manager='111116')['rows'][0]['bundles'],1)
         page=self.client.get(f'/feedback-collections/{self.cycle_id}/111116')
-        self.assertEqual(page.status_code,200);self.assertIn('Bereitgestellte Bündel',page.text);self.assertNotIn('Erwartet:',page.text)
+        self.assertEqual(page.status_code,200);self.assertIn('Gespeicherte Bündel',page.text);self.assertNotIn('Erwartet:',page.text)
         self.assertIn(f'/feedback-bundles/{bundle}/download',page.text)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM document_obligations').fetchone()[0],count)
         next_item=feedback_fixtures.WordFeedbackTest.stage(self,name='Zweite Person',filename='Nachtrag.pdf')

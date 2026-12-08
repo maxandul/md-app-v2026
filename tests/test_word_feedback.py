@@ -97,12 +97,12 @@ class WordFeedbackTest(unittest.TestCase):
         late=self.stage(name='Person Drei');self.confirm(late)
         client.post(url,data={'checked':'yes','import_id':str(late)})
         after=self.db.execute('SELECT * FROM feedback_bundles ORDER BY id DESC').fetchone()
-        self.assertIn('_Nachtrag_2.pdf',after['filename'])
+        self.assertIn('_Nachtrag_2_111116.pdf',after['filename'])
         self.assertEqual(after['submission_count'],1)
 
-    def test_mail_with_neutral_filename_is_feedback_and_cannot_close_early(self):
+    def test_named_feedback_is_queued_and_cannot_close_early(self):
         path=feedback_pdf(self.root/'mail.pdf')
-        msg=InboundMessage('feedback-mail','<fb@test.invalid>','test@example.invalid','Datei',datetime.now(timezone.utc),(InboundAttachment(1,'neutral.pdf',path.read_bytes()),))
+        msg=InboundMessage('feedback-mail','<fb@test.invalid>','test@example.invalid','Datei',datetime.now(timezone.utc),(InboundAttachment(1,'Feedback.pdf',path.read_bytes()),))
         result=process_inbound_messages(self.db,messages=[msg],inbox_dir=self.root/'inbox',pdf_dir=self.root/'pdfs',target_folder='MD',move_message=lambda *args:self.fail('Premature move'))
         self.assertEqual(result['review'],1)
         item=self.db.execute('SELECT id FROM word_pdf_imports').fetchone()[0]

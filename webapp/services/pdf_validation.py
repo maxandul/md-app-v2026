@@ -9,7 +9,7 @@ import re
 from pypdf import PdfReader
 
 
-PROFILE = 'word-md-2026-v2'
+PROFILE = 'word-md-2026-v3'
 
 
 def contains_page_image(path):
@@ -72,7 +72,7 @@ def validate_format(path, parsed):
     if not scanned:
         if data.get('conducted')=='ja' and data.get('no_md_reason'):
             issues.append('Durchführung ist Ja, gleichzeitig ist eine Begründung der Nichtdurchführung ausgefüllt. Am Original klären.')
-        if kind=='review' and data.get('dialog_date') and data.get('period_start') and data['dialog_date'] < data['period_start']:
+        if kind=='review' and not parsed.get('period_issues') and data.get('dialog_date') and data.get('period_start') and data['dialog_date'] < data['period_start']:
             issues.append('Das Gesprächsdatum liegt vor dem Rückblickzeitraum. Datum und Zuordnung klären.')
         if data.get('sap_current')=='ja' and parsed.get('narratives',{}).get('sap_comment'):
             issues.append('Bewilligungen sind als vollständig/aktuell bestätigt, gleichzeitig ist eine Präzisierung ausgefüllt. Am Original klären.')
@@ -80,15 +80,18 @@ def validate_format(path, parsed):
             issues.append('Gespräch mit nächsthöherer Führungskraft ist Nein, dazu sind Gesprächsbemerkungen ausgefüllt. Am Original klären.')
     required = ['pn']
     if kind=='review' and not probation:
-        required += ['period_start','period_end']
         if data.get('conducted')!='nein':
             required += ['rating']
     missing = [key for key in required if not data.get(key)]
     if missing:
         reasons.append('Benötigte Angaben nicht eindeutig erkannt: '+', '.join(missing)+'.')
-    if data.get('conducted')=='nein':
-        reasons.append('Nichtdurchführung erfordert eine manuelle Prüfung.')
-    reasons.extend(issues)
+    # Optional extraction failures do not invalidate identity, rating or format.
+    # Period faults are resolved against one explicit year and one employment
+    # inside the admission transaction, never by guessing the current year.
+    nonblocking = set(parsed.get('content_warnings', []))
+    if kind=='review' and not probation and parsed.get('period_original'):
+        nonblocking.update(parsed.get('period_issues', []))
+    reasons.extend(issue for issue in issues if issue not in nonblocking)
     parsed['validation'] = {'profile':PROFILE if structural and numbered else '',
                             'eligible':not reasons, 'reasons':list(dict.fromkeys(reasons))}
 

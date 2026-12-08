@@ -25,7 +25,7 @@
     };
     button.addEventListener('click', preview);
     form.addEventListener('input', event => {
-      if (['subject_template', 'body_template', 'preview_manager_pn'].includes(event.target.name)) {
+      if (['subject_template', 'body_template', 'preview_manager_pn', 'preview_word_package_id'].includes(event.target.name)) {
         result.replaceChildren();
         status.textContent = 'Text oder Führungskraft geändert. Bitte die Vorschau aktualisieren.';
       }

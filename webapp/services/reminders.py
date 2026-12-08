@@ -15,17 +15,22 @@ from .outlook_lock import serialized_goal_delivery
 
 
 def _message(candidate: dict[str, Any], sender_email: str) -> tuple[str, str]:
-    subject = f"Mitarbeitenden-Dialog: Erinnerung an {candidate['overdue_count']} überfällige Unterlage(n)"
+    term='ausstehende' if candidate.get('manual_selection') else 'überfällige'
+    subject = f"Mitarbeitenden-Dialog: Erinnerung an {candidate['overdue_count']} {term} Unterlage(n)"
     name = html.escape(candidate["manager_name"])
     oldest = html.escape(candidate["oldest_due_date"])
     kinds = html.escape(candidate["document_kinds"])
-    details = ''.join('<li>'+html.escape(value)+'</li>' for value in candidate.get('missing_details', []))
+    sections = candidate.get('missing_sections')
+    if sections is None:
+        sections = [('Diese Unterlagen fehlen noch', candidate.get('missing_details', []))]
+    details = ''.join('<h3>'+html.escape(title)+'</h3><ul>'+''.join('<li>'+html.escape(value)+'</li>' for value in values)+'</ul>'
+                      for title, values in sections if values)
+    intro=(f"Für deine Mitarbeitenden stehen noch {candidate['overdue_count']} Unterlage(n) zum Mitarbeitenden-Dialog aus. Die Fristen sind unten je Unterlage aufgeführt." if candidate.get('manual_selection') else f"Für deine Mitarbeitenden sind noch {candidate['overdue_count']} Unterlage(n) zum Mitarbeitenden-Dialog überfällig. Die älteste Frist war am {oldest}.")
     body = f"""
     <p>Guten Tag {name}</p>
-    <p>Für deine Mitarbeitenden sind noch {candidate['overdue_count']} Unterlage(n)
-    zum Mitarbeitenden-Dialog überfällig. Bereits bei HR eingegangene Unterlagen werden nicht nochmals angefordert. Die älteste Frist war am {oldest}.</p>
+    <p>{intro} Bereits bei HR eingegangene Unterlagen werden nicht nochmals angefordert.</p>
     <p><strong>Betroffene Dokumentarten:</strong> {kinds}</p>
-    <ul>{details}</ul>
+    {details}
     <p>Bitte sende die fehlenden PDFs mit den gemäss Formular erforderlichen Unterschriften an
     <a href="mailto:{html.escape(sender_email)}">{html.escape(sender_email)}</a>.
     Bei einer offenen Scanpflicht benötigen wir den handschriftlich unterzeichneten Scan.
@@ -223,7 +228,8 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
     import json
     selection=' AND o.id IN (SELECT value FROM json_each(?))' if obligation_ids is not None else ''
     from .hr_workflow import pending_pdfs
-    pending=bool(pending_pdfs(connection)) or bool(connection.execute('''SELECT 1 FROM inbound_mail_attachments a
+    pending_items=pending_pdfs(connection)
+    pending=bool(pending_items) or bool(connection.execute('''SELECT 1 FROM inbound_mail_attachments a
         WHERE a.file_kind='md_pdf' AND a.status IN ('stored','review_required','failed') AND a.official_document_id IS NULL
         AND NOT EXISTS(SELECT 1 FROM word_pdf_imports w WHERE w.sha256=a.sha256)
         AND NOT EXISTS(SELECT 1 FROM hr_goal_sources s WHERE s.sha256=a.sha256)''').fetchone())
@@ -231,17 +237,20 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
         COALESCE(e.email,'') AS recipient_email FROM hr_resolved_obligations o
         LEFT JOIN employees e ON e.pn=o.manager_pn WHERE o.cycle_id=? AND o.required=1 AND o.active=1
         AND o.document_kind IN ('review','outlook') AND o.status IN ('open','rejected','scan_pending')
-        AND o.event_status<>'cancelled' AND o.due_date<>'' AND o.due_date<?'''+selection+' ORDER BY o.last_name,o.first_name,o.id',[cycle_id,cutoff]+([json.dumps(obligation_ids)] if obligation_ids is not None else [])).fetchall()
+        AND o.event_status<>'cancelled' '''+("AND o.due_date<>'' AND o.due_date<?" if obligation_ids is None else '')+selection+' ORDER BY o.last_name,o.first_name,o.id',([cycle_id,cutoff] if obligation_ids is None else [cycle_id,json.dumps(obligation_ids)])).fetchall()
     groups={}
     for row in rows:groups.setdefault(row['manager_pn'],[]).append(dict(row))
     result=[]
     for manager,parts in groups.items():
+        from .word_returns import decorate
+        for part in parts:
+            decorate(connection, part)
         latest=connection.execute('SELECT * FROM reminders WHERE cycle_id=? AND manager_pn=? ORDER BY id DESC LIMIT 1',(cycle_id,manager)).fetchone()
         ids=[p['id'] for p in parts]
         open_rows=connection.execute('''SELECT DISTINCT r.id FROM reminders r JOIN reminder_obligations ro ON ro.reminder_id=r.id
             WHERE ro.obligation_id IN ('''+','.join('?' for _ in ids)+''') AND r.status IN ('prepared','draft_created','failed')
             AND NOT EXISTS(SELECT 1 FROM hr_reminder_resolutions rr WHERE rr.reminder_id=r.id)''',ids).fetchall()
-        item={'manager_pn':manager,'manager_name':parts[0]['manager_name'],'recipient_email':parts[0]['recipient_email'],
+        item={'manual_selection':obligation_ids is not None,'manager_pn':manager,'manager_name':parts[0]['manager_name'],'recipient_email':parts[0]['recipient_email'],
               'overdue_count':len(parts),'review_count':sum(p['document_kind']=='review' for p in parts),
               'outlook_count':sum(p['document_kind']=='outlook' for p in parts),'oldest_due_date':min(p['due_date'] for p in parts),
               'latest_reminder_id':latest['id'] if latest else None,'latest_status':latest['status'] if latest else None,
@@ -249,10 +258,33 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
               'draft_open':bool(open_rows),'obligation_ids':sorted(ids),'open_reminder_ids':[r['id'] for r in open_rows],
               'basis':[(p['id'],p['manager_pn'],p['recipient_email'],p['due_date'],p['status'],p['responsibility_revision']) for p in parts]}
         item['document_kinds']=', '.join(f'{label} ({item[key]})' for key,label in [('review_count','Rückblick'),('outlook_count','Ausblick')] if item[key])
-        item['missing_details']=[f"{p['first_name']} {p['last_name']} (PN {p['employee_pn']}, Ans. {p['assignment_number']}): "
-            f"{'Rückblick' if p['document_kind']=='review' else 'Ausblick'} – "
-            f"{ {'open':'noch ausstehend','rejected':'Korrektur erforderlich','scan_pending':'unterschriebener Scan ausstehend'}[p['status']] }, Frist {p['due_date']}" for p in parts]
-        item['readiness_error']=('Zuerst den offenen PDF-Eingang prüfen; er könnte bereits gesuchte Unterlagen enthalten.' if pending else
+        review_details, outlook_details, scan_details = [], [], []
+        for part in parts:
+            detail = f"{part['first_name']} {part['last_name']} · {part['form_org_unit']} · Frist {part['due_date']}"
+            if part['status'] == 'scan_pending':
+                scan_details.append(detail + ' – PDF bereits eingegangen; bitte nur den vollständigen unterschriebenen Scan nachreichen.')
+            elif part.get('word_only'):
+                filenames = ', '.join(w['original_filename'] for w in part['word_returns'])
+                review_details.append(detail + f' – Word-Datei bereits eingegangen ({filenames}). Bitte den Rückblick als PDF nachreichen.')
+            else:
+                (review_details if part['document_kind']=='review' else outlook_details).append(detail + ' – PDF ausstehend' + ('; Korrektur erforderlich.' if part['status']=='rejected' else '.'))
+        item['missing_sections'] = [('Diese Rückblicke fehlen noch', review_details), ('Diese Ausblicke fehlen noch', outlook_details), ('Hier fehlt nur der unterschriebene Scan', scan_details)]
+        item['missing_details'] = review_details + outlook_details + scan_details
+        group_pending=pending
+        if obligation_ids is not None:
+            relevant={(str(p['employee_pn']),p['document_kind']) for p in parts}
+            group_pending=False
+            for incoming in pending_items:
+                data=json.loads(incoming['reviewed_json'] or incoming['parsed_json'] or '{}').get('data',{})
+                if data.get('document_kind')=='feedback':continue
+                if any(str(data.get('pn',''))==pn and data.get('document_kind',kind)==kind for pn,kind in relevant):group_pending=True
+            from .return_identity import filename_pn
+            for incoming in connection.execute('''SELECT a.original_filename FROM inbound_mail_attachments a
+                WHERE a.file_kind='md_pdf' AND a.status IN ('stored','review_required','failed') AND a.official_document_id IS NULL
+                AND NOT EXISTS(SELECT 1 FROM word_pdf_imports w WHERE w.sha256=a.sha256)
+                AND NOT EXISTS(SELECT 1 FROM hr_goal_sources s WHERE s.sha256=a.sha256)'''):
+                if filename_pn(incoming['original_filename']) in {pn for pn,_ in relevant}:group_pending=True
+        item['readiness_error']=('Zuerst den offenen PDF-Eingang prüfen; er könnte bereits gesuchte Unterlagen enthalten.' if group_pending else
             'Für betroffene Gesprächsteile besteht ein offener Erinnerungsentwurf. Tatsächlichen Outlook-Stand zuerst klären.' if open_rows else '')
         item['ready']=bool(item['recipient_email'] and not item['readiness_error'])
         item['subject'],item['body_html']=_message(item,sender_email)

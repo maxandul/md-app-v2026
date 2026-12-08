@@ -22,8 +22,11 @@ def pdf_queue(db, *, query='', status='pending', page=1):
     from webapp.migrations import available
     if available(db) and status=='pending':
         where.append('NOT EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id)')
-    if status=='not_md':where.extend(['COALESCE(s.dismissed,0)=1',classification+"='not_md'"])
-    elif status=='dismissed':where.extend(['COALESCE(s.dismissed,0)=1',classification+"<>'not_md'"])
+    from .mail_forwards import available as forwards_available
+    transferred = 'EXISTS(SELECT 1 FROM hr_external_probation_imports x WHERE x.import_id=w.id)' if forwards_available(db) else '0'
+    if status=='external':where.append(transferred)
+    elif status=='not_md':where.extend(['COALESCE(s.dismissed,0)=1',classification+"='not_md'"])
+    elif status=='dismissed':where.extend(['COALESCE(s.dismissed,0)=1',classification+"<>'not_md'", 'NOT '+transferred])
     elif status=='pending':where.append("w.status='pending' AND COALESCE(s.dismissed,0)=0")
     elif status in ('imported','historical','duplicate'):where.append('w.status=?');args.append(status)
     elif status!='all':raise ValueError('Unbekannter Prüfstatus.')
@@ -49,6 +52,10 @@ def pdf_state(db, item_id):
 
 def lock_pdf(db,item_id,revision):
     db.execute('BEGIN IMMEDIATE')
+    from .mail_forwards import external, reserved
+    if external(db, item_id) or reserved(db, item_id):
+        db.rollback()
+        raise ValueError('Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben. Die Bearbeitung in der App ist abgeschlossen.')
     item=db.execute('SELECT status FROM word_pdf_imports WHERE id=?',(item_id,)).fetchone()
     state=pdf_state(db,item_id)
     if not item or item['status']!='pending' or str(state['revision'])!=str(revision):
@@ -66,15 +73,26 @@ def closure_summary(db,cycle_id):
     def count(sql):return db.execute(sql,(cycle_id,)).fetchone()[0]
     from .return_review import available
     pending_handoffs=count("SELECT COUNT(*) FROM hr_return_status WHERE cycle_id=? AND is_current=1 AND NOT complete") if available(db) else count("SELECT COUNT(*) FROM official_documents WHERE cycle_id=? AND is_current=1 AND variant='digital' AND signature_checked=0")
+    from . import sap_export
     result={
       'Offene Pflichtdokumente':count("SELECT COUNT(*) FROM document_obligations o JOIN dialog_events e ON e.id=o.dialog_event_id WHERE e.cycle_id=? AND e.status<>'cancelled' AND o.required=1 AND o.status NOT IN ('complete','waived')"),
       'Offene Dossierübergaben':pending_handoffs,
-      'Offene Word-Versandvorgänge':count("SELECT COUNT(*) FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.cycle_id=? AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='') AND COALESCE(d.status,'') NOT IN ('sent_confirmed','cancelled')"),
-      'Noch nicht exportierte vollständige Rückblicke':count("SELECT COUNT(*) FROM dialog_cases c JOIN dialog_events e ON e.legacy_case_id=c.case_id WHERE c.cycle_id=? AND c.status='vollstaendig' AND c.official_scope IN ('full','review_only') AND e.sap_leading=1 AND c.overall_rating_code<>'' AND NOT EXISTS(SELECT 1 FROM sap_export_rows r WHERE r.dialog_event_id=e.id)"),
+      'Offene Word-Versandvorgänge':count("SELECT COUNT(*) FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.cycle_id=? AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')) AND COALESCE(d.status,'') NOT IN ('sent_confirmed','cancelled')"),
+      'Für SAP bereite Rückblicke':sum(r['state']=='ready' for r in sap_export.inspect_sap_upload(db,cycle_id)),
       'Ungebündelte Feedbacks':count('SELECT COUNT(*) FROM word_feedback_submissions WHERE cycle_id=? AND bundle_id IS NULL'),
       'Ungeprüfte PDFs (durchlaufübergreifend)':len(pending_pdfs(db)),
       'Ereignisse ohne Durchlauf (gesamt)':db.execute("SELECT COUNT(*) FROM dialog_events WHERE cycle_id IS NULL AND status<>'cancelled'").fetchone()[0],
     }
+    from . import word_returns
+    if word_returns.available(db):
+        result['Davon nur Word eingegangen – PDF ausstehend'] = count('SELECT COUNT(*) FROM hr_resolved_obligations o WHERE o.cycle_id=? AND '+word_returns.pending_sql())
+        result['Word-Rückblicke mit offener Zuordnung (gesamt)'] = db.execute('SELECT COUNT(*) FROM hr_word_returns WHERE obligation_id IS NULL').fetchone()[0]
+    from .feedback_workflow import available as feedback_model
+    if feedback_model(db):
+        result['Offene Feedbackübergaben']=count("SELECT COUNT(*) FROM hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id WHERE b.cycle_id=? AND h.status<>'staged'")
+    from .case_requirements import available as requirement_model
+    if requirement_model(db):
+        result['Offene Ausblickentscheide nach Probezeit']=count("SELECT COUNT(*) FROM hr_probation_outlook_options WHERE cycle_id=? AND decision IS NULL AND existing_case_id IS NULL")
     result['Ungeklärte Postfachnachrichten (gesamt)']=db.execute("SELECT COUNT(*) FROM inbound_mail_messages WHERE (status='review_required' AND review_completed_at='') OR status IN ('failed','new','ready_to_move')").fetchone()[0]
     from webapp.migrations import available as modern
     if modern(db):
@@ -83,7 +101,7 @@ def closure_summary(db,cycle_id):
         result['Ungeklärte Erinnerungsvorgänge']=count("SELECT COUNT(*) FROM reminders r LEFT JOIN hr_reminder_resolutions rr ON rr.reminder_id=r.id WHERE r.cycle_id=? AND r.status IN ('prepared','draft_created','failed') AND rr.reminder_id IS NULL")
         from .export_closure_views import export_plan
         export=export_plan(db,cycle_id)
-        result['Noch nicht exportierte vollständige Rückblicke']=export['counts']['ready']
+        result['Für SAP bereite Rückblicke']=export['counts']['ready']
         result['SAP-Rückblicke mit Klärungsbedarf']=export['counts']['attention']
     return result
 

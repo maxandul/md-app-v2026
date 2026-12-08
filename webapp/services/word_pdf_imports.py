@@ -40,8 +40,13 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
         parsed['scope']=block.get('scope','')
         parsed['issues'].append('Frühere Arbeitsmappenfassung: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
     if parsed.get('data', {}).get('document_kind') != 'feedback':
-        from .return_identity import supplement_identity
+        from .return_identity import supplement_identity, check_form_name, check_multiple_people
+        check_form_name(connection, parsed)
+        if parsed.get('form_name_hint'):
+            from .pdf_validation import validate_format
+            validate_format(path, parsed)
         supplement_identity(parsed, filename)
+        check_multiple_people(parsed)
     directory.mkdir(parents=True,exist_ok=True)
     stored=directory/(digest+'-'+uuid.uuid4().hex[:12]+'.pdf')
     try:
@@ -147,6 +152,9 @@ def _validate(reviewed):
 
 def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: str, case_id: str,
                    historical: bool, reason: str, user_id=None, validation_origin='manual'):
+    from .mail_forwards import external, reserved
+    if external(connection, import_id) or reserved(connection, import_id):
+        raise ValueError('Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben.')
     if validation_origin not in ('manual','automatic'):
         raise ValueError('Ungültige Herkunft der Datenprüfung.')
     _validate(reviewed)
@@ -160,6 +168,11 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     item=connection.execute('SELECT * FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
     if not item or item['status']!='pending':
         raise ValueError('Dieser Rücklauf ist nicht mehr zur Prüfung offen.')
+    original = json.loads(item['parsed_json'])
+    if original.get('multiple_people'):
+        raise ValueError('Sammelscan zuerst manuell trennen und die Einzel-PDFs neu einlesen.')
+    if original.get('identity_conflicts') and (validation_origin=='automatic' or not reason.strip()):
+        raise ValueError('Widersprüchliche Formularidentität: Zuordnung am Original prüfen und begründen.')
     if connection.execute('SELECT 1 FROM workflow_pdf_state WHERE import_id=? AND dismissed=1',(import_id,)).fetchone():
         raise ValueError('Diese Prüfung ist zurückgestellt. Bitte zuerst wieder öffnen.')
     employment=connection.execute('SELECT * FROM employment_assignments WHERE person_number=? AND assignment_number=?',(pn,assignment)).fetchone()
@@ -187,9 +200,15 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
         if available(connection):
             from .part_responsibilities import resolve
             part=resolve(connection,case_id,kind)
+            from .case_requirements import override
+            decision=override(connection,part['obligation_id'])
+            if decision and decision['mode']=='waived':
+                raise ValueError('Dieser Gesprächsteil ist nach HR-Entscheid entfallen. Für einen neuen Rücklauf zuerst den Auftrag ausdrücklich wieder aktivieren.')
             if kind!='review' or data.get('probation')=='ja':
                 expected=int(part['period_end'][:4])
             case={**dict(case),'manager_pn':part['manager_pn']}
+            if original.get('data',{}).get('manager_pn') and original['data']['manager_pn'] != part['manager_pn'] and not reason.strip():
+                raise ValueError('Abweichende Führungskraft: Übernahme der eingereichten Fassung bitte begründen.')
         if kind!='review' or data.get('probation')=='ja':
             context=part or {'period_start':case['period_start'] if kind=='review' and case['period_start'] else f'{expected}-01-01',
                             'period_end':case['period_end'] if kind=='review' and case['period_end'] else f'{expected}-12-31'}
@@ -218,7 +237,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     source=Path(item['stored_path'])
     if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest()!=item['sha256']:
         raise ValueError('Das gespeicherte Original-PDF fehlt oder wurde verändert.')
-    comparable = lambda value: {k:v for k,v in value.items() if k in ('data','scope','performance_goals','development_goals','assessments','scan_required','narratives')}
+    comparable = lambda value: {k:v for k,v in value.items() if k in ('data','scope','performance_goals','development_goals','assessments','scan_required','narratives','unavailable_content') and (k!='unavailable_content' or v)}
     for previous in connection.execute("SELECT id,reviewed_json,case_id FROM word_pdf_imports WHERE status IN ('imported','historical') ORDER BY id"):
         if (previous['case_id'] or '') == (case_id if not historical else '') and comparable(json.loads(previous['reviewed_json'])) == comparable(reviewed):
             with connection:
@@ -234,7 +253,8 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     timestamp=now(); document_id=None
     with connection:
         # Alle Änderungen in einer Transaktion; kein partieller Ziel-/Dokumentimport.
-        if kind=='outlook' and data['conducted']!='nein':
+        unavailable = reviewed.get('unavailable_content', [])
+        if kind=='outlook' and data['conducted']!='nein' and not set(unavailable).intersection(('performance_goals','development_goals')):
             old=connection.execute('''SELECT * FROM word_pdf_goal_versions WHERE employee_pn=? AND assignment_number=? AND goal_year=? AND is_current=1''',(pn,assignment,year)).fetchone()
             if old:
                 if old['case_id'] and old['case_id']!=case_id:
@@ -249,6 +269,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             block={**data,'source':'word_pdf','word_pdf_import_id':str(import_id),
                    'review_competencies':'|'.join(k for k,v in reviewed.get('assessments',{}).items() if v.strip()),
                    'development_competencies':'|'.join(dict.fromkeys(g.get('competency','') for g in reviewed.get('development_goals',[]) if kind=='outlook' and g.get('competency')))}
+            block['unavailable_content'] = unavailable
             not_conducted = data['conducted']=='nein'
             document_id=_store_current_document(connection,case=case,document_kind=kind,variant='administrative' if not_conducted else 'digital',original_filename=item['original_filename'],stored_path=source,digest=item['sha256'],received_at=item['created_at'],inspection=PdfInspection(inspection.text,block,inspection.page_count,inspection.fill_sign_detected,inspection.fill_sign_count),signature_checked=False,scan_required=False if not_conducted else (kind=='review' and data.get('rating') in ('D','E')),handoff_status='not_applicable' if not_conducted else 'needs_signature_check',replacement_reason=reason)
             payload=json.loads(case['data_json'] or '{}')
@@ -259,9 +280,12 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
                 section.update(previous_performance_goals=reviewed.get('performance_goals',[]),previous_development_goals=reviewed.get('development_goals',[]),competencies=[{'competency':k,'text':v} for k,v in reviewed.get('assessments',{}).items() if v.strip()])
             section.update({key: data.get(key, '') for key in ('conducted', 'no_md_reason', 'period_start', 'period_end', 'dialog_date', 'higher_manager_requested', 'sap_current', 'career_requested')})
             section['narratives'] = reviewed.get('narratives', {})
+            section['unavailable_content'] = unavailable
             section['character_counts'] = {key: len(value.strip()) for key, value in section['narratives'].items()}
             section['assessment_character_counts'] = {key: len(value.strip()) for key, value in reviewed.get('assessments', {}).items()}
             section['sap_clarification_required'] = data.get('sap_current') == 'nein'
+            from .text_metrics import section_metrics
+            section.update(section_metrics({**section,'assessments':reviewed.get('assessments',{})}))
             section['word_pdf_import_id']=import_id
             payload[kind]=section
             connection.execute('UPDATE dialog_cases SET data_json=?,official_scope=?,updated_at=? WHERE case_id=?',(json.dumps(payload,ensure_ascii=False),scope,timestamp,case_id))
@@ -269,7 +293,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
                 connection.execute("UPDATE dialog_cases SET dialog_date=?,period_start=?,period_end=?,overall_rating_code=?,agreement='' WHERE case_id=?",(data['dialog_date'],data['period_start'],data['period_end'],data.get('rating',''),case_id))
             update_scope_obligations(connection,case_id=case_id,scope=scope,timestamp=timestamp)
             from . import return_review
-            if return_review.available(connection) and not not_conducted:
+            if return_review.available(connection):
                 return_review.register(connection,document_id,source_role=reviewed.get('source_role','digital'),user_id=user_id,reviewed=reviewed,validation_origin=validation_origin)
             refresh_case_status(connection,case_id)
         connection.execute('''UPDATE word_pdf_imports SET reviewed_json=?,status=?,case_id=?,official_document_id=?,review_note=?,reviewed_by=?,reviewed_at=? WHERE id=?''',(json.dumps(reviewed,ensure_ascii=False),'historical' if historical else 'imported',case_id if case else None,document_id,reason,user_id,timestamp,import_id))

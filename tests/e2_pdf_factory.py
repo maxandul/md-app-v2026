@@ -1,10 +1,13 @@
 """Synthetic filled forms exercising the validated 2026 layout contract."""
 from reportlab.pdfgen import canvas
+from datetime import date
 from webapp.services.legacy_forms import COMPETENCY_TAGS
 
 
 def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
-             manager='111116', year=None, marker='', no_reason='', missing_page=False, blank_optional=False):
+             manager='111116', year=None, marker='', no_reason='', missing_page=False, blank_optional=False,
+             employee_name='Testperson', employment_continues='Ja', conducted='Ja', period_start=None, period_end=None,
+             raw_period_start=None, raw_period_end=None, raw_dialog_date=None):
     year = year or (2026 if kind=='outlook' else 2025)
     count = 5
     c = canvas.Canvas(str(path), pagesize=(595,842), invariant=1)
@@ -23,11 +26,16 @@ def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
             field(x,y,w,30,value,blue)
     label='Ausblick' if kind=='outlook' else ('Rückblick auf die Probezeit' if probation else 'Rückblick')
     page(1);text(40,790,'Mitarbeitenden-Dialog (MD) - '+label)
-    text(40,765,'Name: Testperson PN: '+pn)
+    text(40,765,'Name: '+employee_name+' PN: '+pn)
     text(40,745,'Name VG: Testführung PN VG: '+('' if blank_optional else manager))
-    text(40,720,'Wird der '+label+' durchgeführt? '+('' if blank_optional else 'Ja'))
+    text(40,720,'Wird der '+label+' durchgeführt? '+(conducted if conducted=='Nein' else ('' if blank_optional else conducted)))
     conversation='' if blank_optional else f'15.01.{year if kind=="outlook" else year+1}'
-    text(40,695,('Ausblick' if kind=='outlook' else 'Rückblick')+f' auf: 01.01.{year} bis 31.12.{year} Gespräch vom: '+conversation)
+    if raw_dialog_date is not None:conversation=raw_dialog_date
+    start=date.fromisoformat(period_start).strftime('%d.%m.%Y') if period_start else f'01.01.{year}'
+    end=date.fromisoformat(period_end).strftime('%d.%m.%Y') if period_end else f'31.12.{year}'
+    if raw_period_start is not None:start=raw_period_start
+    if raw_period_end is not None:end=raw_period_end
+    text(40,695,('Ausblick' if kind=='outlook' else 'Rückblick')+f' auf: {start} bis {end} Gespräch vom: '+conversation)
     wide(665,'Falls nein, hier Begründung',no_reason)
     wide(605,'Gibt es allgemeine Bemerkungen?',marker or 'Gemeinsam besprochen')
     if probation:
@@ -66,7 +74,7 @@ def form_pdf(path, *, kind='review', probation=False, rating='Gut', pn='111113',
         field(40,500,513,24)
         if probation:
             text(40,465,'4. Anstellungsentscheid')
-            text(40,440,'Wird das Arbeitsverhältnis weitergeführt? '+('' if blank_optional else 'Ja'))
+            text(40,440,'Wird das Arbeitsverhältnis weitergeführt? '+('' if blank_optional else employment_continues))
         else:
             text(40,465,'1.3. Gesamteindruck');text(40,440,'Der Gesamteindruck ist:')
             field(460,427,93,24,rating,required=True)

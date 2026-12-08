@@ -40,7 +40,7 @@ def export(cycle_id):
             if request.form.get('checked')!='yes':raise ValueError('Bitte den gezeigten Batch-Umfang prüfen.')
             batch=sap_export.create_sap_upload_batch(db,cycle_id=cycle_id,template_path=Path(current_app.root_path).parent/'templates'/'massenupload.xlsx',
                 output_dir=Path(current_app.config['STORAGE_ROOT'])/'sap_exports',user_id=actor(),expected_fingerprint=value['fingerprint'],
-                request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest())
+                request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest(),corrections_checked=request.form.get('corrections_checked')=='yes')
             return redirect(url_for('export_work.batch',batch_id=batch['id']))
         except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Vorschau abgelaufen. Bitte erneut prüfen.','error')
     try:plan=views.export_plan(db,cycle_id)
@@ -58,6 +58,8 @@ def batch(batch_id):
     except (LookupError,ValueError) as exc:flash(str(exc),'error');return redirect(url_for('main.sap_exports'))
     rows=[dict(r) for r in db.execute('''SELECT s.*,e.first_name,e.last_name FROM sap_export_rows s JOIN dialog_cases c ON c.case_id=s.case_id JOIN employees e ON e.pn=c.employee_pn
         WHERE s.batch_id=? ORDER BY e.last_name,e.first_name,s.id''',(batch_id,))]
+    for row in rows:
+        row['evidence']=json.loads(row.get('evidence_json') or '{}')
     page=max(1,request.args.get('page',1,type=int));pages=max(1,(len(rows)+24)//25);page=min(page,pages)
     return render('export_work/batch.html',batch=batch,rows=rows[(page-1)*25:page*25],page=page,pages=pages)
 

@@ -492,7 +492,9 @@ CREATE TABLE IF NOT EXISTS sap_export_rows (
     assessment_period_start TEXT NOT NULL,
     assessment_period_end TEXT NOT NULL,
     overall_rating TEXT NOT NULL CHECK (overall_rating IN ('A', 'B', 'C', 'D', 'E')),
-    UNIQUE (dialog_event_id)
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    correction_of INTEGER REFERENCES sap_export_rows(id),
+    UNIQUE (dialog_event_id, source_version)
 );
 
 CREATE INDEX IF NOT EXISTS idx_sap_export_rows_batch

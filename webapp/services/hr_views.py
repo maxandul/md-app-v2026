@@ -30,6 +30,10 @@ def task_query(db, template_paths=None):
         if source_id not in cache:cache[source_id]=goal_queries.source_state(db,source_id,template_paths)
         return cache[source_id]
     db.create_function('hr_goal_state',1,state)
+    from .sap_export import inspect_sap_upload
+    sap_cycles = [str(c['id']) for c in db.execute('SELECT id FROM cycles')
+                  if any(r['state'] in ('ready','attention') for r in inspect_sap_upload(db,c['id']))]
+    sap_where = 'c.id IN ('+','.join(sap_cycles)+')' if sap_cycles else '0=1'
     statements=[
         task_select('Ziele','goal','s.id','Ziele / Folgeaktion bearbeiten',
             "COALESCE(p.first_name||' '||p.last_name,s.original_filename)",
@@ -73,9 +77,21 @@ def task_query(db, template_paths=None):
             'dialog_events d JOIN employment_assignments e ON e.id=d.employment_id JOIN persons p ON p.person_number=e.person_number',
             "d.cycle_id IS NULL AND d.status<>'cancelled'",stamp='d.created_at',person_number='e.person_number',org_unit='e.org_unit',year='d.review_year'),
         task_select('SAP-Export','sap_export','c.id','SAP-Export prüfen',"c.review_year||'/'||c.outlook_year",'cycles c',
-            "EXISTS(SELECT 1 FROM dialog_cases d JOIN dialog_events e ON e.legacy_case_id=d.case_id WHERE d.cycle_id=c.id AND d.status='vollstaendig' AND d.official_scope IN ('full','review_only') AND e.sap_leading=1 AND NOT EXISTS(SELECT 1 FROM sap_export_rows r WHERE r.dialog_event_id=e.id))",
+            sap_where,
             stamp='c.created_at',cycle_id='c.id',year='c.review_year')
     ]
+    from .feedback_workflow import available as feedback_available
+    if feedback_available(db):
+        statements.append(task_select('Feedback','feedback_action','h.action_id','Feedbackübergabe fortsetzen',
+            "e.first_name||' '||e.last_name",'hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id JOIN employees e ON e.pn=b.manager_pn JOIN cycles c ON c.id=b.cycle_id',
+            "h.status<>'staged'",context='b.filename',cycle_id='b.cycle_id',manager_pn='b.manager_pn',year='c.review_year'))
+    from .case_requirements import available
+    if available(db):
+        statements.append(task_select('Gesprächsteil','probation_outlook','p.id','Ausblick fürs Restjahr nach Probezeit entscheiden',
+            "p.first_name||' '||p.last_name",'hr_probation_outlook_options p',
+            "p.decision IS NULL AND p.existing_case_id IS NULL",
+            context="'Probezeitrückblick eingegangen; HR entscheidet über den Ausblick'",
+            cycle_id='p.cycle_id',person_number='p.employee_pn',manager_pn='p.manager_pn',org_unit='p.form_org_unit',year="CAST(substr(p.probation_end,1,4) AS INTEGER)"))
     return ' UNION ALL '.join(statements)
 
 def work(db, *, q='', state='open', kind='', year=None, org_unit='', manager='', due='', cycle_id=None, page_number=1, page_size=25, template_paths=None):
@@ -139,6 +155,8 @@ def parts(db, *, person='', manager='', year=None, state='open', kind='', org_un
     result=page(db,sql,params,number=page_number,size=page_size,order="o.status IN ('complete','waived'),c.review_year DESC,o.last_name,o.first_name,o.assignment_number,o.id")
     for row in result['rows']:
         row['part']=part_responsibilities.resolve(db,row['case_id'],row['document_kind']) if row['case_id'] else None
+        from .word_returns import decorate
+        decorate(db, row)
     person_display.enrich(db,result['rows'])
     return result
 
@@ -175,7 +193,7 @@ def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
         LEFT JOIN hr_return_status r ON r.document_id=d.id LEFT JOIN hr_return_handoffs h ON h.document_id=d.id
         WHERE d.is_current=1 AND NOT EXISTS(SELECT 1 FROM hr_return_evidence x WHERE x.legacy_document_id=d.id)
         UNION ALL SELECT b.id,'feedback',b.cycle_id,'',b.manager_pn,e.first_name||' '||e.last_name,b.created_at,b.filename,
-            'feedback_bundle',1,'Lokal bereitgestellt',c.review_year FROM feedback_bundles b
+            'feedback_bundle',COALESCE(fh.status,'staged')='staged',CASE WHEN COALESCE(fh.status,'staged')='staged' THEN 'Lokal bereitgestellt' ELSE 'Feedbackübergabe offen' END,c.review_year FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs fh ON fh.bundle_id=b.id
             JOIN employees e ON e.pn=b.manager_pn JOIN cycles c ON c.id=b.cycle_id
     ) SELECT * FROM rows WHERE 1=1"""
     params=[]
@@ -186,8 +204,8 @@ def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
     return page(db,sql,params,number=page_number,size=page_size,order='complete,stamp DESC,kind,id')
 
 def operational_counts(db, *, cycle_id=None, org_unit='', event_type=''):
-    where=["o.required=1","o.event_status<>'cancelled'","o.document_kind IN ('review','outlook')"];params=[]
-    for key,value in (('o.cycle_id',cycle_id),('o.employee_org_unit',org_unit),('o.event_type',event_type)):
+    where=["o.required=1","o.active=1","o.event_status<>'cancelled'","o.document_kind IN ('review','outlook')"];params=[]
+    for key,value in (('o.cycle_id',cycle_id),('o.form_org_unit',org_unit),('o.event_type',event_type)):
         if value:where.append(key+'=?');params.append(value)
     return [dict(r) for r in db.execute("""SELECT o.document_kind,o.form_org_unit,o.status,COUNT(*) AS count
         FROM hr_resolved_obligations o WHERE """+' AND '.join(where)+' GROUP BY o.document_kind,o.form_org_unit,o.status ORDER BY o.form_org_unit,o.document_kind,o.status',params)]

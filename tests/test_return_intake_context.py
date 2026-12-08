@@ -39,18 +39,18 @@ class ReturnIntakeContextTest(unittest.TestCase):
         self.assertIn('aus dem Dateinamen ergänzt',page.text)
         self.assertRegex(page.text,rf'<option value="{re.escape(self.case_id)}"[^>]*selected')
 
-    def test_conflicting_filename_does_not_preselect_case_or_automate(self):
+    def test_conflicting_filename_uses_unambiguous_form_and_automates(self):
         self.app.config['HR_RETURN_AUTOMATION']=True
         path=form_pdf(self.root/'validated.pdf')
         incoming=pdfs.stage_pdf(self.db,path,filename='Rückblick_2025_Andere_Person_111112.pdf',directory=self.root/'incoming',auto_handoff_dir=self.root/'handoff')[0]
         row=self.db.execute('SELECT * FROM word_pdf_imports WHERE id=?',(incoming,)).fetchone()
-        self.assertEqual(row['status'],'pending')
+        self.assertEqual(row['status'],'imported')
         parsed=json.loads(row['parsed_json'])
-        self.assertTrue(parsed['identity_conflicts'])
-        self.assertEqual(parsed['automation']['state'],'needs_review')
+        self.assertTrue(parsed['identity_warnings'])
+        self.assertFalse(parsed.get('identity_conflicts'))
+        self.assertEqual(parsed['automation']['state'],'staged')
         page=self.client.get(f'/word-pdf-imports/{incoming}')
-        self.assertNotRegex(page.text,rf'<option value="{re.escape(self.case_id)}"[^>]*selected')
-        self.assertIn('widersprüchliche Personalnummern',page.text)
+        self.assertIn('Für die Zuordnung gilt das Formular',page.text)
 
     def test_multiple_employments_are_not_guessed(self):
         with self.db:
@@ -88,7 +88,7 @@ class ReturnIntakeContextTest(unittest.TestCase):
         self.assertIn(str(self.app.config['DOSSIER_HANDOFF_ROOT']),response.text)
         self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports WHERE id=?',(incoming,)).fetchone()[0],'imported')
 
-    def test_mail_handoff_links_back_to_open_mail_without_moving_it(self):
+    def test_mail_handoff_keeps_document_work_separate_from_secured_mail_movement(self):
         from datetime import datetime, timezone
         from webapp.adapters.outlook import InboundMessage, InboundAttachment
         from webapp.services.mail_intake import process_inbound_messages
@@ -106,9 +106,9 @@ class ReturnIntakeContextTest(unittest.TestCase):
         page=self.client.get(f'/arbeit/ruecklaeufe/{document}')
         self.assertEqual(page.status_code,200)
         self.assertIn('MD Rückblick zur Prüfung',page.text)
-        self.assertIn('Mailprüfung noch offen',page.text)
-        self.assertIn('Zur E-Mail-Prüfung',page.text)
-        self.assertFalse(moves)
+        self.assertIn('In Outlook verschoben',page.text)
+        self.assertIn('Mailtexte, Weitergabe und Ablagestand ansehen',page.text)
+        self.assertEqual(len(moves),1)
 
     def test_handoff_shows_saved_destination_after_configuration_changes(self):
         document,_=return_fixtures.ReturnReviewTest.imported(self,rating='C')

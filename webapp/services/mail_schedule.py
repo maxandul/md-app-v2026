@@ -37,6 +37,7 @@ def run_scan(app, *, automatic=False, now=None):
             root = Path(app.config['STORAGE_ROOT'])
             result = scan_outlook_inbox(connection,
                 mailbox_name=app.config['OUTLOOK_MAILBOX_NAME'],
+                recipient_email=app.config.get('HR_MAILBOX_EMAIL',''),
                 target_folder=app.config['OUTLOOK_TARGET_FOLDER'],
                 inbox_dir=root / 'mail_inbox', pdf_dir=root / 'pdf_processed',
                 handoff_dir=Path(app.config['DOSSIER_HANDOFF_ROOT']))

@@ -50,7 +50,7 @@ class ReturnAutomationTest(unittest.TestCase):
         self.assertFalse(list((self.root/'handoff').glob('*.pdf')))
 
     def test_ambiguous_assignment_wrong_manager_and_period_remain_pending(self):
-        for values in ({'manager':'999999'},{'year':2024},{'no_reason':'Gleichzeitig Nein begründet'}):
+        for values in ({'manager':'999999'},{'no_reason':'Gleichzeitig Nein begründet'}):
             with self.subTest(values=values):self.assertEqual(self.item(self.stage(**values))['status'],'pending')
         with self.db:
             self.db.execute("INSERT INTO employment_assignments(person_number,assignment_number,last_import_id,updated_at) SELECT person_number,'2',last_import_id,updated_at FROM employment_assignments WHERE person_number='111113' AND assignment_number='1'")
@@ -103,13 +103,15 @@ class ReturnAutomationTest(unittest.TestCase):
         page=self.client.get('/arbeit/ruecklaeufe/'+str(item['official_document_id']))
         self.assertIn('automatisch anhand'.encode(),page.data)
 
-    def test_mail_attachment_auto_import_never_implies_email_body_was_checked(self):
+    def test_mail_text_does_not_block_validated_attachment_or_change_deadline(self):
         path=form_pdf(self.root/'mail.pdf')
-        message=InboundMessage('e2','<e2@example.invalid>','test@example.invalid','MD',datetime.now(timezone.utc),(InboundAttachment(1,'neutral.pdf',path.read_bytes()),))
+        message=InboundMessage('e2','<e2@example.invalid>','test@example.invalid','MD',datetime.now(timezone.utc),(InboundAttachment(1,'Rueckblick.pdf',path.read_bytes()),),body_text='Bitte die Frist verlängern.')
+        before=[tuple(r) for r in self.db.execute('SELECT id,due_date FROM document_obligations ORDER BY id')]
         moved=[]
         process_inbound_messages(self.db,messages=[message],inbox_dir=self.root/'inbox',pdf_dir=self.root/'pdfs',handoff_dir=self.root/'handoff',target_folder='MD',move_message=lambda *args:moved.append(args))
         item=self.db.execute('SELECT * FROM word_pdf_imports').fetchone()
-        self.assertEqual(item['status'],'imported',item['parsed_json']);self.assertFalse(moved)
+        self.assertEqual(item['status'],'imported',item['parsed_json']);self.assertEqual(len(moved),1)
+        self.assertEqual(before,[tuple(r) for r in self.db.execute('SELECT id,due_date FROM document_obligations ORDER BY id')])
 
 
 class ValidatedFormTest(unittest.TestCase):

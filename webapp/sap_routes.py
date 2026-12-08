@@ -139,6 +139,8 @@ def detail(change_id):
         person=db.execute('SELECT first_name,last_name FROM employees WHERE pn=?',(case['employee_pn'],)).fetchone()
         cycle=db.execute('SELECT review_year,outlook_year FROM cycles WHERE id=?',(case['cycle_id'],)).fetchone()
         case['person_name']=' '.join(person) if person else 'Name nicht hinterlegt'
+        from .services.case_requirements import early_exit
+        for part in case['parts']:part['early_exit_suggestion']=early_exit(part)
         case['years']=str(cycle['review_year'])+'/'+str(cycle['outlook_year'])
     return render('sap/detail.html',row=row,comparison=comparison(row['before'],row['after']),
         issues=json.loads(row['issues_json']),impacts=impacts,context=service.context_token(db,row['person_number']),

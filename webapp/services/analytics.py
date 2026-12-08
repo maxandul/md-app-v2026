@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import re
 import sqlite3
 from collections import Counter
@@ -12,14 +11,6 @@ from datetime import date
 from typing import Any
 
 from .dialog_events import EVENT_TYPE_LABELS
-
-
-def _json(value: str | None) -> dict[str, Any]:
-    try:
-        result = json.loads(value or "{}")
-        return result if isinstance(result, dict) else {}
-    except json.JSONDecodeError:
-        return {}
 
 
 def _rating(value: Any) -> str:
@@ -41,15 +32,16 @@ def _pipe_names(value: Any) -> set[str]:
 
 
 def analysis_options(connection: sqlite3.Connection) -> dict[str, Any]:
+    overrides = " UNION SELECT form_org_unit AS org_unit FROM hr_part_responsibilities WHERE form_org_unit<>''" if connection.execute("SELECT 1 FROM sqlite_master WHERE name='hr_part_responsibilities'").fetchone() else ''
     return {
         "cycles": connection.execute(
             "SELECT id, review_year, outlook_year FROM cycles ORDER BY review_year DESC"
         ).fetchall(),
         "org_units": [
             row["org_unit"] for row in connection.execute(
-                """
+                f"""
                 SELECT DISTINCT org_unit FROM employment_assignments
-                WHERE org_unit <> '' ORDER BY org_unit
+                WHERE org_unit <> '' UNION SELECT org_unit FROM dialog_form_org_units WHERE org_unit<>'' {overrides} ORDER BY org_unit
                 """
             ).fetchall()
         ],
@@ -57,226 +49,177 @@ def analysis_options(connection: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def _source_rows(
-    connection: sqlite3.Connection, *, cycle_id: int | None = None,
-    org_unit: str = "", event_type: str = "",
-) -> list[sqlite3.Row]:
-    where = ["de.status <> 'cancelled'"]
-    params: list[Any] = []
-    if cycle_id is not None:
-        where.append("de.cycle_id = ?")
-        params.append(cycle_id)
-    if org_unit:
-        where.append("ea.org_unit = ?")
-        params.append(org_unit)
-    if event_type:
-        if event_type not in EVENT_TYPE_LABELS:
-            raise ValueError("Die gewählte Dialogart ist ungültig.")
-        where.append("de.event_type = ?")
-        params.append(event_type)
-    return connection.execute(
-        f"""
-        SELECT de.id AS event_id, de.event_type, de.required_scope,
-               de.dialog_date AS event_dialog_date, de.legacy_case_id,
-               c.id AS cycle_id, c.review_year, c.outlook_year,
-               ea.person_number AS employee_pn, ea.assignment_number,
-               ea.org_unit, p.first_name, p.last_name,
-               dc.status AS case_status, dc.dialog_date AS case_dialog_date,
-               dc.overall_rating_code, dc.data_json,
-               (SELECT od.data_block_json FROM official_documents od
-                WHERE od.dialog_event_id = de.id AND od.document_kind = 'review'
-                  AND od.is_current = 1
-                ORDER BY CASE od.variant WHEN 'digital' THEN 0 ELSE 1 END, od.id DESC
-                LIMIT 1) AS review_document_data,
-               (SELECT od.data_block_json FROM official_documents od
-                WHERE od.dialog_event_id = de.id AND od.document_kind = 'outlook'
-                  AND od.is_current = 1
-                ORDER BY CASE od.variant WHEN 'digital' THEN 0 ELSE 1 END, od.id DESC
-                LIMIT 1) AS outlook_document_data
-        FROM dialog_events de
-        LEFT JOIN cycles c ON c.id = de.cycle_id
-        JOIN employment_assignments ea ON ea.id = de.employment_id
-        JOIN persons p ON p.person_number = ea.person_number
-        LEFT JOIN dialog_cases dc ON dc.case_id = de.legacy_case_id
-        WHERE {' AND '.join(where)}
-        ORDER BY c.review_year DESC, ea.org_unit, p.last_name, p.first_name
-        """,
-        params,
-    ).fetchall()
+def _summary(values, missing, minimum):
+    known = [v for v in values if v is not None]
+    hidden = 0 < len(known) < minimum
+    return dict(count=len(known),missing=missing+len(values)-len(known),suppressed=hidden,
+                mean=round(sum(known)/len(known),2) if known and not hidden else None,
+                minimum=min(known) if known and not hidden else None,
+                maximum=max(known) if known and not hidden else None)
 
 
-def _valid_date(value: Any) -> str:
-    try:
-        return date.fromisoformat(str(value or "")).isoformat()
-    except ValueError:
-        return ""
-
-
-def analytics_data(
-    connection: sqlite3.Connection, *, cycle_id: int | None = None,
-    org_unit: str = "", event_type: str = "", minimum_group_size: int = 5,
-) -> dict[str, Any]:
-    rows = _source_rows(
-        connection, cycle_id=cycle_id, org_unit=org_unit, event_type=event_type
-    )
-    timings: list[dict[str, Any]] = []
-    form_fields = []
-    rating_cases: dict[str, str] = {}
-    competency_cases: dict[str, tuple[set[str], set[str]]] = {}
-    for row in rows:
-        if row["event_type"] == "location_meeting":
-            continue
-        payload = _json(row["data_json"])
-        review_doc = _json(row["review_document_data"])
-        outlook_doc = _json(row["outlook_document_data"])
-        review = payload.get("review") if isinstance(payload.get("review"), dict) else {}
-        outlook = payload.get("outlook") if isinstance(payload.get("outlook"), dict) else {}
-        case_key = row["legacy_case_id"] or f"event-{row['event_id']}"
-
-        for kind, section, document in (('review', review, review_doc), ('outlook', outlook, outlook_doc)):
-            if document.get('source') != 'word_pdf':
-                continue
-            answer = lambda key: {'ja': 'Ja', 'nein': 'Nein'}.get(document.get(key), 'Offen')
-            counts = section.get('character_counts', {})
-            form_fields.append({
-                'cycle_id': row['cycle_id'], 'employee_name': f"{row['first_name']} {row['last_name']}", 'org_unit': row['org_unit'],
-                'case_id': row['legacy_case_id'], 'cycle': f"{row['review_year']}/{row['outlook_year']}",
-                'employee_pn': row['employee_pn'], 'assignment_number': row['assignment_number'],
-                'dialog_part': 'Rückblick' if kind=='review' else 'Ausblick',
-                'period_start': document.get('period_start',''), 'period_end': document.get('period_end',''),
-                'dialog_date': document.get('dialog_date',''), 'conducted': answer('conducted'),
-                'higher_manager_requested': answer('higher_manager_requested') if kind=='review' else '–',
-                'sap_current': answer('sap_current') if kind=='review' else '–',
-                'sap_clarification': 'Klärung erforderlich' if document.get('sap_current')=='nein' else '',
-                'career_requested': answer('career_requested') if kind=='outlook' else '–',
-                'performance_goal_count': len(section.get('performance_goals',[])) if kind=='outlook' and document.get('conducted')=='ja' else '',
-                'review_competencies': document.get('review_competencies','') if kind=='review' else '',
-                'development_competencies': document.get('development_competencies','') if kind=='outlook' else '',
-                'character_counts': counts,
-                'assessment_character_counts': section.get('assessment_character_counts',{}),
-            })
-
-        parts: list[tuple[str, str]] = []
-        if row["required_scope"] in {"full", "review_only"} and review_doc.get("conducted", review.get("conducted")) != "nein":
-            parts.append(("Rückblick", row["case_dialog_date"] or review.get("dialog_date") or review_doc.get("dialog_date")))
-        if row["required_scope"] in {"full", "outlook_only"} and outlook_doc.get("conducted", outlook.get("conducted")) != "nein":
-            parts.append(("Ausblick", outlook.get("dialog_date") or outlook_doc.get("dialog_date") or row["event_dialog_date"]))
-        for part, raw_date in parts:
-            dialog_date = _valid_date(raw_date)
-            if not dialog_date:
-                continue
-            parsed = date.fromisoformat(dialog_date)
-            iso = parsed.isocalendar()
-            timings.append({
-                "cycle": f"{row['review_year']}/{row['outlook_year']}" if row["cycle_id"] else str(row["review_year"]),
-                "org_unit": row["org_unit"] or "–",
-                "event_type": EVENT_TYPE_LABELS.get(row["event_type"], row["event_type"]),
-                "dialog_part": part,
-                "dialog_date": dialog_date,
-                "calendar_week": f"{iso.year}-KW{iso.week:02d}",
-                "month": parsed.strftime("%Y-%m"),
-                "employee_name": f"{row['first_name']} {row['last_name']}".strip(),
-                "employee_pn": row["employee_pn"],
-                "assignment_number": row["assignment_number"],
-            })
-
-        rating = _rating(row["overall_rating_code"] or review.get("overall_rating") or review_doc.get("rating"))
-        if rating and review_doc.get("conducted", review.get("conducted")) != "nein" and case_key not in rating_cases:
-            rating_cases[case_key] = rating
-
-        review_names = _names(review.get("competencies"))
-        review_names.update(_pipe_names(review_doc.get("review_competencies")))
-        development_names = _names(outlook.get("development_goals"))
-        development_names.update(_pipe_names(outlook_doc.get("development_competencies")))
-        if review_doc.get('conducted', review.get('conducted')) == 'nein':
-            review_names.clear()
-        if outlook_doc.get('conducted', outlook.get('conducted')) == 'nein':
-            development_names.clear()
-        if review_names or development_names:
-            competency_cases[case_key] = (review_names, development_names)
-
-    group_size = len(rating_cases)
-    ratings_suppressed = 0 < group_size < minimum_group_size
-    rating_counts = Counter(rating_cases.values())
-    ratings = [
-        {
-            "rating": rating,
-            "count": None if ratings_suppressed else rating_counts.get(rating, 0),
-            "percent": None if ratings_suppressed or not group_size else round(rating_counts.get(rating, 0) * 100 / group_size, 1),
-        }
-        for rating in "ABCDE"
-    ]
-
-    competency_group_size = len(competency_cases)
-    competencies_suppressed = 0 < competency_group_size < minimum_group_size
-    competency_counts: Counter[tuple[str, str]] = Counter()
-    if not competencies_suppressed:
-        for review_names, development_names in competency_cases.values():
-            competency_counts.update((name, "Im Rückblick thematisiert") for name in review_names)
-            competency_counts.update((name, "Als Entwicklungsziel vereinbart") for name in development_names)
-    competencies = [
-        {
-            "competency": name, "usage": usage, "count": count,
-            "percent": round(count * 100 / competency_group_size, 1) if competency_group_size else 0,
-        }
-        for (name, usage), count in sorted(
-            competency_counts.items(), key=lambda item: (item[0][1], -item[1], item[0][0])
-        )
-    ]
-    timing_counts = Counter((item["month"], item["dialog_part"]) for item in timings)
-    timing_months = [
-        {
-            "month": month,
-            "review_count": timing_counts.get((month, "Rückblick"), 0),
-            "outlook_count": timing_counts.get((month, "Ausblick"), 0),
-            "total": sum(
-                count for (value, _part), count in timing_counts.items() if value == month
-            ),
-        }
-        for month in sorted({item["month"] for item in timings})
-    ]
-    timing_max = max((item["total"] for item in timing_months), default=0)
-    followups=[]
-    topics=(('career','career_requested','Ja','Laufbahnentwicklung'),('higher_manager','higher_manager_requested','Ja','Gespräch nächsthöhere Führungskraft'),('permissions','sap_current','Nein','Bewilligungen klären'))
-    for item in form_fields:
-        for topic,field,answer,label in topics:
-            if item[field] != answer:
-                continue
-            state=connection.execute('SELECT * FROM hr_followups WHERE case_id=? AND topic=?',(item['case_id'],topic)).fetchone()
-            followups.append({**item,'topic':topic,'topic_label':label,'contact_status':state['status'] if state else 'offen','contact_note':state['note'] if state else '', 'contact_updated':state['updated_at'] if state else ''})
-    returns={}
-    for row in rows:
-        group=returns.setdefault(row['org_unit'] or 'Ohne Organisationseinheit', {'org_unit':row['org_unit'] or 'Ohne Organisationseinheit','missing':0,'review':0,'scan':0,'complete':0})
-        for obligation in connection.execute("""SELECT o.status, EXISTS(SELECT 1 FROM official_documents d WHERE d.document_obligation_id=o.id AND d.is_current=1 AND d.handoff_status='needs_signature_check') AS handoff_pending FROM document_obligations o WHERE o.dialog_event_id=? AND o.required=1""",(row['event_id'],)):
-            key='review' if obligation['handoff_pending'] else {'open':'missing','rejected':'missing','received':'review','review':'review','scan_pending':'scan','complete':'complete'}.get(obligation['status'])
-            if key:group[key]+=1
-    from .return_review import available as returns_available
+def analytics_data(connection, *, cycle_id=None, org_unit='', event_type='', minimum_group_size=5):
+    from .analytics_facts import facts
+    all_facts = facts(connection,cycle_id=cycle_id,event_type=event_type)
+    selected = [f for f in all_facts if not org_unit or f['org_unit']==org_unit]
+    timings=[];form_fields=[];rating_cases={};timing_missing=Counter();returns={}
+    competency_people={'review':{},'outlook':{}}
+    person_values={key:{} for key in ('performance_goals','development_goals','review_competencies','development_competencies')}
+    words={key:[] for key in ('performance_goals','development_goals','assessments')}
+    words_missing=Counter();word_people={k:set() for k in words};answer_people=set();rating_people=set();rating_missing=0;answers=Counter();waived_cases=set();waived_parts=Counter()
+    obligations_seen=set();pairs={};followups=[]
+    contacts={(r['case_id'],r['topic']):dict(r) for r in connection.execute('SELECT * FROM hr_followups')}
+    for fact in selected:
+        e=fact['event'];kind=fact['kind'];section=fact['section'];block=fact['block'];doc=fact['document']
+        case=e['legacy_case_id'] or 'event-'+str(e['id']);pn=e['employee_pn'];unit=fact['org_unit']
+        regular=e['event_type'] not in ('probation_review','probation_outlook')
+        label='Rückblick' if kind=='review' else 'Ausblick'
+        item=dict(cycle_id=e['cycle_id'],employee_name=(e['first_name']+' '+e['last_name']).strip(),org_unit=unit,
+            case_id=e['legacy_case_id'],cycle=f"{e['review_year']}/{e['outlook_year']}",employee_pn=pn,
+            assignment_number=e['assignment_number'],dialog_part=label,dialog_date=fact['dialog_date'],
+            date_origin=fact['date_origin'],period_start=block.get('period_start',''),period_end=block.get('period_end',''))
+        obligation=fact['obligation']
+        if obligation and obligation['id'] not in obligations_seen:
+            obligations_seen.add(obligation['id'])
+            group=returns.setdefault(unit,dict(org_unit=unit or 'Ohne Organisationseinheit',expected=0,received=0,
+                missing=0,review=0,scan=0,complete=0,waived=0))
+            if fact['waiver']:
+                group['waived']+=1;waived_cases.add(case);waived_parts[kind]+=1
+            elif obligation['required'] and obligation['status']!='waived':
+                group['expected']+=1
+                received=bool(doc) or obligation['status'] in ('received','scan_pending','complete')
+                group['received']+=int(received);group['missing']+=int(not received)
+                if fact['signature_pending']:group['scan']+=1
+                if obligation['status']=='complete':group['complete']+=1
+                elif received:group['review']+=1
+        if fact['observed'] and not fact['waiver']:
+            if fact['dialog_date']:
+                parsed=date.fromisoformat(fact['dialog_date']);iso=parsed.isocalendar()
+                timings.append(dict(item,event_type=EVENT_TYPE_LABELS.get(e['event_type'],e['event_type']),
+                    calendar_week=f"{iso.year}-KW{iso.week:02d}",month=parsed.strftime('%Y-%m')))
+            else:timing_missing[kind]+=1
+        if doc and block.get('source')=='word_pdf':
+            answer=lambda key:{'ja':'Ja','nein':'Nein'}.get(block.get(key),'Offen')
+            row=dict(item,conducted=answer('conducted'),
+                higher_manager_requested=answer('higher_manager_requested') if kind=='review' else '–',
+                sap_current=answer('sap_current') if kind=='review' else '–',
+                sap_clarification='Klärung erforderlich' if block.get('sap_current')=='nein' else '',
+                career_requested=answer('career_requested') if kind=='outlook' else '–',
+                performance_goal_count=len(section['performance_goals']) if kind=='outlook' and isinstance(section.get('performance_goals'),list) and 'performance_goals' not in section.get('unavailable_content',[]) and not fact['waiver'] else '',
+                review_competencies=block.get('review_competencies','') if kind=='review' else '',
+                development_competencies=block.get('development_competencies','') if kind=='outlook' else '',
+                character_counts=section.get('character_counts',{}),assessment_character_counts=section.get('assessment_character_counts',{}),
+                word_counts=fact['metrics'].get('word_counts',{}),assessment_word_counts=fact['metrics'].get('assessment_word_counts',{}))
+            form_fields.append(row)
+            for topic,field,value,title in (('career','career_requested','Ja','Laufbahnentwicklung'),('higher_manager','higher_manager_requested','Ja','Gespräch nächsthöhere Führungskraft'),('permissions','sap_current','Nein','Bewilligungen klären')):
+                if row[field]==value:
+                    state=contacts.get((case,topic),{})
+                    followups.append(dict(row,topic=topic,topic_label=title,contact_status=state.get('status','offen'),contact_note=state.get('note',''),contact_updated=state.get('updated_at','')))
+        if not regular or fact['waiver'] or not fact['observed']:continue
+        if kind=='review':
+            rating=_rating(e['overall_rating_code'] or section.get('overall_rating') or block.get('rating'))
+            if rating:rating_cases[case]=rating;rating_people.add(pn)
+            else:rating_missing+=1
+            answer=block.get('higher_manager_requested',section.get('higher_manager_requested',''))
+            answers[answer if answer in ('ja','nein') else 'unknown']+=1
+            if answer in ('ja','nein'):answer_people.add(pn)
+        # Count a competency once per person in the selected OE and time range.
+        source='competencies' if kind=='review' else 'development_goals'
+        known=isinstance(section.get(source),list) or ('review_competencies' if kind=='review' else 'development_competencies') in block
+        unavailable = set(section.get('unavailable_content', block.get('unavailable_content', [])))
+        if ('assessments' if kind=='review' else 'development_goals') in unavailable:
+            known=False;names=set()
+        else:
+            names=_names(section.get(source)) | _pipe_names(block.get('review_competencies' if kind=='review' else 'development_competencies'))
+        if known or names:competency_people[kind].setdefault(pn,set()).update(names)
+        stats_keys=('review_competencies',) if kind=='review' else ('performance_goals','development_goals','development_competencies')
+        for key in stats_keys:
+            values=person_values[key]
+            key_known=known if 'competencies' in key else isinstance(section.get(key),list) and key not in unavailable
+            if not key_known:values[pn]=None
+            elif values.get(pn,'new') is not None:
+                if 'competencies' in key:values.setdefault(pn,set()).update(names)
+                else:values[pn]=values.get(pn,0)+len(section[key])
+        groups=('assessments',) if kind=='review' else ('performance_goals','development_goals')
+        for key in groups:
+            counts=fact['metrics'].get('assessment_word_counts' if key=='assessments' else key+'_word_counts')
+            if counts is None:words_missing[key]+=1
+            else:
+                values=list(counts.values()) if isinstance(counts,dict) else counts
+                words[key].extend(values)
+                if any(v is not None for v in values):word_people[key].add(pn)
+    # Pairs are assigned to the review OE, even when their outlook belongs elsewhere.
+    for f in all_facts:
+        if f['event']['event_type'] in ('probation_review','probation_outlook') or f['waiver']:continue
+        pairs.setdefault(f['event']['id'],{})[f['kind']]=f
+    pair_rows=[p for p in pairs.values() if 'review' in p and 'outlook' in p and (not org_unit or p['review']['org_unit']==org_unit)]
+    eligible_pairs=[p for p in pair_rows if p['review']['dialog_date'] and p['outlook']['dialog_date']]
+    pair_count=sum(p['review']['dialog_date']==p['outlook']['dialog_date'] for p in eligible_pairs)
+    pair_hidden=bool(eligible_pairs) and len({p['review']['event']['employee_pn'] for p in eligible_pairs})<minimum_group_size
+    valid_answers=answers['ja']+answers['nein'];answer_hidden=bool(valid_answers) and len(answer_people)<minimum_group_size
+    requested=dict(yes=None if answer_hidden else answers['ja'],no=None if answer_hidden else answers['nein'],
+        valid=valid_answers,missing=answers['unknown'],suppressed=answer_hidden,
+        percent=round(answers['ja']*100/valid_answers,1) if valid_answers and not answer_hidden else None)
+    group_size=len(rating_cases);ratings_suppressed=bool(group_size) and len(rating_people)<minimum_group_size
+    rating_counts=Counter(rating_cases.values())
+    ratings=[dict(rating=r,count=None if ratings_suppressed else rating_counts[r],
+        percent=round(rating_counts[r]*100/group_size,1) if group_size and not ratings_suppressed else None) for r in 'ABCDE']
+    for kind,key in (('review','review_competencies'),('outlook','development_competencies')):
+        for pn,value in person_values[key].items():
+            if value is None:competency_people[kind].pop(pn,None)
+    competencies=[];denominators={};hidden_kinds={}
+    for kind,people in competency_people.items():
+        size=len(people);usage='Im Rückblick thematisiert' if kind=='review' else 'Als Entwicklungsziel vereinbart'
+        denominators[usage]=size;hidden_kinds[usage]=0<size<minimum_group_size
+        if hidden_kinds[usage]:continue
+        counts=Counter(name for names in people.values() for name in names)
+        competencies.extend(dict(competency=name,usage=usage,count=count,percent=round(count*100/size,1),denominator=size)
+            for name,count in sorted(counts.items(),key=lambda v:(-v[1],v[0])))
+    competency_size=len(set(competency_people['review'])|set(competency_people['outlook']))
+    timing_counts=Counter((t['month'],t['dialog_part']) for t in timings)
+    timing_months=[dict(month=m,review_count=timing_counts[(m,'Rückblick')],outlook_count=timing_counts[(m,'Ausblick')],
+        total=timing_counts[(m,'Rückblick')]+timing_counts[(m,'Ausblick')]) for m in sorted({t['month'] for t in timings})]
+    stats={key:_summary([len(v) if isinstance(v,set) else v for v in values.values()],0,minimum_group_size) for key,values in person_values.items()}
+    word_stats={key:_summary(values,words_missing[key],1) for key,values in words.items()}
+    for key,stat in word_stats.items():
+        stat['people']=len(word_people[key])
+        stat['suppressed']=bool(stat['count']) and stat['people']<minimum_group_size
+        if stat['suppressed']:stat.update(mean=None,minimum=None,maximum=None)
+    selected_cycle=connection.execute('SELECT review_year,outlook_year FROM cycles WHERE id=?',(cycle_id,)).fetchone() if cycle_id else None
+    selection={'cycle':f"{selected_cycle['review_year']}/{selected_cycle['outlook_year']}" if selected_cycle else 'Alle Durchläufe','org_unit':org_unit or 'Alle Formular-OEs','event_type':EVENT_TYPE_LABELS.get(event_type,'Alle Dialogarten')}
+    totals={key:sum(g[key] for g in returns.values()) for key in ('expected','received','missing','waived','scan')}
+    totals['percent']=round(totals['received']*100/totals['expected'],1) if totals['expected'] else None
+    from .return_review import available
     from .hr_views import operational_counts
-    part_status=operational_counts(connection,cycle_id=cycle_id,org_unit=org_unit,event_type=event_type) if returns_available(connection) else []
-    return {
-        "part_status": part_status,
-        "followups": followups,
-        "return_summary": list(returns.values()),
-        "unassigned_pdf_count": connection.execute("SELECT COUNT(*) FROM word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0").fetchone()[0],
-        "career_requests": [item for item in form_fields if item["career_requested"] == "Ja"],
-        "form_fields": form_fields,
-        "timings": timings,
-        "timing_months": timing_months,
-        "timing_max": timing_max,
-        "ratings": ratings,
-        "rating_group_size": group_size,
-        "ratings_suppressed": ratings_suppressed,
-        "competencies": competencies,
-        "competency_group_size": competency_group_size,
-        "competencies_suppressed": competencies_suppressed,
-        "minimum_group_size": minimum_group_size,
-    }
+    part_status=operational_counts(connection,cycle_id=cycle_id,org_unit=org_unit,event_type=event_type) if available(connection) else []
+    return dict(selection=selection,part_status=part_status,followups=followups,return_summary=list(returns.values()),return_totals=totals,
+        waiver_summary=dict(cases=len(waived_cases),parts=sum(waived_parts.values()),by_kind=dict(waived_parts)),
+        unassigned_pdf_count=connection.execute("SELECT COUNT(*) FROM word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id WHERE w.status='pending' AND NULLIF(w.case_id,'') IS NULL AND COALESCE(s.dismissed,0)=0").fetchone()[0],
+        career_requests=[r for r in form_fields if r['career_requested']=='Ja'],form_fields=form_fields,
+        timings=timings,timing_months=timing_months,timing_max=max((r['total'] for r in timing_months),default=0),timing_missing=dict(timing_missing),
+        ratings=ratings,rating_missing=rating_missing,rating_people=len(rating_people),rating_group_size=group_size,ratings_suppressed=ratings_suppressed,
+        competencies=competencies,competency_group_size=competency_size,competencies_suppressed=any(hidden_kinds.values()),
+        competency_denominators=denominators,competency_suppression=hidden_kinds,
+        higher_manager_requested=requested,person_statistics=stats,word_statistics=word_stats,
+        same_day=dict(equal=None if pair_hidden else pair_count,valid=len(eligible_pairs),missing=len(pair_rows)-len(eligible_pairs),suppressed=pair_hidden,
+            percent=round(pair_count*100/len(eligible_pairs),1) if eligible_pairs and not pair_hidden else None),minimum_group_size=minimum_group_size)
 
 
 def analytics_csv(report: str, data: dict[str, Any]) -> tuple[str, bytes]:
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";", lineterminator="\r\n")
-    if report == 'followups':
+    if report == 'summary':
+        writer.writerow(['Kennzahl','Wert','Zähler / gültige Einträge','Nenner / fehlende Angaben','Bezugsregel'])
+        r=data['higher_manager_requested']
+        writer.writerow(['Gespräch nächsthöhere FK gewünscht','unterdrückt' if r['suppressed'] else r['percent'], 'unterdrückt' if r['suppressed'] else r['yes'],r['valid'],'Anteil Ja unter gültigen Ja/Nein; fehlend: '+str(r['missing'])])
+        r=data['same_day']
+        writer.writerow(['Rückblick und Ausblick am selben Tag','unterdrückt' if r['suppressed'] else r['percent'],'unterdrückt' if r['suppressed'] else r['equal'],r['valid'],'Paare mit zwei belegten Terminen; Rückblick-OE; fehlend: '+str(r['missing'])])
+        for group,title in (('person_statistics','Anzahl pro Person'),('word_statistics','Wörter pro Eintrag')):
+            for key,r in data[group].items():
+                for stat in ('mean','minimum','maximum'):
+                    writer.writerow([title+' / '+key+' / '+stat,'unterdrückt' if r['suppressed'] else r[stat],r['count'],r['missing'],'Gültige Grundlage; keine Zeichenzahl-Umrechnung'])
+        name='MD_Kennzahlen.csv'
+    elif report == 'followups':
         writer.writerow(['Durchlauf','Name','Personalnummer','Ans.','Organisationseinheit','Anliegen','Kontaktstatus','Notiz','Aktualisiert'])
         for row in data['followups']:
             writer.writerow([row[key] for key in ('cycle','employee_name','employee_pn','assignment_number','org_unit','topic_label','contact_status','contact_note','contact_updated')])
@@ -291,12 +234,12 @@ def analytics_csv(report: str, data: dict[str, Any]) -> tuple[str, bytes]:
         from .legacy_forms import COMPETENCY_TAGS
         keys = ('cycle','employee_pn','assignment_number','dialog_part','period_start','period_end','dialog_date','conducted','higher_manager_requested','sap_current','sap_clarification','career_requested','performance_goal_count','review_competencies','development_competencies')
         writer.writerow(['Durchlauf','Personalnummer','Ans.','Gesprächsteil','Zeitraum von','Zeitraum bis','Gesprächsdatum','Durchgeführt','Gespräch nächsthöhere FK gewünscht','Bewilligungen aktuell','Klärungsbedarf','Laufbahnentwicklung gewünscht','Anzahl Leistungsziele','Aktuell eingeschätzte Kompetenzen','Entwicklungskompetenzen'] +
-                        ['Zeichen: '+label for label,_pattern in NARRATIVE_FIELDS.values()] +
-                        ['Zeichen Einschätzung: '+name for name in COMPETENCY_TAGS.values()])
+                        ['Wörter: '+label for label,_pattern in NARRATIVE_FIELDS.values()] +
+                        ['Wörter Einschätzung: '+name for name in COMPETENCY_TAGS.values()])
         for row in data['form_fields']:
             writer.writerow([row[key] for key in keys] +
-                            [row['character_counts'].get(key,'') for key in NARRATIVE_FIELDS] +
-                            [row['assessment_character_counts'].get(name,'') for name in COMPETENCY_TAGS.values()])
+                            [row['word_counts'].get(key,'') for key in NARRATIVE_FIELDS] +
+                            [row['assessment_word_counts'].get(name,'') for name in COMPETENCY_TAGS.values()])
         name = 'MD_Formularangaben.csv'
     elif report == "timings":
         headers = ["Durchlauf", "Organisationseinheit", "Dialogart", "Gesprächsteil", "Gesprächsdatum", "Kalenderwoche", "Monat", "Name", "Personalnummer", "Ans."]
@@ -310,12 +253,16 @@ def analytics_csv(report: str, data: dict[str, Any]) -> tuple[str, bytes]:
             writer.writerow([row["rating"], "unterdrückt" if row["count"] is None else row["count"], "" if row["percent"] is None else row["percent"], data["rating_group_size"] if not data["ratings_suppressed"] else "unterdrückt"])
         name = "MD_Gesamtbeurteilungen.csv"
     elif report == "competencies":
-        writer.writerow(["Kompetenz", "Verwendung", "Anzahl Fälle", "Anteil Prozent"])
+        writer.writerow(['Kompetenz','Verwendung','Anzahl Personen','Anteil Prozent','Gültige Personen'])
         if data["competencies_suppressed"]:
-            writer.writerow(["Unterdrückt", f"Mindestgruppengrösse {data['minimum_group_size']} nicht erreicht", "", ""])
+            writer.writerow(["Unterdrückt", f"Mindestgruppengrösse {data['minimum_group_size']} nicht erreicht", "", "", ""])
         for row in data["competencies"]:
-            writer.writerow([row["competency"], row["usage"], row["count"], row["percent"]])
+            writer.writerow([row["competency"], row["usage"], row["count"], row["percent"], row['denominator']])
         name = "MD_Kompetenzen.csv"
     else:
         raise ValueError("Die gewählte Auswertung ist ungültig.")
-    return name, output.getvalue().encode("utf-8-sig")
+    selected=data.get('selection',{})
+    scoped=io.StringIO(newline='');scoped_writer=csv.writer(scoped,delimiter=';',lineterminator='\r\n')
+    for index,row in enumerate(csv.reader(io.StringIO(output.getvalue()),delimiter=';')):
+        scoped_writer.writerow(row+(['Durchlauf-Auswahl','Formular-OE-Auswahl','Dialogart-Auswahl'] if index==0 else [selected.get('cycle',''),selected.get('org_unit',''),selected.get('event_type','')]))
+    return name, scoped.getvalue().encode('utf-8-sig')

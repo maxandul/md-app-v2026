@@ -45,6 +45,8 @@ def stage(connection, path, *, filename, batch_id, origin_key, attachment_id=Non
         except Exception as exc:
             extracted={'issues':[f'Auslesung fehlgeschlagen: {exc}'],'document_type':'unknown',
                        'performance_goals':[],'development_goals':[]}
+        if extracted.get('document_type') == 'review' and path.suffix.lower() in ('.docx', '.docm'):
+            raise ValueError('Word-Rückblicke bitte unter Eingänge als Word-Vorläufer einlesen. Das PDF bleibt erforderlich.')
         if extracted.get('document_type')!='outlook':
             extracted.setdefault('issues',[]).append('Verwendung als Ausblick am Original prüfen.')
     connection.execute('BEGIN IMMEDIATE')
@@ -214,6 +216,9 @@ def stage_mail(connection,message_id):
     group=None
     for row in connection.execute('SELECT * FROM inbound_mail_attachments WHERE mail_message_id=?',(message_id,)).fetchall():
         if Path(row['original_filename']).suffix.lower() not in ('.docx','.docm') or not row['stored_path']:
+            continue
+        from . import word_returns
+        if word_returns.available(connection) and connection.execute('SELECT 1 FROM hr_word_returns WHERE sha256=?', (row['sha256'],)).fetchone():
             continue
         if group is None:
             group=batch(connection,f'mail:{message_id}',message['subject'] or 'Nachgereichte Ausblicke',message_id)

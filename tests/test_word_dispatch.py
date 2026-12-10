@@ -166,7 +166,7 @@ class WordDispatchTest(unittest.TestCase):
         from webapp.services.sap_import import import_sap_workbook
         workbook = openpyxl.load_workbook(self.root / 'sap.xlsx')
         sheet = workbook.active
-        column = sheet.max_column + 1
+        column = next(cell.column for cell in sheet[1] if cell.value == 'Anredeschlüssel')
         sheet.cell(1, column, 'Anredeschlüssel')
         for row in range(2, sheet.max_row + 1):
             sheet.cell(row, column, 'Frau')

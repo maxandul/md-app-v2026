@@ -41,6 +41,9 @@ def create_sap_sample(path: Path) -> Path:
         lambda pn: f"person-{pn}@example.invalid"
     )
     frame["Bewilligung für"] = None
+    frame["Anredeschlüssel"] = None
+    for column in ("Beginn Bewilligung", "Ende Bewilligung", "Bewilligung"):
+        frame[column] = None
     path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_excel(path, index=False)
     return path

@@ -51,6 +51,48 @@ class SapStagingTest(unittest.TestCase):
         self.assertEqual(sap.stage(self.db,self.root/'changed.xlsx',original_filename='renamed.xlsx'),batch)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_sap_batches').fetchone()[0],1)
 
+    def test_missing_columns_rejected_before_preview_without_mutating_master_data(self):
+        before=sap.snapshot(self.db,'111113')
+        frame=self.frame().drop(columns=['ID_NO_ZERO','Ans.'])
+        path=self.root/'incomplete.xlsx';frame.to_excel(path,index=False)
+        response=self.client.post('/stammdaten/abgleich/upload',data={
+            'csrf_token':self.csrf,'sap_file':(io.BytesIO(path.read_bytes()),path.name)},follow_redirects=True)
+        self.assertEqual(response.status_code,200)
+        self.assertIn('Pflichtspalten: ID_NO_ZERO, Ans.',response.text)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_sap_batches').fetchone()[0],0)
+        self.assertEqual(sap.snapshot(self.db,'111113'),before)
+
+    def test_column_aliases_and_empty_salutation_values_are_allowed(self):
+        frame=self.frame().rename(columns={'Anredeschlüssel':'Anrede','Ans.':'Anstellung',
+            'Dir. Vorgesetzter (PN)':'Dir. Vorgesetzter.1','BsGrd':'Beschäftigungsgrad'})
+        batch=self.preview(frame)
+        self.assertIsNotNone(batch)
+
+    def test_old_incomplete_preview_requires_refresh_and_keeps_existing_salutation(self):
+        with self.db:self.db.execute("UPDATE employees SET salutation='frau' WHERE pn='111113'")
+        before=sap.snapshot(self.db,'111113')
+        incomplete=self.frame().drop(columns=['Anredeschlüssel'])
+        path=self.root/'old-incomplete.xlsx';incomplete.to_excel(path,index=False)
+        batch=sap.stage(self.db,path,original_filename=path.name)
+        # Emulate the saved state of an old preview that lacked column metadata.
+        summary=json.loads(self.db.execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(batch,)).fetchone()[0])
+        summary.pop('column_policy');summary.pop('missing_columns')
+        with self.db:self.db.execute('UPDATE hr_sap_batches SET summary_json=? WHERE id=?',(json.dumps(summary),batch))
+        with self.assertRaisesRegex(ValueError,'erneut hochladen'):self.apply(batch)
+        self.assertEqual(sap.stage(self.db,path,original_filename=path.name),batch)
+        row=self.row(batch)
+        self.assertEqual(json.loads(row['after_json'])['person']['salutation'],'frau')
+        with self.assertRaisesRegex(ValueError,'ausdrücklich bestätigen'):self.apply(batch)
+        sap.apply(self.db,{row['id']:row['revision']},reason='Fehlende Spalte geprüft',allow_missing_columns=True)
+        self.assertEqual(sap.snapshot(self.db,'111113'),before)
+
+    def test_empty_salutation_changes_only_people_with_existing_value(self):
+        with self.db:self.db.execute("UPDATE employees SET salutation='frau' WHERE pn='111113'")
+        frame=self.frame();frame['Anredeschlüssel']=None
+        batch=self.preview(frame)
+        self.assertEqual(self.row(batch)['category'],'changed')
+        self.assertEqual(self.row(batch,'111115')['category'],'unchanged')
+
     def test_partial_application_preserves_missing_people_cases_and_history(self):
         frame=self.frame();frame=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();frame['OE Bez.']='Neue OE'
         cases=[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')]

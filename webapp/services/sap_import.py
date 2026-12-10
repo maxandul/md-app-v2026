@@ -197,7 +197,7 @@ def _sync_active_flags(connection: sqlite3.Connection, person_numbers: set[str])
         connection.execute("UPDATE employment_assignments SET active = 0")
 
 
-def import_sap_workbook(connection: sqlite3.Connection, path: Path, *, original_filename: str, stored_filename: str, imported_at: datetime | None = None) -> ImportResult:
+def import_sap_workbook(connection: sqlite3.Connection, path: Path, *, original_filename: str, stored_filename: str, imported_at: datetime | None = None, source_frame: pd.DataFrame | None = None) -> ImportResult:
     from .sap_staging import available
     if available(connection):
         raise ValueError('SAP-Daten zuerst als Vorschau prüfen und ausgewählte Personen übernehmen.')
@@ -207,7 +207,7 @@ def import_sap_workbook(connection: sqlite3.Connection, path: Path, *, original_
     if duplicate:
         raise ValueError(f"Diese SAP-Datei wurde bereits importiert (Import {duplicate['id']} vom {duplicate['imported_at']}).")
 
-    source = pd.read_excel(path, dtype=object)
+    source = pd.read_excel(path, dtype=object) if source_frame is None else source_frame.copy()
     source.columns = [str(column).strip() for column in source.columns]
     source = _canonicalize_sap_columns(source)
     missing = sorted(REQUIRED_COLUMNS.difference(source.columns))

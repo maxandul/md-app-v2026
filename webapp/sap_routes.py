@@ -1,5 +1,6 @@
 """SAP preview, selected application and linked MD follow-up decisions."""
 import json
+from io import BytesIO
 from pathlib import Path
 import uuid
 from zipfile import BadZipFile
@@ -13,6 +14,37 @@ from .services.intake_views import date_label
 bp=Blueprint('sap_work',__name__,url_prefix='/stammdaten/abgleich')
 bp.before_request(protect)
 LABELS={'new':'Neue Person / Anstellung','changed':'Geänderte Angaben','missing':'Im Export nicht enthalten','conflict':'Widerspruch klären','unchanged':'Unverändert','excluded':'Nicht übernommen'}
+
+
+@bp.get('/vorlage')
+def template():
+    from openpyxl import Workbook
+    from openpyxl.comments import Comment
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    book=Workbook();sheet=book.active;sheet.title='SAP-Export'
+    for index,names in enumerate(service.PREVIEW_COLUMNS,1):
+        cell=sheet.cell(1,index,names[0]);required=names[0] in service.IDENTITY_COLUMNS
+        cell.font=Font(bold=True,color='FFFFFF')
+        cell.fill=PatternFill('solid',fgColor='9C2F25' if required else '175A70')
+        cell.comment=Comment('Pflichtspalte zur eindeutigen Zuordnung.' if required else
+            'Im vollständigen Export erwartet. Fehlt die Spalte, bleiben bestehende Werte nach bestätigter Teilübernahme erhalten.', 'MD-Verwaltung')
+        sheet.column_dimensions[get_column_letter(index)].width=max(18,len(names[0])+2)
+    sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
+    notes=book.create_sheet('Hinweise')
+    for line in ('Bitte den vollständigen SAP-Export mit allen Spalten verwenden.',
+        'ID_NO_ZERO und Ans. sind zur eindeutigen Zuordnung zwingend; Personal- und Anstellungsnummern als Text speichern.',
+        'Fehlende andere Spalten werden gemeldet. Ihre Übernahme muss ausdrücklich bestätigt werden; bestehende Werte bleiben erhalten.',
+        'Bei neuen Personen und Anstellungen bleiben nicht gelieferte Angaben leer.',
+        'Fehlt eine Bewilligungsspalte, bleibt der bisherige Bewilligungsbestand der Anstellung als Ganzes erhalten.',
+        'Leere Zellen in vorhandenen Spalten gelten als gelieferte Werte und können bestehende Werte leeren.',
+        'Datumswerte als Excel-Datum oder im Format JJJJ-MM-TT speichern; keine unformatierten Excel-Seriennummern.',
+        'Zusätzliche Spalten sind erlaubt; unterstützte alternative Spaltennamen bleiben gültig.'):
+        notes.append([line])
+    notes.column_dimensions['A'].width=145
+    content=BytesIO();book.save(content);content.seek(0)
+    return send_file(content,as_attachment=True,download_name='SAP_Stammdaten_Vorlage.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 def render(name,**values):
@@ -91,14 +123,16 @@ def selected():
     if len({r['batch_id'] for r in rows})!=1:
         flash('Bitte einen Export öffnen und daraus Personen auswählen.','error');return redirect(url_for('sap_work.index'))
     planning_views.named_snapshots(get_db(),rows)
-    return render('sap/selection.html',rows=rows)
+    batch=get_db().execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(rows[0]['batch_id'],)).fetchone()
+    return render('sap/selection.html',rows=rows,missing_columns=json.loads(batch['summary_json']).get('missing_columns',[]))
 
 
 @bp.post('/uebernehmen')
 def apply_selection():
     try:
         if request.form.get('checked')!='yes':raise ValueError('Bitte den Umfang der Datenübernahme bestätigen.')
-        imported=service.apply(get_db(),selection(),reason=request.form.get('reason',''),user_id=actor())
+        imported=service.apply(get_db(),selection(),reason=request.form.get('reason',''),user_id=actor(),
+            allow_missing_columns=request.form.get('allow_missing_columns')=='yes')
     except ValueError as exc:flash(str(exc),'error')
     else:flash(f'Datenübernahme {imported} gespeichert. Dialogentscheidungen bleiben separat offen.' if imported else 'Diese Auswahl wurde bereits übernommen.','success')
     return redirect(list_url())
@@ -142,7 +176,8 @@ def detail(change_id):
         from .services.case_requirements import early_exit
         for part in case['parts']:part['early_exit_suggestion']=early_exit(part)
         case['years']=str(cycle['review_year'])+'/'+str(cycle['outlook_year'])
-    return render('sap/detail.html',row=row,comparison=comparison(row['before'],row['after']),
+    column_summary=json.loads(db.execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(row['batch_id'],)).fetchone()[0])
+    return render('sap/detail.html',row=row,comparison=comparison(row['before'],row['after']),missing_columns=column_summary.get('missing_columns',[]),
         issues=json.loads(row['issues_json']),impacts=impacts,context=service.context_token(db,row['person_number']),
         history=db.execute('SELECT * FROM hr_sap_decisions WHERE change_id=? ORDER BY id DESC',(change_id,)).fetchall())
 

@@ -624,3 +624,36 @@ werden auch dann erkannt, wenn gleichzeitig ungeprüfte Eingänge vorhanden sind
 
 Die Regel betrifft die Zielnachreichung. Die Prüfungen bei Erinnerungen,
 Wiederzustellungen und Rücknahmen bleiben in ihren jeweiligen Abläufen bestehen.
+
+## SAP-Abgleich: vollständiger Export und bestätigte Teilübernahme (10.12.2026)
+
+Unter «Stammdaten abgleichen» steht eine XLSX-Spaltenvorlage mit sämtlichen von der
+App ausgewerteten Spalten bereit. Personalnummer (`ID_NO_ZERO`) und
+Anstellungsnummer (`Ans.`) sind als Spalten zur eindeutigen Zuordnung zwingend.
+Fehlende Werte in diesen Zuordnungsangaben werden weiterhin in der fachlichen
+Prüfung zurückgehalten. Unterstützte alternative Spaltennamen und zusätzliche
+Spalten bleiben zulässig.
+
+Alle anderen erwarteten Spalten werden ebenfalls vor der Vorschau geprüft.
+Fehlende Spalten erscheinen als Hinweis im Export und in der Kontrollansicht.
+Für die Übernahme ist eine zusätzliche ausdrückliche Bestätigung erforderlich;
+dies wird auch serverseitig durchgesetzt und im Entscheidungsverlauf protokolliert.
+Die fehlenden Spalten und ihre Übernahmebestätigung sind im Audit enthalten.
+
+Bei fehlenden Spalten bleiben die bisherigen Werte pro Person und Anstellung
+bereits in der Vorschau erhalten. Dadurch entsteht allein aus der fehlenden
+Spalte kein künstlicher Änderungsfall. Bei neuen Personen und Anstellungen
+bleiben die nicht gelieferten Werte leer. Eine vorhandene Spalte mit leerer Zelle
+gilt dagegen als gelieferter Wert und kann den bisherigen Wert leeren.
+
+Bewilligungen haben im Export keine stabile ID zum Zuordnen teilweise gelieferter
+Zeilen. Fehlt eine ihrer vier Spalten, bleibt deshalb der gesamte bisherige
+Bewilligungsbestand je Anstellung erhalten; dies wird im Hinweis erläutert.
+Führungslinien und Zeiträume werden ebenfalls aus dem bisherigen Bestand erhalten,
+wenn die zugehörigen Spalten fehlen. Die Datumsprüfung berücksichtigt diese
+übernommenen Bestandswerte.
+
+Ältere unvollständige Vorschauen müssen durch erneuten Upload derselben Datei
+aktualisiert werden. Offene Einträge werden dabei neu verglichen und erhalten
+eine neue Revision; bereits übernommene oder abgelöste Einträge bleiben erhalten.
+Bereits erfolgte Stammdatenübernahmen werden nicht rückwirkend verändert.

@@ -606,3 +606,21 @@ Zielumgebung. U13/U16 und V01 behalten den oben ausgewiesenen Umfang.
 ![Vollständig sichtbare Tabellenaktion mit Tastaturfokus bei 200 Prozent Zoom](images/ux-tastatur-tabelle.png)
 
 ![PDF-Prüfformular innerhalb der Seite bei 300 Prozent Zoom](images/ux-schmales-pruefformular.png)
+
+## Zielnachreichung: ungeprüfte PDF-Eingänge als Hinweis (10.12.2026)
+
+Beim Erstellen und Versenden der Rückblicke mit nachgereichten Zielen sind
+ungeprüfte PDF-Importe und noch nicht verarbeitete Mail-Anhänge Hinweise. HR kann
+die aufgelisteten Rückblicke auswählen, erstellen, prüfen und an Outlook
+übergeben, ohne diese Eingänge vorher zuzuordnen oder auszuschliessen. Die
+Dateilinks bleiben sichtbar und die Eingänge bleiben unverändert zur Prüfung
+offen. Auch ein neuer ungeprüfter Eingang nach der Dateierstellung sperrt diesen
+Versand nicht.
+
+Ein übernommenes Rückblick-Dokument oder bereits erfasste Rückblickangaben im
+Fall erfordern weiterhin die Klärung des Korrekturbedarfs. Diese Prüfung gilt
+bei der Auswahl, Erstellung, Freigabe und direkt vor Outlook. Rückblickangaben
+werden auch dann erkannt, wenn gleichzeitig ungeprüfte Eingänge vorhanden sind.
+
+Die Regel betrifft die Zielnachreichung. Die Prüfungen bei Erinnerungen,
+Wiederzustellungen und Rücknahmen bleiben in ihren jeweiligen Abläufen bestehen.

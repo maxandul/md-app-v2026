@@ -66,6 +66,11 @@ class GoalWorkflowTest(unittest.TestCase):
                 VALUES ('return.pdf','not-needed','return-hash',?,'2026-10-27')''',
                 (json.dumps({'data':{'document_kind':kind,'pn':pn,'period_end':'2025-12-31'},'issues':[]}),))
 
+    def recorded_return(self):
+        with self.db:
+            self.db.execute("UPDATE dialog_cases SET data_json=? WHERE case_id=?",
+                (json.dumps({'review': {'overall_rating': 'gut'}}), self.case_id))
+
     def test_roundtrip_revision_output_draft_confirmation_and_repeat(self):
         source,rev,output,group=self.ready()
         selected=prior_goals(self.db,employee_pn='111113',assignment='1',year=2025)
@@ -103,17 +108,31 @@ class GoalWorkflowTest(unittest.TestCase):
     def test_incoming_return_between_selection_and_generation_blocks_only_item(self):
         source=self.stage();rev=self.confirm(source);_,fp,_=followups.inputs(self.db,rev,self.case_id,self.paths)
         self.pending_return()
+        self.recorded_return()
         result=followups.generate(self.db,[(rev,self.case_id,fp)],template_paths=self.paths,output_dir=self.root/'outputs')
         self.assertIn('Korrekturbedarf',result[0]['error'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_goal_outputs').fetchone()[0],0)
 
-    def test_unknown_pending_return_is_not_treated_as_missing(self):
+    def test_unknown_pending_return_allows_generation_and_stays_pending(self):
         source=self.stage();rev=self.confirm(source);self.pending_return(pn='',kind='unknown')
-        with self.assertRaisesRegex(ValueError,'Korrekturbedarf'):
-            self.generate(rev)
+        result=self.generate(rev)
+        self.assertFalse(result['error'])
+        followups.approve(self.db,result['output_id'],self.paths)
+        groups,errors=delivery.prepare(self.db,[result['output_id']],self.paths)
+        self.assertFalse(errors)
+        fake=FakeOutlook();self.act(groups[0],adapter=fake)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports').fetchone()[0], 'pending')
+
+    def test_pending_return_before_outlook_allows_dispatch_without_dismissing_it(self):
+        source,rev,output,group=self.ready();self.pending_return();fake=FakeOutlook()
+        self.act(group,adapter=fake)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(delivery.get(self.db,group)['status'], 'draft_created')
+        self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports').fetchone()[0], 'pending')
 
     def test_incoming_return_before_outlook_blocks_and_decision_keeps_original(self):
-        source,rev,output,group=self.ready();self.pending_return();fake=FakeOutlook()
+        source,rev,output,group=self.ready();self.pending_return();self.recorded_return();fake=FakeOutlook()
         with self.assertRaisesRegex(ValueError,'Korrekturbedarf'):
             self.act(group,adapter=fake)
         self.assertFalse(fake.calls)

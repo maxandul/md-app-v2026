@@ -30,7 +30,7 @@ def revision(connection, revision_id, *, allow_withdrawn=False):
 
 
 def return_evidence(connection, part):
-    """Unassigned pending returns are uncertainty, never proof of absence."""
+    """Keep recorded returns and pending inbox hints available for review."""
     evidence=[]
     kind=part.get('kind','review')
     for row in connection.execute("SELECT id,sha256,handoff_status,handoff_at,replaces_document_id FROM official_documents WHERE case_id=? AND document_kind IN (?,'no_md') AND is_current=1 ORDER BY id",(part['case_id'],kind)):
@@ -58,7 +58,7 @@ def return_evidence(connection, part):
         evidence.append({'pending_import_id':row['id'],'sha256':row['sha256'],
                          'assignment_uncertain':not (data.get('pn') and data.get('ans') and data.get('period_end'))})
     payload=json.loads(part['data_json'] or '{}').get(kind) or {}
-    if any(payload.get(k) for k in ('conducted','dialog_date','word_pdf_import_id','overall_rating','overall_rating_code')) and not evidence:
+    if any(payload.get(k) for k in ('conducted','dialog_date','word_pdf_import_id','overall_rating','overall_rating_code')) and not has_existing_return(evidence):
         evidence.append({'case_data':review.digest(payload)})
     # Unprocessed mail PDFs may not yet have made it into the PDF staging queue.
     rows=connection.execute('''SELECT a.id,a.sha256 FROM inbound_mail_attachments a
@@ -68,6 +68,11 @@ def return_evidence(connection, part):
         AND NOT EXISTS(SELECT 1 FROM hr_goal_sources s WHERE s.sha256=a.sha256) ORDER BY a.id''').fetchall()
     evidence.extend({'unassigned_attachment_id':r['id'],'sha256':r['sha256']} for r in rows)
     return evidence
+
+
+def has_existing_return(evidence):
+    """Only recorded case data or an accepted document require correction review."""
+    return any(e.get('document_id') or e.get('case_data') for e in evidence)
 
 
 def inputs(connection, revision_id, case_id, template_paths, *, allow_return=False):
@@ -90,8 +95,8 @@ def inputs(connection, revision_id, case_id, template_paths, *, allow_return=Fal
     if goals[2].get('hr_goal_revision_id')!=revision_id:
         raise PreparationError('Eine andere Zielquelle ist ausgewählt. Quellenwahl erneut prüfen.', 'source')
     evidence=return_evidence(connection,part)
-    if evidence and not allow_return:
-        raise PreparationError('Rückblick eingegangen oder Eingang noch unklar: Korrekturbedarf klären.', 'clarify')
+    if has_existing_return(evidence) and not allow_return:
+        raise PreparationError('Ein Rückblick liegt bereits vor: Korrekturbedarf klären.', 'clarify')
     try:
         check_sap_assignments(connection, part['cycle_id'], [part['manager_pn'], part['employee_pn']])
     except ValueError as exc:
@@ -214,11 +219,11 @@ def generate(connection, selections, *, template_paths, output_dir, user_id=None
         rev_id,case_id,expected=selected
         try:
             connection.execute('BEGIN IMMEDIATE')
-            data,fingerprint,_=inputs(connection,rev_id,case_id,template_paths)
+            data,fingerprint,evidence=inputs(connection,rev_id,case_id,template_paths)
             if fingerprint!=expected:
                 raise ValueError('Grundlagen seit der Auswahl geändert. Bitte neu prüfen.')
             decision=latest_decision(connection,rev_id,case_id)
-            if decision_effective(decision,[]) and decision['outcome'] in ('no_change','no_output','request_correction','waiting'):
+            if decision_effective(decision,evidence) and decision['outcome'] in ('no_change','no_output','request_correction','waiting'):
                 raise ValueError('Die dokumentierte Folgeentscheidung steht einer Vorlagenerstellung entgegen.')
             old=connection.execute('SELECT id FROM hr_goal_outputs WHERE revision_id=? AND case_id=? AND input_fingerprint=?',(rev_id,case_id,fingerprint)).fetchone()
             if old:

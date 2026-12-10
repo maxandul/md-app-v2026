@@ -9,7 +9,7 @@ def target(connection, revision_id, case, template_paths=None):
     try:
         row['part'] = followups.resolve(connection, case['case_id'])
         row['evidence'] = followups.return_evidence(connection, row['part'])
-        row['has_existing_return'] = any(e.get('document_id') or e.get('case_data') for e in row['evidence'])
+        row['has_existing_return'] = followups.has_existing_return(row['evidence'])
         row['decision'] = followups.latest_decision(connection, revision_id, case['case_id'])
         decision = row['decision']
         if followups.decision_effective(decision, row['evidence']):
@@ -26,10 +26,8 @@ def target(connection, revision_id, case, template_paths=None):
             row.update(state='blocked', task='dispatch', dispatch=dispatch,
                        error='Den tatsächlichen Stand des offenen Outlook-Vorgangs klären.')
             return row
-        if row['evidence']:
-            message = ('Ein Rückblick liegt bereits vor: Korrekturbedarf klären.' if row['has_existing_return'] else
-                       'Ungeprüften PDF-Eingang zuerst zuordnen oder als kein MD-Dokument ausschliessen. Eine Zugehörigkeit zu dieser Person ist damit noch nicht bestätigt.')
-            raise followups.PreparationError(message, 'clarify')
+        if row['has_existing_return']:
+            raise followups.PreparationError('Ein Rückblick liegt bereits vor: Korrekturbedarf klären.', 'clarify')
         fingerprint = None
         if template_paths is not None:
             _, fingerprint, _ = followups.inputs(connection, revision_id, case['case_id'], template_paths)

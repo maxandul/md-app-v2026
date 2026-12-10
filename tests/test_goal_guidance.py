@@ -62,7 +62,7 @@ class GoalGuidanceTest(unittest.TestCase):
         self.assertIn('SAP-Konflikte anzeigen', page.text)
         self.assertNotIn('name="target"', page.text)
 
-    def test_unknown_pdf_explains_shared_blocker_and_retains_evidence(self):
+    def test_unknown_pdf_is_advisory_and_retains_evidence(self):
         source = self.stage(); self.confirm(source)
         self.pending_return(pn='', kind='unknown')
         part = followups.resolve(self.db, self.case_id)
@@ -71,13 +71,13 @@ class GoalGuidanceTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn('return.pdf · Eingang zuordnen / prüfen', page.text)
         self.assertIn('kann mehrere Rückblicke betreffen', page.text)
-        self.assertNotIn('name="target"', page.text)
+        self.assertIn('name="target"', page.text)
         self.assertNotIn('name="outcome"', page.text)
-        self.assertIn('Dafür ist hier keine Entscheidung zum Rückblick nötig', page.text)
+        self.assertIn('Versand fortsetzen', page.text)
         self.assertEqual(before, followups.return_evidence(self.db, part))
-        self.assertEqual(goal_queries.source_state(self.db, source, self.paths), 'followup')
+        self.assertEqual(goal_queries.source_state(self.db, source, self.paths), 'ready')
 
-    def test_non_md_exclusion_unblocks_creation_without_filling_md_fields_and_is_reversible(self):
+    def test_non_md_exclusion_clears_advisory_without_filling_md_fields_and_is_reversible(self):
         source = self.stage(); self.confirm(source)
         self.pending_return(pn='', kind='unknown')
         item = self.db.execute('SELECT * FROM word_pdf_imports').fetchone()
@@ -111,7 +111,7 @@ class GoalGuidanceTest(unittest.TestCase):
         self.assertIn('Prüfung wieder geöffnet', page.text)
         self.assertFalse(hr_workflow.pdf_state(self.db, item['id'])['not_md'])
         self.assertEqual(hr_workflow.pdf_queue(self.db, status='not_md')['pdf_total'], 0)
-        self.assertEqual(self.listing()['summary'], {'followup': 1})
+        self.assertEqual(self.listing()['summary'], {'ready': 1})
 
     def test_exclusion_requires_current_revision_and_csrf_and_cannot_change_imported_pdf(self):
         self.pending_return(pn='', kind='unknown')
@@ -130,13 +130,13 @@ class GoalGuidanceTest(unittest.TestCase):
         self.client.post(url, data=values)
         self.assertEqual(hr_workflow.pdf_state(self.db, item)['revision'], 1)
 
-    def test_exclusion_unblocks_all_affected_sources_and_ignores_external_return_url(self):
+    def test_exclusion_keeps_all_sources_ready_and_ignores_external_return_url(self):
         first = self.stage(); self.confirm(first)
         second = self.stage('other-person.docx', 'Andere Ziele')
         employment = self.db.execute("SELECT id FROM employment_assignments WHERE person_number='111111' ORDER BY id").fetchone()[0]
         self.confirm(second, employment_id=employment)
         self.pending_return(pn='', kind='unknown')
-        self.assertEqual(self.listing()['summary'], {'followup': 2})
+        self.assertEqual(self.listing()['summary'], {'ready': 2})
         item = self.db.execute('SELECT id FROM word_pdf_imports').fetchone()[0]
         page = self.client.post(f'/word-pdf-imports/{item}', data={'csrf_token':self.csrf, 'revision':0,
             'action':'not_md', 'back':'https://example.invalid/arbeit/ziele'}, follow_redirects=True)
@@ -157,7 +157,17 @@ class GoalGuidanceTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn('unklar.pdf · Eingang zuordnen / prüfen', page.text)
         self.assertIn(f'/mail-attachments/{attachment}/original', page.text)
-        self.assertNotIn('name="target"', page.text)
+        self.assertIn('name="target"', page.text)
+        rev=review.get(self.db,source)['revision_id']
+        result=self.generate(rev)
+        self.assertFalse(result['error'])
+        followups.approve(self.db,result['output_id'],self.paths)
+        from webapp.services import goal_delivery as delivery
+        groups,errors=delivery.prepare(self.db,[result['output_id']],self.paths)
+        self.assertTrue(groups)
+        self.assertFalse(errors)
+        self.assertEqual(self.db.execute('SELECT status FROM inbound_mail_attachments WHERE id=?',
+            (attachment,)).fetchone()[0], 'stored')
 
     def test_main_worklist_uses_same_preflight_and_links_to_next_action(self):
         source = self.stage(); self.confirm(source)

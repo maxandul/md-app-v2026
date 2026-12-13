@@ -107,8 +107,8 @@ REASONS = {
     'feedback_cycle_unclear': (ASSIGN, 'Durchlauf des Feedbacks nicht eindeutig'),
     'evaluation_error': (ASSIGN, 'Automatische Auswertung nicht möglich'),
     # Scan nicht lesbar
-    'scan_no_text': (SCAN_UNREADABLE, 'Bild-PDF ohne Textebene (keine auswertbaren Zeichen)'),
-    'scan_no_form': (SCAN_UNREADABLE, 'Scan mit Textebene, aber kein MD-Formular darin erkannt'),
+    'scan_no_text': (SCAN_UNREADABLE, 'Scan ohne lesbaren Text'),
+    'scan_no_form': (SCAN_UNREADABLE, 'Scan lesbar, aber kein MD-Formular darin erkannt'),
     'scan_identity_unreadable': (SCAN_UNREADABLE, 'Scan: Person nicht sicher lesbar (Personalnummer und Name)'),
     'scan_rating_unreadable': (SCAN_UNREADABLE, 'Scan: Gesamtbeurteilung bzw. Entscheid nicht lesbar'),
     # Dublette
@@ -132,8 +132,8 @@ NOTICES = {
 # stays the one of the reason.
 DETAILS = {
     # Scan: Person nicht sicher lesbar
-    'scan_pn_missing': ('scan_identity_unreadable', 'Keine Personalnummer im OCR-Text'),
-    'scan_pn_unknown': ('scan_identity_unreadable', 'Personalnummer aus dem OCR-Text nicht im Bestand'),
+    'scan_pn_missing': ('scan_identity_unreadable', 'Keine Personalnummer im Scan gelesen'),
+    'scan_pn_unknown': ('scan_identity_unreadable', 'Im Scan gelesene Personalnummer nicht im Bestand'),
     'scan_name_missing': ('scan_identity_unreadable', 'Kein gedruckter Name nach dem Formularmuster gefunden'),
     'scan_names_multiple': ('scan_identity_unreadable', 'Mehrere gedruckte Namen gefunden'),
     'scan_name_mismatch': ('scan_identity_unreadable', 'Gedruckter Name passt nicht zur Personalnummer'),
@@ -221,6 +221,8 @@ class ExistingDocument:
     source: str
     answer: str
     sha256: str
+    # Content fingerprint of the file it was taken over from, '' when unknown.
+    fingerprint: str = ''
 
 
 def decide(reason: str, **values) -> Decision:
@@ -690,16 +692,24 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
     pairs = 0
     for members in groups.values():
         primaries = {}
+        # Fingerprints of the documents already taken over for this part, per role.
+        taken_over: dict[str, set] = {}
         for member in members:
             if isinstance(member, ExistingDocument):
                 role = 'scan' if member.source != 'digital' else 'digital'
                 primaries.setdefault(role, ('existing', member.answer))
+                if member.fingerprint:
+                    taken_over.setdefault(role, set()).add(member.fingerprint)
                 continue
             decision = result[member]
             role = 'digital' if decision.source == 'digital' else 'scan'
             first = primaries.get(role, (None, ''))[0]
             if first is None:
                 primaries[role] = (member, decision.answer)
+                continue
+            if first == 'existing' and decision.fingerprint and decision.fingerprint in taken_over.get(role, ()):
+                # A copy of what was taken over already, sent again.
+                result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
                 continue
             if first != 'existing' and decision.fingerprint == result[first].fingerprint:
                 result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
@@ -725,9 +735,15 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
     return result, pairs
 
 
-def existing_documents(db, exclude_ids=()) -> list[ExistingDocument]:
-    """Current returned documents outside the batch, with source and answer."""
+def existing_documents(db, exclude_ids=(), fingerprints=None) -> list[ExistingDocument]:
+    """Current returned documents outside the batch, with source and answer.
+
+    ``fingerprints`` maps document ids to the content fingerprint of the
+    file they were taken over from, where the caller knows it; a copy sent
+    again is then a duplicate instead of a competing version.
+    """
     excluded = set(exclude_ids)
+    fingerprints = fingerprints or {}
     documents = []
     for row in db.execute("""SELECT d.id,d.case_id,d.document_kind,d.variant,d.sha256,
             c.overall_rating_code,r.source_role
@@ -740,5 +756,6 @@ def existing_documents(db, exclude_ids=()) -> list[ExistingDocument]:
         answer = row['overall_rating_code'] if row['document_kind'] == 'review' else ''
         documents.append(ExistingDocument(case_id=row['case_id'], part_kind=row['document_kind'],
                                           source='digital' if source == 'digital' else 'scan_readable',
-                                          answer=answer or '', sha256=row['sha256']))
+                                          answer=answer or '', sha256=row['sha256'],
+                                          fingerprint=fingerprints.get(row['id'], '')))
     return documents

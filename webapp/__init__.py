@@ -121,6 +121,8 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     app.register_blueprint(hr_bp)
     from .redelivery_routes import bp as redelivery_bp
     app.register_blueprint(redelivery_bp)
+    from .return_rule_routes import bp as return_rules_bp
+    app.register_blueprint(return_rules_bp)
 
     @app.after_request
     def retain_action_filters(response):

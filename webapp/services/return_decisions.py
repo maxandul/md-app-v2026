@@ -76,42 +76,48 @@ ERROR_CODES = {
     'stored_analysis_invalid': 'Gespeicherte Auswertung des Eingangs fehlt oder ist ungültig',
     'rules_failed': 'Regeln technisch nicht anwendbar',
 }
+# Texts for HR: plain language, what happened and, where needed, what to do.
 APPLY_CODES = {
     'applied': 'Übernommen',
-    'settled_duplicate': 'Inhaltlich gleich wie eine frühere Übernahme; als Dublette erledigt',
-    'not_accepted': 'Ausgang ist nicht «Angenommen»',
-    'not_pending': 'Eingang ist nicht mehr offen',
-    'no_decision': 'Kein aktueller Entscheid gespeichert',
-    'decision_changed': 'Entscheid hat sich seit der Auswertung geändert und wurde neu gespeichert',
-    'pair_not_automatic': 'PDF und Scan desselben Gesprächsteils: noch nicht automatisch übernehmbar',
-    'draft': 'Prüfentwurf vorhanden: nicht automatisch übernehmbar',
-    'dismissed': 'Zurückgestellt: nicht automatisch übernehmbar',
-    'existing_version': 'Für den Gesprächsteil besteht bereits eine aktuelle Fassung: nicht automatisch übernehmbar',
-    'goal_source': 'Eingang wird als Zielquelle bearbeitet: nicht automatisch übernehmbar',
-    'forwarded': 'An die Postfachbetreuung übergeben: nicht automatisch übernehmbar',
-    'feedback_unclassified': 'Gespeicherte Auswertung nennt kein Feedback: nicht automatisch übernehmbar',
-    'no_cycle': 'Kein Durchlauf für das Jahr des neuen Gesprächsteils',
-    'part_manager_unclear': 'Vorgesetzte Person für den neuen Gesprächsteil nicht eindeutig',
-    'part_creation_failed': 'Gesprächsteil konnte nicht angelegt werden',
-    'precondition_failed': 'Übernahme von der Prüfung der Übernahme abgelehnt; Eingang bleibt offen',
-    'not_available': 'Datenbankstand ohne Rücklaufregeln',
-    'technical_error': 'Technischer Fehler; Eingang bleibt offen',
+    'settled_duplicate': 'Gleicher Inhalt wie ein bereits übernommenes Dokument; als Dublette erledigt',
+    'not_accepted': 'Nicht eindeutig; bitte von Hand prüfen',
+    'not_pending': 'Wurde inzwischen schon erledigt',
+    'no_decision': 'Noch nicht ausgewertet',
+    'decision_changed': 'Ergebnis der Auswertung hat sich geändert; wurde neu ausgewertet',
+    'others_unevaluated': 'Andere offene Eingänge sind noch nicht ausgewertet',
+    'pair_not_automatic': 'PDF und Scan zum selben Gespräch; bitte von Hand prüfen',
+    'draft': 'Prüfung wurde von Hand begonnen; bitte dort abschliessen',
+    'dismissed': 'Zurückgestellt; bitte von Hand prüfen',
+    'existing_version': 'Für dieses Gespräch ist schon ein Dokument übernommen; bitte von Hand prüfen',
+    'goal_source': 'Wird bei der Zielnachreichung bearbeitet',
+    'forwarded': 'An die Postfachbetreuung übergeben',
+    'feedback_unclassified': 'Feedback nicht sicher erkannt; bitte von Hand prüfen',
+    'no_cycle': 'Für dieses Jahr gibt es keinen Durchlauf; bitte von Hand prüfen',
+    'part_manager_unclear': 'Vorgesetzte Person nicht eindeutig; bitte von Hand prüfen',
+    'part_creation_failed': 'Gespräch konnte nicht neu angelegt werden; bitte von Hand prüfen',
+    'precondition_failed': 'Übernahme nicht möglich; bitte von Hand prüfen',
+    'not_available': 'Die Datenbank ist noch nicht bereit; bitte die App neu starten',
+    'technical_error': 'Technischer Fehler; bitte von Hand prüfen',
+    'backup_failed': 'Datensicherung nicht möglich; nichts übernommen',
 }
 # Codes meaning «not taken over automatically in this version»; HR decides as before.
 NOT_AUTOMATIC = ('pair_not_automatic', 'draft', 'dismissed', 'existing_version', 'goal_source', 'forwarded',
                  'feedback_unclassified')
 HANDOFF_CODES = {
-    '': 'nicht versucht',
-    'staged': 'im Personaldossier abgelegt (Roboterordner)',
-    'signature_required': 'Ablage gesperrt, bis die Unterschriften geklärt sind (D/E)',
-    'handoff_failed': 'Ablage fehlgeschlagen; Übernahme bleibt bestehen',
+    '': 'nicht bereitgestellt',
+    'staged': 'im Personaldossier-Ausgang bereitgestellt',
+    'signature_required': 'noch nicht bereitgestellt: bei D oder E zuerst die Unterschriften prüfen',
+    'handoff_failed': 'Bereitstellung fehlgeschlagen; die Übernahme gilt trotzdem',
 }
 SETTLE_CODES = {
     'settled_duplicate': 'Als Dublette erledigt',
-    'settled_not_md': 'Als kein MD-Dokument ausgeschlossen',
-    'not_settleable': 'Ausgang ist weder Dublette noch kein MD-Dokument',
-    'original_unknown': 'Das gleichlautende Original ist nicht auffindbar; Eingang bleibt offen',
+    'settled_not_md': 'Als «kein MD-Dokument» erledigt',
+    'not_settleable': 'Weder Dublette noch Dokument ohne MD-Formular',
+    'original_unknown': 'Das Original zur Dublette ist nicht auffindbar; bitte von Hand prüfen',
 }
+# Stored results after which an accepted intake is still taken over by a batch:
+# nothing tried yet, or a condition that has passed since.
+RETRY_CODES = ('', 'decision_changed', 'others_unevaluated')
 # Reason confirm_import requires when the submitting manager differs from the part.
 MANAGER_DIFFERS_REASON = ('Automatisch übernommen (Rücklaufregeln): eingereicht von einer anderen Führungskraft '
                           'als im Bestand. Der Gesprächsteil ist auch ohne Führungskraft eindeutig.')
@@ -124,6 +130,8 @@ CONTENT_GROUPS = ('narratives', 'assessments', 'performance_goals', 'development
 DECISION_FIELDS = ('outcome', 'reason', 'detail', 'document_type', 'source', 'case_id', 'part_kind', 'rating',
                    'employment_decision', 'fingerprint', 'sha256', 'feedback_manager_pn', 'notice')
 OCR_EXTENSION = 'md_return_ocr'
+# Seconds an intake in mode «apply» may spend evaluating older open intakes first.
+STAGED_EVALUATION_BUDGET = 3
 
 
 class _Stop(Exception):
@@ -418,6 +426,17 @@ def _open_without_decision(db):
         ORDER BY w.id''', (RULES_VERSION,)).fetchall()
 
 
+def unevaluated_count(db, *, exclude: int | None = None) -> int:
+    """Open, not dismissed intakes without a current decision (see ``_open_without_decision``).
+
+    The one definition of «not evaluated yet»: no stored decision, one for
+    another file, or one of an older rules version. 0 without migration 015.
+    """
+    if not available(db):
+        return 0
+    return sum(1 for row in _open_without_decision(db) if row['id'] != exclude)
+
+
 def evaluate_pending(db, *, ocr=None, limit=None, time_budget=None) -> dict:
     """Compute missing decisions of open intakes in batches. Never raises.
 
@@ -471,9 +490,17 @@ def resolved_decisions(db) -> list[ResolvedEntry]:
         WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0 AND o.sha256=w.sha256
         ORDER BY o.import_id''')]
     raw = [decision_of(row) for row in rows]
-    resolved, _pairs = rules.resolve_batch(raw, rules.existing_documents(db))
+    existing = rules.existing_documents(db, fingerprints=_taken_over_fingerprints(db))
+    resolved, _pairs = rules.resolve_batch(raw, existing)
     return [ResolvedEntry(row['import_id'], first, decision, row)
             for row, first, decision in zip(rows, raw, resolved)]
+
+
+def _taken_over_fingerprints(db) -> dict[int, str]:
+    """Content fingerprint per official document, from the decision of the intake it came from."""
+    return {row[0]: row[1] for row in db.execute('''SELECT w.official_document_id,o.fingerprint
+        FROM word_pdf_imports w JOIN hr_return_rule_outcomes o ON o.import_id=w.id
+        WHERE w.official_document_id IS NOT NULL AND o.sha256=w.sha256 AND o.fingerprint<>'' ''')}
 
 
 def _resolved_one(db, import_id: int) -> ResolvedEntry | None:
@@ -510,9 +537,11 @@ def _record_result(db, import_id: int, code: str, *, handoff_code: str = '', doc
     """Store the result of a takeover at the decision; never raises."""
     try:
         with db:
+            # A takeover already recorded stays recorded (e.g. a second window that lost the race).
             db.execute('''UPDATE hr_return_rule_outcomes SET applied=?,apply_code=?,handoff_code=?,
-                applied_document_id=?,applied_at=? WHERE import_id=?''',
-                       (int(code == 'applied'), code, handoff_code, document_id, now(), import_id))
+                applied_document_id=?,applied_at=? WHERE import_id=? AND (applied=0 OR ?)''',
+                       (int(code == 'applied'), code, handoff_code, document_id, now(), import_id,
+                        int(code == 'applied')))
     except Exception:
         _rollback(db)
 
@@ -595,6 +624,10 @@ def _apply(db, import_id, *, handoff_dir, user_id, people) -> ApplyResult:
     record = _record(db, import_id)
     if not record or record['sha256'] != item['sha256'] or record['rules_version'] != RULES_VERSION:
         return ApplyResult(import_id, 'no_decision')
+    if unevaluated_count(db, exclude=import_id):
+        # Rules between returns need every open intake; fail closed until all are evaluated.
+        _record_result(db, import_id, 'others_unevaluated')
+        return ApplyResult(import_id, 'others_unevaluated')
     people = people or candidates_module.PersonDirectory(db)
     fresh = _fresh_decision(db, item, record, people)
     if not _same(fresh, decision_of(record)):
@@ -960,6 +993,13 @@ class BatchResult:
     counts: dict
     handoff_counts: dict
     backup: str = ''
+    # Accepted intakes still to be tried (only with ``only_ready``; else 0).
+    remaining: int = 0
+
+
+def ready_for_takeover(entry: ResolvedEntry) -> bool:
+    """Accepted, and no earlier attempt ended with a fixed reason against a takeover."""
+    return entry.decision.outcome == rules.ACCEPTED and (entry.record.get('apply_code') or '') in RETRY_CODES
 
 
 def _app_backup(db) -> str:
@@ -974,24 +1014,41 @@ def _app_backup(db) -> str:
     return result['filename']
 
 
-def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup=None) -> BatchResult:
+def _targets(db, only_ready: bool) -> list[int]:
+    check = ready_for_takeover if only_ready else (lambda entry: entry.decision.outcome == rules.ACCEPTED)
+    return [entry.import_id for entry in resolved_decisions(db) if check(entry)]
+
+
+def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup=None, time_budget=None,
+                       only_ready=False) -> BatchResult:
     """Take over all open accepted intakes; counts per result code. Never raises.
 
     Before the first writing step a backup is made (``backup``: a callable
     returning a name; by default the app's own backup when an app context
     exists). When the backup fails or cannot be made, nothing is taken over.
+    Nothing is taken over either while open intakes are not evaluated yet
+    (``others_unevaluated``): the rules between returns need all of them.
+
+    ``limit`` and ``time_budget`` (seconds, checked between intakes) end a
+    batch early; ``only_ready`` skips intakes an earlier attempt already
+    stopped with a fixed reason, so that a run in several batches tries
+    each intake once and ``remaining`` counts what is left.
     """
+    started = time.monotonic()
     counts: dict[str, int] = {}
     handoffs: dict[str, int] = {}
     try:
-        targets = [entry.import_id for entry in resolved_decisions(db) if entry.decision.outcome == rules.ACCEPTED]
+        targets = _targets(db, only_ready)
+        unevaluated = unevaluated_count(db)
     except Exception:
         _rollback(db)
         return BatchResult({'technical_error': 1}, {})
-    if limit is not None:
-        targets = targets[:limit]
     if not targets:
         return BatchResult({}, {})
+    if unevaluated:
+        return BatchResult({'others_unevaluated': len(targets)}, {}, remaining=len(targets) if only_ready else 0)
+    if limit is not None:
+        targets = targets[:limit]
     backup_name = ''
     try:
         if backup is not None:
@@ -1007,11 +1064,19 @@ def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup
         return BatchResult({'backup_failed': len(targets)}, {}, 'failed')
     people = candidates_module.PersonDirectory(db)
     for import_id in targets:
+        if time_budget is not None and counts and time.monotonic() - started >= time_budget:
+            break
         result = apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people)
         counts[result.code] = counts.get(result.code, 0) + 1
         if result.handoff_code:
             handoffs[result.handoff_code] = handoffs.get(result.handoff_code, 0) + 1
-    return BatchResult(counts, handoffs, backup_name)
+    remaining = 0
+    if only_ready:
+        try:
+            remaining = len(_targets(db, True))
+        except Exception:
+            _rollback(db)
+    return BatchResult(counts, handoffs, backup_name, remaining)
 
 
 def _duplicate_original(db, entry: ResolvedEntry, entries: list[ResolvedEntry]):
@@ -1019,8 +1084,8 @@ def _duplicate_original(db, entry: ResolvedEntry, entries: list[ResolvedEntry]):
 
     Same file: the current official document with that file (its intake, if
     it came as a PDF). Same content: the earlier open intake of the same
-    part and source with the same content; by the rules between returns a
-    copy is a duplicate only while that one is still in the batch.
+    part and source with the same content, else the intake the current
+    document of that part was taken over from.
     """
     decision = entry.decision
     if decision.reason == 'duplicate_file':
@@ -1038,6 +1103,15 @@ def _duplicate_original(db, entry: ResolvedEntry, entries: list[ResolvedEntry]):
         if (raw.case_id, raw.part_kind) == (decision.case_id, decision.part_kind) and \
                 ('digital' if raw.source == 'digital' else 'scan') == role and raw.fingerprint == decision.fingerprint:
             return other.import_id, True
+    if decision.fingerprint:
+        # A copy of a document taken over already.
+        row = db.execute('''SELECT w.id FROM word_pdf_imports w
+            JOIN hr_return_rule_outcomes o ON o.import_id=w.id
+            JOIN official_documents d ON d.id=w.official_document_id
+            WHERE d.case_id=? AND d.document_kind=? AND d.is_current=1 AND o.sha256=w.sha256 AND o.fingerprint=?
+            ORDER BY w.id LIMIT 1''', (decision.case_id, decision.part_kind, decision.fingerprint)).fetchone()
+        if row:
+            return row['id'], True
     return None, False
 
 
@@ -1056,6 +1130,42 @@ def settle(db, import_id: int, *, user_id=None) -> ApplyResult:
         logger.error('Automatisches Erledigen technisch fehlgeschlagen (%s)', type(error).__name__)
         _record_result(db, import_id, 'technical_error')
         return ApplyResult(import_id, 'technical_error')
+
+
+SETTLEABLE = (rules.DUPLICATE, rules.NOT_MD)
+
+
+def settleable(entry: ResolvedEntry) -> bool:
+    """A duplicate or a document without MD form that no earlier attempt stopped."""
+    return entry.decision.outcome in SETTLEABLE and (entry.record.get('apply_code') or '') in RETRY_CODES
+
+
+def settle_all(db, *, user_id=None, time_budget=None, limit=None) -> dict:
+    """Settle every open duplicate and document without MD form, in batches. Never raises.
+
+    Returns ``{'counts': {code: n}, 'remaining': n}``; an intake an attempt
+    could not settle keeps its code and is not tried again.
+    """
+    started = time.monotonic()
+    counts: dict[str, int] = {}
+    try:
+        targets = [entry.import_id for entry in resolved_decisions(db) if settleable(entry)]
+    except Exception:
+        _rollback(db)
+        return {'counts': {'technical_error': 1}, 'remaining': 0}
+    for index, import_id in enumerate(targets):
+        if limit is not None and index >= limit:
+            break
+        if time_budget is not None and counts and time.monotonic() - started >= time_budget:
+            break
+        code = settle(db, import_id, user_id=user_id).code
+        counts[code] = counts.get(code, 0) + 1
+    try:
+        remaining = sum(1 for entry in resolved_decisions(db) if settleable(entry))
+    except Exception:
+        _rollback(db)
+        remaining = 0
+    return {'counts': counts, 'remaining': remaining}
 
 
 def _settle(db, import_id, *, user_id) -> ApplyResult:
@@ -1136,6 +1246,9 @@ def on_staged(db, import_id: int, *, setting: str | None = None, handoff_dir=Non
         store_evaluation(db, import_id, evaluate_import(db, row, ocr=reader))
         if setting != 'apply':
             return None
+        if unevaluated_count(db):
+            # A small rest of older intakes is evaluated here; a larger one stops the takeover.
+            evaluate_pending(db, ocr=reader, time_budget=STAGED_EVALUATION_BUDGET)
         return apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=_current_user_id())
     except Exception as error:
         _rollback(db)

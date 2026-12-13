@@ -1,0 +1,15 @@
+<section class="content-card" id="ergebnis" aria-labelledby="ergebnis-title"><h2 id="ergebnis-title">Ergebnis der Auswertung</h2>
+{% if rules_result %}<div class="message message--success" role="status"><strong>Übernahme beendet.</strong>{% for line in rules_result.lines %} {{ line }}{% endfor %}{% if rules_result.backup and rules_result.backup!='failed' %} Datensicherung: {{ rules_result.backup }}{% endif %}</div>{% endif %}
+{% if rules_settle_result %}<div class="message message--success" role="status"><strong>Erledigen beendet.</strong>{% for line in rules_settle_result %} {{ line }}{% endfor %}</div>{% endif %}
+{% if rules.run %}
+<p><strong>{{ rules.run.text }}</strong></p>
+<form action="{{ url_for('return_rules.apply_continue') }}" method="post" data-auto-continue><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="run_id" value="{{ rules.run.id }}"><button class="button button--primary">Weiter</button></form>
+<p class="muted">Die Seite macht automatisch weiter. Bitte das Fenster offen lassen.</p>
+{% else %}
+<p>{{ rules.count_text or 'Keine offenen Eingänge.' }}</p>
+{% if rules.unevaluated %}<p>{{ rules.texts.unevaluated }}</p><form action="{{ url_for('return_rules.evaluate') }}" method="post"{% if rules_continue=='auswerten' %} data-auto-continue{% endif %}><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><button class="button">{{ 'Weiter auswerten' if rules_continue=='auswerten' else 'Jetzt auswerten' }}</button></form>{% if rules_continue=='auswerten' %}<p class="muted">Die Seite macht automatisch weiter. Bitte das Fenster offen lassen.</p>{% endif %}{% endif %}
+{% if rules_confirm %}<div class="info-box"><p>{{ rules.texts.confirm }}</p><form action="{{ url_for('return_rules.apply_start') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><button class="button button--primary">Ja, übernehmen</button> <a class="button" href="{{ url_for('main.returns_overview',tab='documents',cycle_id='',_anchor='ergebnis') }}">Abbrechen</a></form></div>
+{% elif rules.ready %}<p><a class="button button--primary" href="{{ url_for('main.returns_overview',tab='documents',bestaetigen=1,cycle_id='',_anchor='ergebnis') }}">{{ rules.texts.apply }}</a></p>{% endif %}
+{% if rules.settleable %}<form action="{{ url_for('return_rules.settle') }}" method="post"{% if rules_continue=='erledigen' %} data-auto-continue{% endif %}><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">{% if rules_continue=='erledigen' %}<input type="hidden" name="continue" value="1">{% endif %}<button class="button">{{ rules.texts.settle }}</button></form>{% endif %}
+{% endif %}
+</section>

@@ -223,9 +223,12 @@ Durchlauf jetzt eintreffen.
 
 ### Phase 1 – Rückläufe ohne Einzelprüfung
 
-- [ ] **Trockenlauf:** Die bereits eingegangenen Dokumente nach den neuen Regeln
-      auswerten, ohne etwas zu ändern. Ergebnis: Anzahl je Ausgang und je Grund,
-      ohne Personendaten. Das zeigt die tatsächliche Automatikquote am Arbeitsplatz.
+- [x] **Trockenlauf bauen:** `MD-Trockenlauf.bat` wertet die bereits eingegangenen
+      Dokumente nach den neuen Regeln aus, ohne etwas zu ändern. Die Regeln stehen in
+      `webapp/services/return_rules.py` und werden für die Automatik wiederverwendet.
+- [ ] **Trockenlauf am Arbeitsplatz ausführen** und die Zusammenfassung auswerten.
+      Das zeigt die tatsächliche Automatikquote und entscheidet die offenen
+      Regelfragen unten.
 - [ ] Regeln auf die drei Ausgänge umstellen; Zeitraum und Gesprächsdatum immer normalisieren.
 - [ ] Automatik standardmässig an, in der Einrichtung schaltbar.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
@@ -241,6 +244,28 @@ Datenbank und die gespeicherten Originale nur lesend. Es ordnet jeden bisherigen
 nach den neuen Regeln einem Ausgang zu und schreibt eine Zusammenfassung: Anzahl je
 Dokumentart, je Ausgang und je Grund, dazu den Anteil lesbarer und nicht lesbarer Scans.
 Die Zusammenfassung enthält keine Namen, Personalnummern oder Dateinamen.
+
+Start: `MD-Trockenlauf.bat` doppelklicken; die App darf geöffnet bleiben. Das Ergebnis
+liegt in `instance/trockenlauf/`. Weitergegeben wird nur
+`Trockenlauf_Zusammenfassung_<Zeitstempel>.txt`; die Datei
+`Trockenlauf_Details_NUR_LOKAL_<Zeitstempel>.csv` enthält Dateinamen und bleibt lokal.
+Die wichtigste Zahl ist der Vergleich mit den bisherigen Handentscheiden: wie oft der
+Trockenlauf denselben Gesprächsteil wählt wie HR und wie oft einen anderen.
+
+**Offene Regelfragen, die der Trockenlauf mit Zahlen beantwortet:**
+
+- *Andere Führungskraft:* Passt der Gesprächsteil, das Formular nennt aber eine andere
+  Führungskraft als der Bestand, gilt das heute als «Zuordnen» (`manager_mismatch`).
+  Bei vielen Führungswechseln wäre das zu streng.
+- *Beurteilung nicht erkannt:* Findet das Programm das Beurteilungsfeld in einem
+  digitalen PDF nicht, gilt das heute als «Nachfordern» (`rating_not_recognized`).
+  Ist die Zahl hoch, liegt es am Formularlayout und nicht an den Führungskräften;
+  dann darf daraus keine Nachforderung werden.
+- *Scans:* Ein Scan gilt nur als lesbar, wenn Personalnummer und gedruckter Name zur
+  selben Person passen und die Beurteilung im Text steht. Die Erkennung ist nur mit
+  erfundenen Scans geprüft; der Anteil «Scan nicht lesbar» zeigt, ob das reicht.
+- *Gesprächsteil neu anlegen:* Ein Rückblick ohne bestehenden Gesprächsteil gilt als
+  angenommen, wenn genau eine Anstellung passt.
 
 ### Phase 2 – Erinnern und SAP-Datei
 

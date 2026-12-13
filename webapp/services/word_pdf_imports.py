@@ -25,28 +25,9 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
         return existing['id'], True
     if connection.execute('SELECT id FROM official_documents WHERE sha256=?',(digest,)).fetchone():
         raise ValueError('Dieses PDF wurde bereits als offizielles Dokument importiert.')
-    from .word_feedback import is_feedback, inspect_feedback
-    inspection = inspect_pdf(path)
     if connection.execute('SELECT id FROM feedback_submissions WHERE sha256=?',(digest,)).fetchone():
         raise ValueError('Dieses Feedback wurde bereits über das Datenblockverfahren importiert.')
-    parsed = inspect_feedback(path, filename) if inspection.data.get('document','').upper()=='FEEDBACK' or is_feedback(inspection.text, filename) else inspect_word_pdf(path)
-    from .return_review import available as return_model
-    if return_model(connection) and inspection.data.get('document','').upper() in ('RUECKBLICK','AUSBLICK'):
-        # Retain the legacy intake via the same explicit review; a data block
-        # alone is not a validated form profile for automatic acceptance.
-        block=inspection.data
-        parsed['data'].update({k:block[k] for k in ('pn','manager_pn','ans','period_start','period_end','dialog_date','rating') if k in block})
-        parsed['data']['document_kind']='review' if block['document'].upper()=='RUECKBLICK' else 'outlook'
-        parsed['scope']=block.get('scope','')
-        parsed['issues'].append('Frühere Arbeitsmappenfassung: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
-    if parsed.get('data', {}).get('document_kind') != 'feedback':
-        from .return_identity import supplement_identity, check_form_name, check_multiple_people
-        check_form_name(connection, parsed)
-        if parsed.get('form_name_hint'):
-            from .pdf_validation import validate_format
-            validate_format(path, parsed)
-        supplement_identity(parsed, filename)
-        check_multiple_people(parsed)
+    parsed = analyse_pdf(connection, path, filename=filename)
     directory.mkdir(parents=True,exist_ok=True)
     stored=directory/(digest+'-'+uuid.uuid4().hex[:12]+'.pdf')
     try:
@@ -68,6 +49,31 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
         if enabled():
             process_new(connection, import_id, handoff_dir=auto_handoff_dir)
     return import_id, False
+
+
+def analyse_pdf(connection, path: Path, *, filename: str) -> dict:
+    """Read-only intake analysis of one PDF; reads master data, writes nothing."""
+    from .word_feedback import is_feedback, inspect_feedback
+    inspection = inspect_pdf(path)
+    parsed = inspect_feedback(path, filename) if inspection.data.get('document','').upper()=='FEEDBACK' or is_feedback(inspection.text, filename) else inspect_word_pdf(path)
+    from .return_review import available as return_model
+    if return_model(connection) and inspection.data.get('document','').upper() in ('RUECKBLICK','AUSBLICK'):
+        # Retain the legacy intake via the same explicit review; a data block
+        # alone is not a validated form profile for automatic acceptance.
+        block=inspection.data
+        parsed['data'].update({k:block[k] for k in ('pn','manager_pn','ans','period_start','period_end','dialog_date','rating') if k in block})
+        parsed['data']['document_kind']='review' if block['document'].upper()=='RUECKBLICK' else 'outlook'
+        parsed['scope']=block.get('scope','')
+        parsed['issues'].append('Frühere Arbeitsmappenfassung: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
+    if parsed.get('data', {}).get('document_kind') != 'feedback':
+        from .return_identity import supplement_identity, check_form_name, check_multiple_people
+        check_form_name(connection, parsed)
+        if parsed.get('form_name_hint'):
+            from .pdf_validation import validate_format
+            validate_format(path, parsed)
+        supplement_identity(parsed, filename)
+        check_multiple_people(parsed)
+    return parsed
 
 
 def matching_cases(connection, data):

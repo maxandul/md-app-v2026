@@ -1,0 +1,528 @@
+"""Exception-based rules for incoming returns: one outcome per document.
+
+The rules only read. They never create parts, import data, move files or
+record a decision, so the same functions serve a dry run against real data
+and, later, the live automation.
+
+Every result carries a fixed reason code with a fixed German text. Messages
+of underlying exceptions are never passed on: some of them contain names or
+personnel numbers.
+
+Outcomes:
+
+* ``accepted``        clearly assigned; the rating (regular review), the
+                      employment decision (probation review) or an explicit
+                      "not conducted" is present. Outlook and feedback only
+                      need the clear assignment.
+* ``request``         clearly assigned, but rating or decision is missing.
+* ``assign``          not clearly assignable or contradictory.
+* ``scan_unreadable`` image PDF whose text does not allow a safe reading.
+* ``duplicate``       same file or same content as another return.
+* ``not_md``          no MD form recognised.
+* ``file_error``      stored original missing, changed or unreadable.
+
+Deliberately *not* a reason to stop: missing, implausible or contradictory
+review period; missing or implausible conversation date; unreadable optional
+answers, goals and free text; rating D or E; an unvalidated form layout; a
+misleading file name when the form itself identifies the person.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import hashlib
+import json
+import re
+
+from .return_assignment import candidates, received_part_match
+from .word_pdf_imports import matching_cases
+
+
+ACCEPTED = 'accepted'
+REQUEST = 'request'
+ASSIGN = 'assign'
+SCAN_UNREADABLE = 'scan_unreadable'
+DUPLICATE = 'duplicate'
+NOT_MD = 'not_md'
+FILE_ERROR = 'file_error'
+
+OUTCOMES = {
+    ACCEPTED: 'Angenommen',
+    REQUEST: 'Nachfordern',
+    ASSIGN: 'Zuordnen',
+    SCAN_UNREADABLE: 'Scan nicht lesbar',
+    DUPLICATE: 'Dublette',
+    NOT_MD: 'Kein MD-Dokument / nicht einzuordnen',
+    FILE_ERROR: 'Datei fehlt oder defekt',
+}
+
+DOCUMENT_TYPES = {
+    'review': 'Rückblick',
+    'probation_review': 'Probezeitrückblick',
+    'outlook': 'Ausblick',
+    'feedback': 'Feedback',
+    'unknown': 'unbekannt',
+}
+
+SOURCES = {
+    'digital': 'digitales PDF',
+    'scan_readable': 'Scan lesbar',
+    'scan_unreadable': 'Scan nicht lesbar',
+    'none': 'nicht bestimmbar',
+}
+
+# Fixed reason codes. The text never contains data from a document.
+REASONS = {
+    # Angenommen
+    'accepted_rating': (ACCEPTED, 'Eindeutig zugeordnet, Gesamtbeurteilung vorhanden'),
+    'accepted_decision': (ACCEPTED, 'Eindeutig zugeordnet, Entscheid zur Weiterbeschäftigung vorhanden'),
+    'accepted_not_conducted': (ACCEPTED, 'Eindeutig zugeordnet, Gespräch ausdrücklich nicht durchgeführt'),
+    'accepted_outlook': (ACCEPTED, 'Ausblick eindeutig zugeordnet'),
+    'accepted_feedback': (ACCEPTED, 'Feedback eindeutig einer Führungskraft und einem Durchlauf zugeordnet'),
+    'accepted_rating_from_pdf': (ACCEPTED, 'Scan ohne lesbare Beurteilung; Angaben aus dem PDF desselben Gesprächsteils'),
+    'accepted_rating_from_scan': (ACCEPTED, 'PDF ohne Beurteilung; Angaben aus dem lesbaren Scan desselben Gesprächsteils'),
+    # Nachfordern
+    'rating_missing': (REQUEST, 'Gesamtbeurteilung nicht ausgefüllt'),
+    'rating_not_recognized': (REQUEST, 'Gesamtbeurteilung im Formular nicht gefunden oder unbekannter Wert'),
+    'decision_missing': (REQUEST, 'Entscheid zur Weiterbeschäftigung fehlt oder ist nicht eindeutig'),
+    # Zuordnen
+    'identity_conflict': (ASSIGN, 'Name und Personalnummer verweisen auf verschiedene Personen'),
+    'multiple_people': (ASSIGN, 'Dokument enthält Unterlagen mehrerer Personen'),
+    'multiple_document_kinds': (ASSIGN, 'Rückblick und Ausblick im selben Dokument'),
+    'pn_missing': (ASSIGN, 'Personalnummer nicht lesbar und Name nicht eindeutig'),
+    'pn_filename_only': (ASSIGN, 'Personalnummer nur aus dem Dateinamen, vom Formular nicht bestätigt'),
+    'person_unknown': (ASSIGN, 'Personalnummer nicht im Bestand'),
+    'multiple_parts': (ASSIGN, 'Mehrere passende Gesprächsteile oder Anstellungen'),
+    'manager_mismatch': (ASSIGN, 'Passender Gesprächsteil, aber eingereicht von einer anderen Führungskraft'),
+    'part_not_open': (ASSIGN, 'Gesprächsteil besteht, ist aber entfallen, aufgehoben oder nicht aktiv'),
+    'no_matching_part': (ASSIGN, 'Kein passender Gesprächsteil und keine eindeutige Anstellung'),
+    'entry_date_missing': (ASSIGN, 'Eintrittsdatum einer möglichen Anstellung fehlt'),
+    'not_conducted_contradiction': (ASSIGN, 'Als nicht durchgeführt markiert, aber Beurteilung oder Entscheid ausgefüllt'),
+    'competing_version': (ASSIGN, 'Weitere, inhaltlich abweichende Fassung für denselben Gesprächsteil'),
+    'rating_conflict': (ASSIGN, 'PDF und Scan desselben Gesprächsteils weichen in Beurteilung oder Entscheid ab'),
+    'feedback_manager_unclear': (ASSIGN, 'Führungskraft des Feedbacks fehlt, ist unbekannt oder widersprüchlich'),
+    'feedback_cycle_unclear': (ASSIGN, 'Durchlauf des Feedbacks nicht eindeutig'),
+    'evaluation_error': (ASSIGN, 'Automatische Auswertung nicht möglich'),
+    # Scan nicht lesbar
+    'scan_no_text': (SCAN_UNREADABLE, 'Bild-PDF ohne auswertbaren Text'),
+    'scan_identity_unreadable': (SCAN_UNREADABLE, 'Scan: Person nicht sicher lesbar (Personalnummer und Name)'),
+    'scan_rating_unreadable': (SCAN_UNREADABLE, 'Scan: Gesamtbeurteilung bzw. Entscheid nicht lesbar'),
+    # Dublette
+    'duplicate_file': (DUPLICATE, 'Identische Datei bereits vorhanden'),
+    'duplicate_content': (DUPLICATE, 'Inhaltlich identisch mit einem anderen Eingang'),
+    # Kein MD-Dokument
+    'not_md_document': (NOT_MD, 'Kein MD-Formular erkannt'),
+    # Datei fehlt oder defekt
+    'file_missing': (FILE_ERROR, 'Original fehlt und keine gespeicherte Auswertung vorhanden'),
+    'file_changed': (FILE_ERROR, 'Original wurde nach dem Eingang verändert'),
+    'file_unreadable': (FILE_ERROR, 'Datei ist kein lesbares PDF, verschlüsselt oder beschädigt'),
+}
+
+RATING_WORDS = {
+    'vorzüglich': 'A',
+    'sehr gut': 'B',
+    'gut': 'C',
+    'genügend': 'D',
+    'ungenügend': 'E',
+}
+PLACEHOLDERS = ('klicken sie', 'klicken oder tippen', 'bitte wählen')
+KIND_PATTERN = r'Mitarbeitenden[-–]Dialog\s*\(MD\)\s*[-–]\s*(Rückblick|Ausblick)'
+NAME_PATTERN = r'(?<!\w)Name:\s*([^\n]+?)\s+(?:PN|Personalnummer)\s*:'
+SCAN_RATING_PATTERN = r'Der Gesamteindruck ist\s*:?\s*(Vorzüglich|Sehr gut|Ungenügend|Genügend|Gut)\b'
+
+
+@dataclass(frozen=True)
+class Decision:
+    """Outcome of one return. Holds no names, numbers or file names."""
+
+    outcome: str
+    reason: str
+    document_type: str = 'unknown'
+    source: str = 'none'
+    case_id: str = ''
+    part_kind: str = ''
+    rating: str = ''
+    employment_decision: str = ''
+    layout_validated: bool = False
+    creates_part: bool = False
+    fingerprint: str = ''
+    sha256: str = ''
+
+    @property
+    def outcome_text(self) -> str:
+        return OUTCOMES[self.outcome]
+
+    @property
+    def reason_text(self) -> str:
+        return REASONS[self.reason][1]
+
+    @property
+    def answer(self) -> str:
+        """The value that decides acceptance: rating or employment decision."""
+        return self.rating or self.employment_decision
+
+
+@dataclass(frozen=True)
+class ExistingDocument:
+    """A current official document that does not stem from the evaluated batch."""
+
+    case_id: str
+    part_kind: str
+    source: str
+    answer: str
+    sha256: str
+
+
+def decide(reason: str, **values) -> Decision:
+    return Decision(outcome=REASONS[reason][0], reason=reason, **values)
+
+
+def _normalise_name(value: str) -> str:
+    return ' '.join(re.findall(r'\w+', value.casefold()))
+
+
+def _printed_names(text: str) -> set[str]:
+    return {_normalise_name(name) for name in re.findall(NAME_PATTERN, text or '', re.I)}
+
+
+def _person_names(row) -> tuple[str, str]:
+    first = row['first_name']
+    last = row['last_name']
+    return _normalise_name(first + ' ' + last), _normalise_name(last + ' ' + first)
+
+
+def _person(db, person_number: str):
+    return db.execute('SELECT person_number,first_name,last_name FROM persons WHERE person_number=?',
+                      (person_number,)).fetchone()
+
+
+def _people_named(db, name: str) -> list[str]:
+    return [row['person_number'] for row in db.execute('SELECT person_number,first_name,last_name FROM persons')
+            if name in _person_names(row)]
+
+
+def document_type_of(data: dict) -> str:
+    kind = data.get('document_kind')
+    if kind == 'feedback':
+        return 'feedback'
+    if kind == 'outlook':
+        return 'outlook'
+    if kind == 'review':
+        return 'probation_review' if data.get('probation') == 'ja' else 'review'
+    return 'unknown'
+
+
+def _flat(text: str) -> str:
+    return re.sub(r'\s+', ' ', (text or '').replace('\u00ad', '')).strip()
+
+
+def content_fingerprint(parsed: dict) -> str:
+    """Stable hash of the extracted content, to recognise re-sent copies."""
+    if parsed.get('source_role') == 'scan':
+        basis = {'text': _flat(parsed.get('text', ''))}
+    else:
+        goals = {key: [{k: v for k, v in goal.items() if k != 'evidence'} for goal in parsed.get(key, [])]
+                 for key in ('performance_goals', 'development_goals')}
+        basis = {'data': parsed.get('data', {}), 'narratives': parsed.get('narratives', {}),
+                 'assessments': parsed.get('assessments', {}), 'feedback': parsed.get('feedback_fields', {}),
+                 **goals}
+    encoded = json.dumps(basis, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
+
+
+def evaluate(db, parsed: dict, *, sha256: str = '') -> Decision:
+    """Decide outcome and reason for one analysed return. Reads only.
+
+    ``parsed`` is the result of ``word_pdf_imports.analyse_pdf`` (or the same
+    structure stored in ``word_pdf_imports.parsed_json``).
+    """
+    common = {'fingerprint': content_fingerprint(parsed), 'sha256': sha256}
+    data = parsed.get('data', {})
+    if data.get('document_kind') == 'feedback':
+        return _evaluate_feedback(db, parsed, common)
+    scan = parsed.get('source_role') == 'scan'
+    text = _flat(parsed.get('text', ''))
+    kinds = {kind.casefold() for kind in re.findall(KIND_PATTERN, text, re.I)}
+    if scan and data.get('document_kind') not in ('review', 'outlook'):
+        if not kinds:
+            return decide('scan_no_text', source='scan_unreadable', **common)
+    if not text:
+        return decide('scan_no_text', source='scan_unreadable', **common)
+    if len(kinds) > 1 and not data.get('document_kind'):
+        return decide('multiple_document_kinds', source='scan_unreadable' if scan else 'digital', **common)
+    if data.get('document_kind') not in ('review', 'outlook'):
+        return decide('not_md_document', source='scan_unreadable' if scan else 'digital', **common)
+    if scan:
+        return _evaluate_scan(db, parsed, common)
+    return _evaluate_digital(db, parsed, common)
+
+
+def _evaluate_digital(db, parsed: dict, common: dict) -> Decision:
+    data = dict(parsed['data'])
+    base = {'document_type': document_type_of(data), 'source': 'digital',
+            'layout_validated': bool(parsed.get('validation', {}).get('profile')), **common}
+    if parsed.get('multiple_people'):
+        return decide('multiple_people', **base)
+    if parsed.get('identity_conflicts') or parsed.get('form_name_pn_conflict'):
+        return decide('identity_conflict', **base)
+    if not data.get('pn'):
+        return decide('pn_missing', **base)
+    person = _person(db, data['pn'])
+    if not person:
+        return decide('person_unknown', **base)
+    from_filename = parsed.get('identity_hints', {}).get('pn', {}).get('origin') == 'filename'
+    if from_filename and not (_printed_names(parsed.get('text', '')) & set(_person_names(person))):
+        return decide('pn_filename_only', **base)
+    answer = _digital_answer(parsed, data)
+    return _decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
+
+
+def _evaluate_scan(db, parsed: dict, common: dict) -> Decision:
+    """OCR of a scan is only used when its PN and printed name agree."""
+    ocr = dict(parsed.get('ocr_candidates') or parsed.get('data', {}))
+    ocr['document_kind'] = parsed['data']['document_kind']
+    ocr['probation'] = parsed['data'].get('probation', '')
+    # The OCR reading order is unreliable for the manager number.
+    ocr.pop('manager_pn', None)
+    base = {'document_type': document_type_of(ocr), 'source': 'scan_unreadable', **common}
+    if parsed.get('multiple_people'):
+        return decide('multiple_people', **base)
+    names = _printed_names(parsed.get('text', ''))
+    person = _person(db, ocr['pn']) if ocr.get('pn') else None
+    if not person or len(names) != 1:
+        return decide('scan_identity_unreadable', **base)
+    name = next(iter(names))
+    if name not in _person_names(person):
+        if any(number != ocr['pn'] for number in _people_named(db, name)):
+            return decide('identity_conflict', **base)
+        return decide('scan_identity_unreadable', **base)
+    answer = _scan_answer(parsed, ocr)
+    readable = answer['value'] or not answer['needed'] or answer['not_conducted']
+    base['source'] = 'scan_readable' if readable else 'scan_unreadable'
+    return _decide_assigned(db, ocr, parsed.get('period_original', {}), answer, base)
+
+
+def _digital_answer(parsed: dict, data: dict) -> dict:
+    kind = document_type_of(data)
+    answer = {'needed': kind in ('review', 'probation_review'), 'value': '', 'missing_reason': '',
+              'not_conducted': data.get('conducted') == 'nein', 'kind': kind}
+    if kind == 'review':
+        answer['value'] = data.get('rating', '') if data.get('rating', '') in tuple('ABCDE') else ''
+        evidence = parsed.get('field_evidence', {}).get('rating')
+        empty = evidence is not None and (not evidence.get('text', '').strip()
+                                          or evidence['text'].strip().lower().startswith(PLACEHOLDERS))
+        answer['missing_reason'] = 'rating_missing' if empty else 'rating_not_recognized'
+    elif kind == 'probation_review':
+        value = data.get('employment_continues', '')
+        answer['value'] = value if value in ('ja', 'nein') else ''
+        answer['missing_reason'] = 'decision_missing'
+    return answer
+
+
+def _scan_answer(parsed: dict, ocr: dict) -> dict:
+    kind = document_type_of(ocr)
+    answer = {'needed': kind in ('review', 'probation_review'), 'value': '', 'missing_reason': 'scan_rating_unreadable',
+              'not_conducted': ocr.get('conducted') == 'nein', 'kind': kind}
+    if kind == 'review':
+        found = {RATING_WORDS[word.casefold()] for word in
+                 re.findall(SCAN_RATING_PATTERN, _flat(parsed.get('text', '')), re.I)}
+        answer['value'] = found.pop() if len(found) == 1 else ''
+    elif kind == 'probation_review':
+        value = ocr.get('employment_continues', '')
+        answer['value'] = value if value in ('ja', 'nein') else ''
+    return answer
+
+
+def _decide_assigned(db, data: dict, period_original: dict, answer: dict, base: dict) -> Decision:
+    try:
+        part, creates, problem = find_part(db, data, period_original)
+    except ValueError:
+        # E.g. a part without a unique obligation or without its manager.
+        return decide('evaluation_error', **base)
+    if problem:
+        return decide(problem, **base)
+    kind = answer['kind']
+    values = dict(base, case_id=part['case_id'] if part else '', part_kind=data['document_kind'], creates_part=creates)
+    if kind == 'review':
+        values['rating'] = answer['value']
+    elif kind == 'probation_review':
+        values['employment_decision'] = answer['value']
+    if answer['not_conducted']:
+        if answer['value']:
+            return decide('not_conducted_contradiction', **values)
+        return decide('accepted_not_conducted', **values)
+    if kind == 'outlook':
+        return decide('accepted_outlook', **values)
+    if answer['value']:
+        return decide('accepted_rating' if kind == 'review' else 'accepted_decision', **values)
+    return decide(answer['missing_reason'], **values)
+
+
+def _years(data: dict, period_original: dict) -> set[str]:
+    years = {value[:4] for key in ('period_start', 'period_end') if (value := data.get(key, ''))}
+    years.update(match[1] for value in (period_original or {}).values()
+                 if (match := re.fullmatch(r'\d{2}\.\d{2}\.(\d{4})', value or '')))
+    return years
+
+
+def _open_parts(db, data: dict, year: str) -> list[dict]:
+    """Active, required parts of the person and document kind, by year only."""
+    query = {**data, 'period_end': f'{year}-12-31' if year else ''}
+    probation = data.get('probation') == 'ja'
+    return [part for part in matching_cases(db, query)
+            if part['active'] and part['required'] and part['event_status'] not in ('cancelled', 'no_md')
+            and (part['event_type'] == 'probation_review') == probation
+            and (not data.get('ans') or part['employment_assignment'] == data['ans'])]
+
+
+def find_part(db, data: dict, period_original: dict | None = None):
+    """Return ``(part, creates_part, problem_code)`` without writing anything.
+
+    The stated period only narrows by year. An unreadable or contradictory
+    period widens the search to all years and is accepted only when exactly
+    one open part remains.
+    """
+    years = sorted(_years(data, period_original or {}))
+    parts = {}
+    for year in years or ['']:
+        for part in _open_parts(db, data, year):
+            parts[part['case_id']] = part
+    possible = list(parts.values())
+    regular_review = data.get('document_kind') == 'review' and data.get('probation') != 'ja'
+    if len(possible) > 1 and regular_review and len(years) == 1:
+        # Existing period logic separates several parts within one year.
+        selection = {**data, 'period_end': data.get('period_end') or f'{years[0]}-12-31'}
+        try:
+            narrowed = candidates(db, selection, normalize_review=True)
+        except ValueError:
+            narrowed = []
+        if narrowed:
+            possible = narrowed
+    manager = data.get('manager_pn')
+    exact = [part for part in possible if not manager or part['manager_pn'] == manager]
+    if len(exact) == 1:
+        return exact[0], False, ''
+    if len(exact) > 1:
+        return None, False, 'multiple_parts'
+    if possible:
+        return None, False, 'manager_mismatch'
+    any_year = {**data, 'period_end': ''}
+    probation = data.get('probation') == 'ja'
+    known = [part for part in matching_cases(db, any_year)
+             if (not years or part['period_end'][:4] in years)
+             and (part['event_type'] == 'probation_review') == probation]
+    if known:
+        return None, False, 'part_not_open'
+    if data.get('document_kind') == 'review' and len(years) == 1:
+        if regular_review:
+            selection = {**data, 'period_end': data.get('period_end') or f'{years[0]}-12-31'}
+        else:
+            selection = data
+        try:
+            received_part_match(db, selection, normalize_review=regular_review)
+        except ValueError as exc:
+            # Only the fixed message is inspected; it is never passed on.
+            if 'Eintrittsdatum' in str(exc):
+                return None, False, 'entry_date_missing'
+            return None, False, 'no_matching_part'
+        return None, True, ''
+    return None, False, 'no_matching_part'
+
+
+def _evaluate_feedback(db, parsed: dict, common: dict) -> Decision:
+    base = {'document_type': 'feedback', 'source': 'digital', **common}
+    if not _flat(parsed.get('text', '')):
+        return decide('scan_no_text', **{**base, 'source': 'scan_unreadable'})
+    manager = parsed.get('data', {}).get('manager_pn', '')
+    if not manager or not db.execute('SELECT 1 FROM employees WHERE pn=?', (manager,)).fetchone():
+        return decide('feedback_manager_unclear', **base)
+    cycles = db.execute("""SELECT c.id,c.status,c.review_year FROM cycles c WHERE
+        EXISTS(SELECT 1 FROM dialog_cases dc WHERE dc.cycle_id=c.id AND dc.manager_pn=:pn) OR
+        EXISTS(SELECT 1 FROM reporting_lines r WHERE r.sap_import_id=c.sap_import_id AND r.manager_pn=:pn)""",
+                        {'pn': manager}).fetchall()
+    year = str(parsed.get('data', {}).get('year', '')).strip()
+    if year.isdigit():
+        cycles = [cycle for cycle in cycles if str(cycle['review_year']) == year]
+    open_cycles = [cycle for cycle in cycles if cycle['status'] != 'abgeschlossen']
+    if len(open_cycles) == 1 or len(cycles) == 1:
+        return decide('accepted_feedback', **base)
+    return decide('feedback_cycle_unclear', **base)
+
+
+def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = ()) -> tuple[list[Decision], int]:
+    """Apply the rules between returns of one intake run (or the dry run).
+
+    Order matters only for which copy counts as the first one. Returns the
+    adjusted decisions and the number of parts with both a PDF and a scan.
+    """
+    existing_hashes = {document.sha256 for document in existing}
+    result = list(decisions)
+    for index, decision in enumerate(result):
+        if decision.sha256 and decision.sha256 in existing_hashes:
+            result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_file')
+    groups: dict[tuple[str, str], list] = {}
+    for document in existing:
+        groups.setdefault((document.case_id, document.part_kind), []).append(document)
+    for index, decision in enumerate(result):
+        if decision.case_id and decision.outcome in (ACCEPTED, REQUEST, SCAN_UNREADABLE):
+            groups.setdefault((decision.case_id, decision.part_kind), []).append(index)
+    seen_feedback = set()
+    for index, decision in enumerate(result):
+        if decision.document_type == 'feedback' and decision.outcome == ACCEPTED:
+            if decision.fingerprint in seen_feedback:
+                result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_content')
+            seen_feedback.add(decision.fingerprint)
+    pairs = 0
+    for members in groups.values():
+        primaries = {}
+        for member in members:
+            if isinstance(member, ExistingDocument):
+                role = 'scan' if member.source != 'digital' else 'digital'
+                primaries.setdefault(role, ('existing', member.answer))
+                continue
+            decision = result[member]
+            role = 'digital' if decision.source == 'digital' else 'scan'
+            first = primaries.get(role, (None, ''))[0]
+            if first is None:
+                primaries[role] = (member, decision.answer)
+                continue
+            if first != 'existing' and decision.fingerprint == result[first].fingerprint:
+                result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content')
+                continue
+            if first != 'existing' and result[first].outcome != ACCEPTED:
+                # A later version may complete one that still needed a request.
+                primaries[role] = (member, decision.answer)
+                continue
+            result[member] = replace(decision, outcome=ASSIGN, reason='competing_version')
+        if len(primaries) < 2:
+            continue
+        pairs += 1
+        (digital, digital_answer), (scan, scan_answer) = primaries['digital'], primaries['scan']
+        batch_members = [member for member in (digital, scan) if member != 'existing']
+        if digital_answer and scan_answer and digital_answer != scan_answer:
+            for member in batch_members:
+                result[member] = replace(result[member], outcome=ASSIGN, reason='rating_conflict')
+            continue
+        if scan != 'existing' and result[scan].reason == 'scan_rating_unreadable' and digital_answer:
+            result[scan] = replace(result[scan], outcome=ACCEPTED, reason='accepted_rating_from_pdf')
+        if digital != 'existing' and result[digital].outcome == REQUEST and scan_answer:
+            result[digital] = replace(result[digital], outcome=ACCEPTED, reason='accepted_rating_from_scan')
+    return result, pairs
+
+
+def existing_documents(db, exclude_ids=()) -> list[ExistingDocument]:
+    """Current returned documents outside the batch, with source and answer."""
+    excluded = set(exclude_ids)
+    documents = []
+    for row in db.execute("""SELECT d.id,d.case_id,d.document_kind,d.variant,d.sha256,
+            c.overall_rating_code,r.source_role
+            FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id
+            LEFT JOIN hr_return_reviews r ON r.document_id=d.id
+            WHERE d.is_current=1 AND d.document_kind IN ('review','outlook') AND d.variant<>'administrative'"""):
+        if row['id'] in excluded:
+            continue
+        source = row['source_role'] or row['variant']
+        answer = row['overall_rating_code'] if row['document_kind'] == 'review' else ''
+        documents.append(ExistingDocument(case_id=row['case_id'], part_kind=row['document_kind'],
+                                          source='digital' if source == 'digital' else 'scan_readable',
+                                          answer=answer or '', sha256=row['sha256']))
+    return documents

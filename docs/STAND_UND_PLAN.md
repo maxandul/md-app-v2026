@@ -1,9 +1,11 @@
 # MD-App: Stand und Plan
 
 Stand: 13. Dezember 2026, geprüft auf `main` (`d90524c`).
-Dieses Dokument ist als **einziger Einstieg** für die Weiterarbeit gedacht. Es ersetzt
-`STATUS.md`, `docs/START_HIER_MD_App_2026.md` und `docs/RELEASEPLAN_MD_APP_2026.md`
-als Standanzeige, sobald Phase 0 erledigt ist. Die Fachregeln bleiben in
+Dieses Dokument ist der **einzige Einstieg** für die Weiterarbeit. Die früheren
+Standanzeigen `START_HIER_MD_App_2026.md` und `RELEASEPLAN_MD_APP_2026.md` liegen seit
+Phase 0 unter `docs/historisch/`; `STATUS.md` verweist nur noch hierher. Abschnitt 2
+hält den Befund vom 13. Dezember fest, der Fortschritt steht in Abschnitt 4.
+Die Fachregeln bleiben in
 [MD_App_2026_Grundlagen.md](MD_App_2026_Grundlagen.md).
 
 ## 1. Wie geprüft wurde
@@ -204,11 +206,20 @@ Durchlauf jetzt eintreffen.
 
 ### Phase 0 – Stabilisieren
 
-- [ ] Die zwei roten Tests beheben (Übungs-App mit vollständigen SAP-Spalten).
-- [ ] Branch-Schutz: Merge nach `main` nur bei grüner CI.
-- [ ] Den A-bis-Z-Durchgang als automatischen Browsertest in die CI aufnehmen.
-- [ ] Dokumentation bereinigen: dieses Dokument als Einstieg, `STATUS.md` und README
-      richtigstellen, Paket- und Etappenberichte nach `docs/historisch/` verschieben.
+- [x] Die zwei roten Tests beheben (Übungs-App mit vollständigen SAP-Spalten).
+      Suite: 724 von 724 Python-Tests und 11 von 11 JavaScript-Tests bestehen.
+- [ ] Branch-Schutz: Merge nach `main` nur bei grüner CI. Muss der Repo-Inhaber in
+      GitHub einstellen (Settings → Branches → Ruleset für `main`, Pflicht-Checks
+      `python` und `windows-startup`), sobald `main` wieder grün ist.
+- [x] Den A-bis-Z-Durchgang als automatischen Test in die CI aufnehmen:
+      `tests/test_end_to_end_walkthrough.py` folgt den echten Seiten und Formularen
+      von der Kontoerstellung bis zum Jahresabschluss. Er läuft ohne echten Browser,
+      damit er im netzwerkisolierten CI-Lauf ohne neue Abhängigkeit mitläuft;
+      JavaScript-Verhalten prüft er deshalb nicht.
+- [x] Dokumentation bereinigen: dieses Dokument als Einstieg, `STATUS.md` und README
+      richtiggestellt, 37 Paket-, Etappen-, Prüf- und Konzeptberichte nach
+      `docs/historisch/` verschoben. Die von der Hilfeseite ausgelieferten Dokumente
+      bleiben bis Phase 5 an ihrem Ort.
 
 ### Phase 1 – Rückläufe ohne Einzelprüfung
 

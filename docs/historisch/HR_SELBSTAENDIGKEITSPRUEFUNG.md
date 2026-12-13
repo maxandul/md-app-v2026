@@ -4,7 +4,7 @@ Prüfung vom 9. Oktober 2026. Lokaler Prüfstand `aad8886`, inhaltsgleich mit de
 
 ## Nachbearbeitung der Befunde
 
-Die folgende Bewertung dokumentiert den Ausgangsstand. Inzwischen wurden Einrichtung und Hilfe, vollständige Arbeitsliste, PDF-Prüfentwürfe und Zurückstellung, Filter/Seitennavigation, Erinnerungslogik, Ereigniszuordnung, begründete Nachzügler, Outlook-Wiederaufnahme, Quellenklärung und Abschlussprüfung umgesetzt. Details und verbliebene Grenzen: [HR_BETREUUNG.md](HR_BETREUUNG.md). Das ersetzt keine Windows-/Integrationsabnahme.
+Die folgende Bewertung dokumentiert den Ausgangsstand. Inzwischen wurden Einrichtung und Hilfe, vollständige Arbeitsliste, PDF-Prüfentwürfe und Zurückstellung, Filter/Seitennavigation, Erinnerungslogik, Ereigniszuordnung, begründete Nachzügler, Outlook-Wiederaufnahme, Quellenklärung und Abschlussprüfung umgesetzt. Details und verbliebene Grenzen: [HR_BETREUUNG.md](../HR_BETREUUNG.md). Das ersetzt keine Windows-/Integrationsabnahme.
 
 ## Ursprüngliches Urteil
 

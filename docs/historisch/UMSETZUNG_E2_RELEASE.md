@@ -1,8 +1,8 @@
 # E2 und Vorbereitung der neuen HR-Version
 
 **Historischer E2-Nachweis vor der Bereinigung.** Der aktuelle Einstieg ist
-[MD-Web.bat](../MD-Web.bat); die aktuelle Anleitung steht in
-[Einrichtung und Betrieb](START_NEUE_HR_VERSION.md). Frühere Starter und der
+[MD-Web.bat](../../MD-Web.bat); die aktuelle Anleitung steht in
+[Einrichtung und Betrieb](../START_NEUE_HR_VERSION.md). Frühere Starter und der
 Oberflächenschalter wurden anschliessend entfernt.
 
 Stand: 28. Oktober 2026. Arbeitsbranch: `feat/hr-e2-release-preparation`.
@@ -123,7 +123,7 @@ und Übergaben wurden isoliert erzeugt; produktive Daten waren nicht angeschloss
 ## Übergang in den Einsatz
 
 Der direkte Einstieg, Sicherung und Aktivierung stehen in
-[START_NEUE_HR_VERSION.md](START_NEUE_HR_VERSION.md). Die Programmierung und
+[START_NEUE_HR_VERSION.md](../START_NEUE_HR_VERSION.md). Die Programmierung und
 automatisierte Prüfung sind vorbereitet. Auf Wunsch des Nutzers kann der Einsatz
 vor der vollständigen separaten Abnahme beginnen; die erste Nutzung externer
 Funktionen wird begleitet. Dies ist kein Nachweis bereits erfolgter Installation

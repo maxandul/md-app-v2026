@@ -2,7 +2,7 @@
 
 **Aktueller Umsetzungsnachweis vom 28. Oktober 2026:**
 [E2 und Release-Vorbereitung](UMSETZUNG_E2_RELEASE.md),
-[Testpaket und Windows-Abnahme](START_NEUE_HR_VERSION.md).
+[Testpaket und Windows-Abnahme](../START_NEUE_HR_VERSION.md).
 Die folgenden Codebefunde beschreiben den ursprünglichen Planungsstand.
 
 Stand: 27. Oktober 2026  
@@ -210,16 +210,16 @@ Diese Fragen blockieren nicht die vorbereitende Arbeit und den Zielnachreichungs
 
 Alle Befunde beziehen sich auf die oben genannte unveränderte main-Codebasis.
 
-- [Schema](../webapp/schema.sql): Fälle, Ereignisse, Pflichten, Zielquellen, Versand und Formular-OE.
-- [Initialisierung/Migrationen](../webapp/db.py): Schemaergänzungen, Scanregel-Anpassung und Backfill.
-- [SAP-Import](../webapp/services/sap_import.py): `import_sap_workbook`, `_sync_active_flags`.
-- [Durchlaufsynchronisierung](../webapp/services/cycles.py): `synchronize_cycle_with_import`, `synchronize_open_cycles`.
-- [Routen](../webapp/routes.py): SAP-Import mit nachfolgender Synchronisierung; getrennte Ziel- und Korrektureinstiege.
-- [Ereignismodell](../webapp/services/dialog_events.py): manuelle Ereignisse und Spiegelung aus Jahresfällen.
-- [Word-Erzeugung](../webapp/services/word_packages.py): `prior_goals`, `create_word_package`.
-- [Zielauslesung](../webapp/services/goal_documents.py), [historische Quellen](../webapp/services/legacy_forms.py), [Upload-Batches](../webapp/services/goal_batches.py), [Mail-Ziele](../webapp/services/mail_goals.py).
-- [Einzelkorrekturen](../webapp/services/person_corrections.py): `prepare`, `act`.
-- [PDF-Import](../webapp/services/word_pdf_imports.py): `stage_pdf`, `matching_cases`, `_validate`, `confirm_import`.
-- [Dokumentstatus und Übergabe](../webapp/services/documents.py): `refresh_case_status`, `confirm_digital_signature`.
-- [Arbeitsübersicht](../webapp/services/cockpit.py), [Prüf-/Abschlusszustände](../webapp/services/hr_workflow.py).
-- [Postfacheingang](../webapp/services/mail_intake.py), [Outlook-Adapter](../webapp/adapters/outlook.py).
+- [Schema](../../webapp/schema.sql): Fälle, Ereignisse, Pflichten, Zielquellen, Versand und Formular-OE.
+- [Initialisierung/Migrationen](../../webapp/db.py): Schemaergänzungen, Scanregel-Anpassung und Backfill.
+- [SAP-Import](../../webapp/services/sap_import.py): `import_sap_workbook`, `_sync_active_flags`.
+- [Durchlaufsynchronisierung](../../webapp/services/cycles.py): `synchronize_cycle_with_import`, `synchronize_open_cycles`.
+- [Routen](../../webapp/routes.py): SAP-Import mit nachfolgender Synchronisierung; getrennte Ziel- und Korrektureinstiege.
+- [Ereignismodell](../../webapp/services/dialog_events.py): manuelle Ereignisse und Spiegelung aus Jahresfällen.
+- [Word-Erzeugung](../../webapp/services/word_packages.py): `prior_goals`, `create_word_package`.
+- [Zielauslesung](../../webapp/services/goal_documents.py), [historische Quellen](../../webapp/services/legacy_forms.py), [Upload-Batches](../../webapp/services/goal_batches.py), [Mail-Ziele](../../webapp/services/mail_goals.py).
+- [Einzelkorrekturen](../../webapp/services/person_corrections.py): `prepare`, `act`.
+- [PDF-Import](../../webapp/services/word_pdf_imports.py): `stage_pdf`, `matching_cases`, `_validate`, `confirm_import`.
+- [Dokumentstatus und Übergabe](../../webapp/services/documents.py): `refresh_case_status`, `confirm_digital_signature`.
+- [Arbeitsübersicht](../../webapp/services/cockpit.py), [Prüf-/Abschlusszustände](../../webapp/services/hr_workflow.py).
+- [Postfacheingang](../../webapp/services/mail_intake.py), [Outlook-Adapter](../../webapp/adapters/outlook.py).

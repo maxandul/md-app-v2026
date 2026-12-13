@@ -39,7 +39,7 @@ Layoutprüfung. Keine OCR-Zusage. Browser-Bedienbarkeit sowie Outlook/S/MIME,
 Netzwerkzugriff, Dossier-RPA und SAP-Import werden auf der Zielumgebung geprüft.
 Die Word-PDF-Warteschlange ist derzeit auf 100 sichtbare Einträge begrenzt; ein
 abgebrochener Outlook-Vorgang kann manuelle technische Klärung verlangen.
-Details: [Implementierungsstand](PLAN_B_WORD_PDF.md), [Prüfbefunde](ABLAUFPRUEFUNG_WORD_PDF.md).
+Details: [Implementierungsstand](PLAN_B_WORD_PDF.md), [Prüfbefunde](historisch/ABLAUFPRUEFUNG_WORD_PDF.md).
 
 
 ## Eigenständige HR-Betreuung

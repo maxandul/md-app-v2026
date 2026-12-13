@@ -2,7 +2,7 @@
 
 Stand: 8. Dezember 2026. Diese Anleitung beschreibt den kumulierten Umbau samt
 Importkorrekturen aus Paket 11. Die Arbeitsplatzabnahme steht noch aus.
-Abnahme und Einführung: [Releaseplan](RELEASEPLAN_MD_APP_2026.md).
+Aktueller Stand und weiteres Vorgehen: [Stand und Plan](STAND_UND_PLAN.md).
 Die neue HR-Oberfläche ist der Standard. Für den Alltag
 gibt es **MD-Web.bat**, für die einmalige Installation **INSTALL_MD.bat**.
 

@@ -18,7 +18,7 @@ Die beschriebenen Einzelprozesse reichen noch nicht als Nachweis einer übersich
 | Kurze verständliche Texte? | Führungskräfte- und Fallseiten mischen Erklärungen, Formulare und Verlauf | Status, Grund und nächste Aktion zuerst; Details bei Bedarf |
 | 1000 Mitarbeitende? | Kein Lasttest oder Nutzbarkeitstest durchgeführt | Mehrjährigen Bestand und reale Arbeitsmengen prüfen; Mitarbeiterzahl allein ist kein Skalierungsnachweis |
 
-Codebelege: [Arbeitsliste](../webapp/templates/worklist.html), [Führungskraft](../webapp/templates/manager.html), [Fall](../webapp/templates/case_detail.html), [Navigation](../webapp/templates/base.html), [Tabellensteuerung](../webapp/static/table_controls.js), [Feedback](../webapp/templates/feedback_collection.html).
+Codebelege: [Arbeitsliste](../../webapp/templates/worklist.html), [Führungskraft](../../webapp/templates/manager.html), [Fall](../../webapp/templates/case_detail.html), [Navigation](../../webapp/templates/base.html), [Tabellensteuerung](../../webapp/static/table_controls.js), [Feedback](../../webapp/templates/feedback_collection.html).
 
 ## 2. Drei Perspektiven auf dieselben Vorgänge
 

@@ -7,6 +7,7 @@ from flask import Blueprint, abort, current_app, flash, g, redirect, request, se
 
 from .auth import audit, login_required, system_admin_required
 from .db import get_db
+from .services import return_clarifications as clarifications
 from .services import return_decisions as decisions
 from .services import return_overview as overview_service
 from .services import return_runs as runs
@@ -48,6 +49,16 @@ def _limit():
 
 def _overview(**values):
     return redirect(url_for('main.returns_overview', tab='documents', cycle_id='', _anchor='ergebnis', **values))
+
+
+def _back_to_line(import_id: int, **values):
+    """Back to the same place of the list (selection, page), at the line of the intake."""
+    group = request.form.get('ausgang', overview_service.EXCEPTIONS)
+    if group != overview_service.EXCEPTIONS and group not in overview_service.GROUPS:
+        group = overview_service.EXCEPTIONS
+    page = request.form.get('rpage', 1, type=int) or 1
+    return redirect(url_for('main.returns_overview', tab='documents', cycle_id='', ausgang=group, rpage=page,
+                            _anchor=f'eingang-{import_id}', **values))
 
 
 def _exclusive(stack: ExitStack) -> bool:
@@ -101,10 +112,13 @@ def apply_start():
     db = get_db()
     if decisions.mode(db) == 'off' or not runs.available(db):
         abort(409, 'Die automatische Auswertung ist ausgeschaltet.')
+    selection = 'clarified' if request.form.get('auswahl') == 'geklaert' else 'plain'
+    if selection == 'clarified' and not clarifications.available(db):
+        abort(409, 'Die Datenbank kennt diese Funktion noch nicht. Bitte die App einmal neu starten.')
     with ExitStack() as stack:
         if not _exclusive(stack):
             return _overview()
-        run_id = runs.start(db, user_id=actor())
+        run_id = runs.start(db, user_id=actor(), selection=selection)
         return _step(db, run_id)
 
 
@@ -161,14 +175,89 @@ def settle():
     return _overview()
 
 
+@bp.post('/klaeren/<int:import_id>')
+def clarify(import_id):
+    """Note one fact HR gives in the line of an exception (nothing is taken over)."""
+    db = get_db()
+    if decisions.mode(db) == 'off' or not clarifications.available(db):
+        abort(409, 'Die automatische Auswertung ist ausgeschaltet.')
+    try:
+        decision = clarifications.store(db, import_id, request.form.get('field', ''), request.form.get('value', ''),
+                                        user_id=actor())
+    except ValueError as exc:
+        flash(str(exc), 'error')
+        return _back_to_line(import_id)
+    if decision.outcome == 'accepted':
+        flash('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». '
+              'Übernommen wird er mit «geklärte übernehmen».', 'success')
+    else:
+        flash('Vorgemerkt. Bitte die nächste Frage in derselben Zeile beantworten.', 'success')
+    return _back_to_line(import_id)
+
+
+@bp.post('/klaeren/<int:import_id>/zuruecknehmen')
+def clarify_undo(import_id):
+    db = get_db()
+    if not clarifications.available(db):
+        abort(409)
+    try:
+        removed = clarifications.clear(db, import_id, user_id=actor())
+    except ValueError as exc:
+        flash(str(exc), 'error')
+        return _back_to_line(import_id)
+    flash('Angaben zurückgenommen.' if removed else 'Es waren keine Angaben vorgemerkt.', 'success')
+    return _back_to_line(import_id)
+
+
+@bp.post('/erledigen/<int:import_id>')
+def settle_one(import_id):
+    """Close one intake from its line: a duplicate, or a document without MD form."""
+    db = get_db()
+    if decisions.mode(db) == 'off':
+        abort(409, 'Die automatische Auswertung ist ausgeschaltet.')
+    kind = request.form.get('kind', '')
+    if kind == 'duplicate':
+        result = decisions.settle(db, import_id, user_id=actor(), by_hr=True)
+    elif kind == 'not_md':
+        result = decisions.settle_not_md(db, import_id, user_id=actor())
+    else:
+        abort(400)
+    if result.code in ('settled_duplicate', 'settled_not_md'):
+        flash(decisions.SETTLE_CODES[result.code] + '.', 'success')
+    else:
+        flash(f'Nicht erledigt: {result.text}.', 'error')
+    return _back_to_line(import_id)
+
+
+@bp.post('/neu-auswerten')
+def refresh():
+    """Decide the open intakes again from their stored analysis (after a master data import)."""
+    db = get_db()
+    if decisions.mode(db) == 'off':
+        abort(409, 'Die automatische Auswertung ist ausgeschaltet.')
+    with ExitStack() as stack:
+        if not _exclusive(stack):
+            return _overview()
+        result = decisions.refresh_open(db, time_budget=_budget(), limit=_limit())
+    if result['remaining']:
+        return _overview(weiter='neu-auswerten')
+    flash('Alle offenen Eingänge sind neu ausgewertet.' if not result['failed']
+          else 'Einige Eingänge liessen sich nicht neu auswerten. Bitte später nochmals versuchen.',
+          'success' if not result['failed'] else 'error')
+    return _overview()
+
+
 def page_state(db) -> dict:
     """What the documents tab of the intake page needs of the return rules."""
     try:
         group = request.args.get('ausgang', overview_service.EXCEPTIONS)
-        data = overview_service.overview(db, group=group, page=request.args.get('rpage', 1, type=int))
+        search = {'import_id': request.args.get('suche', type=int), 'q': request.args.get('q', '')[:100]}
+        data = overview_service.overview(db, group=group, page=request.args.get('rpage', 1, type=int),
+                                         search=search if search['import_id'] else None)
     except ValueError as exc:
         abort(400, str(exc))
-    state = {'rules': data, 'rules_confirm': False, 'rules_continue': '', 'rules_result': None,
+    state = {'rules': data, 'rules_confirm': False, 'rules_confirm_clarified': False, 'rules_continue': '',
+             'rules_result': None,
              'rules_settle_result': None, 'rules_list': False}
     if data is None:
         return state
@@ -176,8 +265,10 @@ def page_state(db) -> dict:
     # another state still shows the table with the history.
     state['rules_list'] = request.args.get('pdf_status', 'pending') == 'pending' and not request.args.get('pdf_q')
     state['rules_confirm'] = request.args.get('bestaetigen') == '1' and bool(data['ready'])
+    state['rules_confirm_clarified'] = request.args.get('bestaetigen') == 'geklaert' and bool(data['clarified'])
     weiter = request.args.get('weiter', '')
-    if (weiter == 'auswerten' and data['unevaluated']) or (weiter == 'erledigen' and data['settleable']):
+    if (weiter == 'auswerten' and data['unevaluated']) or (weiter == 'erledigen' and data['settleable']) or \
+            (weiter == 'neu-auswerten' and data['refresh_pending']):
         state['rules_continue'] = weiter
     finished = runs.get(db, session.pop(RUN_SESSION_KEY, None))
     if finished and finished['finished_at']:

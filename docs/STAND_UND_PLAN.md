@@ -267,9 +267,25 @@ Durchlauf jetzt eintreffen.
       wie ein bereits übernommenes Dokument desselben Gesprächsteils gilt als Dublette
       (nicht als «weitere Fassung») und lässt sich mit dem Sammelknopf erledigen.
       Voraussetzung: Das übernommene Dokument wurde von den Regeln ausgewertet.
-- [ ] **Als Nächstes:** Prüfliste mit Lösung direkt in der Zeile (statt Umweg über die
-      Prüfseite), Nachforderungsliste, PDF/Scan-Paare, D/E ohne Unterschriftenprüfung
-      und die Ablage am Ende des Einlesevorgangs.
+- [x] **Ausnahmen in der Zeile lösen (Lieferung 2b):** Jede Ausnahme in der Prüfliste
+      zeigt eine kurze Frage mit Knöpfen (Beurteilung A–E, Ja/Nein, durchgeführt/nicht,
+      Person bestätigen oder suchen, Gesprächsteil oder Anstellung wählen, «Kein
+      MD-Dokument», «Als Dublette erledigen») sowie «Original öffnen» und «Alle Angaben».
+      Eine Wahl wird nur vorgemerkt («geklärt», Migration 017,
+      `webapp/services/return_clarifications.py`) und mit denselben Regeln neu
+      ausgewertet; übernommen wird gesammelt mit «N geklärte übernehmen» (eigener Lauf,
+      eine Datensicherung, Herkunft «von Hand», Benutzer der Klärung, Begründung «In der
+      Prüfliste geklärt: …»). Die Automatik übernimmt Geklärte nie von selbst. Eine
+      Klärung zu einer anderen Datei oder älteren Regelfassung gilt nicht mehr.
+- [x] **Neu auswerten nach Stammdaten-Import:** Nach einem abgeschlossenen
+      Stammdaten-Import werden offene Eingänge aus der gespeicherten Analyse neu
+      ausgewertet (ohne Datei, ohne Texterkennung, in Schritten); ein Fehler bricht den
+      Import nie ab. Der Rest lässt sich mit «Neu auswerten» fortsetzen.
+- [ ] Noch nicht in der Zeile: Beurteilungen widersprechen sich zwischen PDF und Scan
+      (`rating_conflict`, weiter über «Alle Angaben»), weitere Fassung, Ersetzen einer
+      übernommenen Fassung, Datei- und Rückmeldefehler.
+- [ ] **Als Nächstes:** Nachforderungsliste, PDF/Scan-Paare, D/E ohne
+      Unterschriftenprüfung und die Ablage am Ende des Einlesevorgangs.
 - [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt

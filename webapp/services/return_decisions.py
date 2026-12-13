@@ -18,6 +18,13 @@ One entry point per step, so that the intake and a later page only call:
                         existing ``confirm_import`` / ``confirm_feedback``.
 * ``settle``            closes a duplicate or a document without MD form the
                         way HR does it by hand.
+* ``refresh_open``      decides the open intakes again from their stored
+                        analysis after a change of the master data.
+
+Facts HR supplies in the list (``return_clarifications``) take the place of
+the raw decision before the rules between returns; such an intake is taken
+over only with ``apply_all_accepted(selection='clarified')``, as a takeover by
+the HR person who supplied the facts.
 * ``mode`` / ``set_mode`` the setting off / propose / apply (default off).
 
 Nothing here raises to the caller: a failure ends as a fixed code. Codes
@@ -99,6 +106,8 @@ APPLY_CODES = {
     'not_available': 'Die Datenbank ist noch nicht bereit; bitte die App neu starten',
     'technical_error': 'Technischer Fehler; bitte von Hand prüfen',
     'backup_failed': 'Datensicherung nicht möglich; nichts übernommen',
+    'clarified_pending': 'Von HR geklärt; wird mit «geklärte übernehmen» übernommen',
+    'not_clarified': 'Keine Angabe von HR vorgemerkt',
 }
 # Codes meaning «not taken over automatically in this version»; HR decides as before.
 NOT_AUTOMATIC = ('pair_not_automatic', 'draft', 'dismissed', 'existing_version', 'goal_source', 'forwarded',
@@ -122,6 +131,8 @@ RETRY_CODES = ('', 'decision_changed', 'others_unevaluated')
 MANAGER_DIFFERS_REASON = ('Automatisch übernommen (Rücklaufregeln): eingereicht von einer anderen Führungskraft '
                           'als im Bestand. Der Gesprächsteil ist auch ohne Führungskraft eindeutig.')
 NEW_PART_REASON = 'Eindeutiger PDF-Rücklauf ohne vorherigen Gesprächsauftrag (Intranet).'
+# Added to the note of a clarified takeover when the submitting manager differs from the part.
+MANAGER_DIFFERS_NOTE = 'Eingereicht von einer anderen Führungskraft als im Bestand.'
 # Form values taken into a reviewed return; for scans only the first group.
 SCAN_FORM_KEYS = ('period_start', 'period_end', 'dialog_date', 'conducted')
 FORM_KEYS = SCAN_FORM_KEYS + ('manager_pn', 'no_md_reason', 'higher_manager_requested', 'sap_current',
@@ -464,15 +475,144 @@ def evaluate_pending(db, *, ocr=None, limit=None, time_budget=None) -> dict:
     return {'evaluated': evaluated, 'remaining': len(_open_without_decision(db)), 'failed': failed}
 
 
+def _open_with_decision(db, after_id: int):
+    return db.execute('''SELECT w.*,o.import_id AS decided FROM word_pdf_imports w
+        JOIN hr_return_rule_outcomes o ON o.import_id=w.id
+        LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
+        WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0 AND o.sha256=w.sha256 AND o.rules_version=?
+          AND w.id>? ORDER BY w.id''', (RULES_VERSION, after_id)).fetchall()
+
+
+def refresh_available(db) -> bool:
+    return available(db) and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                        "AND name='hr_return_rule_refresh'").fetchone() is not None
+
+
+def refresh_pending(db) -> bool:
+    """A new evaluation after a change of the master data is not finished yet."""
+    try:
+        return refresh_available(db) and db.execute('SELECT 1 FROM hr_return_rule_refresh WHERE id=1').fetchone() \
+            is not None
+    except Exception:
+        return False
+
+
+def request_refresh(db) -> None:
+    """Mark that the open intakes must be decided again (from the first one)."""
+    if not refresh_available(db):
+        return
+    with db:
+        db.execute('INSERT OR REPLACE INTO hr_return_rule_refresh(id,last_import_id,requested_at) VALUES (1,0,?)',
+                   (now(),))
+
+
+def refresh_open(db, *, time_budget=None, limit=None) -> dict:
+    """Decide the open intakes again from their stored analysis, in batches. Never raises.
+
+    For an intake with a current decision the raw decision is computed again
+    as ``_fresh_decision`` does it (no file is read, no OCR); a changed one is
+    stored (which also clears an earlier result of a takeover attempt). The
+    decision of a current clarification of HR is computed again as well; a
+    clarification whose basis changed (other file or rules version) is
+    removed. Intakes without a current decision are left to
+    ``evaluate_pending``.
+
+    Goes on where an unfinished refresh stopped (``hr_return_rule_refresh``)
+    or starts from the first intake; stops after ``limit`` intakes or once
+    ``time_budget`` seconds have passed. Returns counts and whether intakes
+    are left (``remaining``).
+    """
+    result = {'refreshed': 0, 'changed': 0, 'remaining': False, 'failed': 0}
+    if not available(db):
+        return result
+    try:
+        from . import return_clarifications
+        started = time.monotonic()
+        tracked = refresh_available(db)
+        row = db.execute('SELECT last_import_id FROM hr_return_rule_refresh WHERE id=1').fetchone() if tracked else None
+        after = row['last_import_id'] if row else 0
+        if tracked and row is None:
+            request_refresh(db)
+        if after == 0:
+            return_clarifications.remove_stale(db)
+        people = candidates_module.PersonDirectory(db)
+        rows = _open_with_decision(db, after)
+        last = after
+        for item in rows:
+            done = result['refreshed'] + result['failed']
+            if (limit is not None and done >= limit) or \
+                    (time_budget is not None and done and time.monotonic() - started >= time_budget):
+                result['remaining'] = True
+                break
+            try:
+                record = _record(db, item['id'])
+                fresh = _fresh_decision(db, item, record, people)
+                if not _same(fresh, decision_of(record)):
+                    _store_fresh(db, item['id'], record, fresh, item, people)
+                    result['changed'] += 1
+                    record = _record(db, item['id'])
+                if return_clarifications.refresh(db, item, record, people):
+                    result['changed'] += 1
+                result['refreshed'] += 1
+            except Exception:
+                _rollback(db)
+                result['failed'] += 1
+            last = item['id']
+        if tracked:
+            with db:
+                if result['remaining']:
+                    db.execute('UPDATE hr_return_rule_refresh SET last_import_id=? WHERE id=1', (last,))
+                else:
+                    db.execute('DELETE FROM hr_return_rule_refresh WHERE id=1')
+    except Exception as error:
+        _rollback(db)
+        logger.error('Neue Auswertung der offenen Eingänge technisch fehlgeschlagen (%s)', type(error).__name__)
+        result['failed'] += 1
+    return result
+
+
+def after_master_data_change(db, *, time_budget=3) -> None:
+    """Called when a master data import is complete: decide the open intakes again. Never raises.
+
+    A short first batch runs at once; what is left is shown on the intake
+    page («Neu auswerten») and goes on there.
+    """
+    try:
+        if not refresh_available(db):
+            return
+        request_refresh(db)
+        refresh_open(db, time_budget=time_budget)
+    except Exception as error:
+        _rollback(db)
+        logger.error('Neue Auswertung nach dem Stammdaten-Import fehlgeschlagen (%s)', type(error).__name__)
+
+
 # --- Rules between the intakes ---------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class ResolvedEntry:
+    """One open intake: the decision the rules between returns start from (``raw``) and their result.
+
+    ``clarification`` is the current row of ``hr_return_rule_clarifications``
+    when HR supplied facts; ``raw`` is then the decision with these facts.
+    """
+
     import_id: int
     raw: rules.Decision
     decision: rules.Decision
     record: dict
+    clarification: dict | None = None
+
+    @property
+    def clarified(self) -> bool:
+        return self.clarification is not None
+
+    @property
+    def person_number(self) -> str:
+        if self.clarification is not None:
+            return self.clarification['decision_person']
+        return self.record.get('person_number') or ''
 
 
 def resolved_decisions(db) -> list[ResolvedEntry]:
@@ -480,7 +620,9 @@ def resolved_decisions(db) -> list[ResolvedEntry]:
 
     Built from the stored raw decisions of the open, not dismissed intakes
     (in the order of their arrival), against the current documents already
-    taken over. Nothing is parsed or read again.
+    taken over. A current clarification of HR replaces the raw decision of
+    its intake before the rules between returns. Nothing is parsed or read
+    again.
     """
     if not available(db):
         return []
@@ -489,10 +631,13 @@ def resolved_decisions(db) -> list[ResolvedEntry]:
         LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
         WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0 AND o.sha256=w.sha256
         ORDER BY o.import_id''')]
-    raw = [decision_of(row) for row in rows]
+    from . import return_clarifications
+    clarifications = return_clarifications.current(db)
+    raw = [clarifications[row['import_id']]['decision'] if row['import_id'] in clarifications else decision_of(row)
+           for row in rows]
     existing = rules.existing_documents(db, fingerprints=_taken_over_fingerprints(db))
     resolved, _pairs = rules.resolve_batch(raw, existing)
-    return [ResolvedEntry(row['import_id'], first, decision, row)
+    return [ResolvedEntry(row['import_id'], first, decision, row, clarifications.get(row['import_id']))
             for row, first, decision in zip(rows, raw, resolved)]
 
 
@@ -597,16 +742,21 @@ def _blocking_code(db, item, decision: rules.Decision) -> str:
     return ''
 
 
-def apply_accepted(db, import_id: int, *, handoff_dir=None, user_id=None, people=None) -> ApplyResult:
+def apply_accepted(db, import_id: int, *, handoff_dir=None, user_id=None, people=None,
+                   clarified: bool = False) -> ApplyResult:
     """Take over one intake whose resolved outcome is «Angenommen». Never raises.
 
     The raw decision is computed again from the stored analysis first; when
     it changed, the new one is stored and nothing is taken over. Every
     failing precondition rolls the whole takeover back (including a newly
     created part) and is stored as a fixed code; the intake stays open.
+
+    ``clarified`` selects the intakes HR clarified (taken over as HR's own,
+    ``validation_origin='manual'``, with the facts HR gave); without it only
+    intakes accepted without a clarification are taken over.
     """
     try:
-        return _apply(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people)
+        return _apply(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people, clarified=clarified)
     except Exception as error:
         _rollback(db)
         # Only the type: messages can contain names.
@@ -615,7 +765,7 @@ def apply_accepted(db, import_id: int, *, handoff_dir=None, user_id=None, people
         return ApplyResult(import_id, 'technical_error')
 
 
-def _apply(db, import_id, *, handoff_dir, user_id, people) -> ApplyResult:
+def _apply(db, import_id, *, handoff_dir, user_id, people, clarified=False) -> ApplyResult:
     if not available(db):
         return ApplyResult(import_id, 'not_available')
     item = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
@@ -639,6 +789,17 @@ def _apply(db, import_id, *, handoff_dir, user_id, people) -> ApplyResult:
         code = 'dismissed'
         _record_result(db, import_id, code)
         return ApplyResult(import_id, code)
+    if entry.clarified != clarified:
+        # A clarified intake waits for its own button; nothing is recorded.
+        return ApplyResult(import_id, 'clarified_pending' if entry.clarified else 'not_clarified')
+    if entry.clarified:
+        from . import return_clarifications
+        again, person = return_clarifications.clarified_decision(
+            db, item, record, return_clarifications.given_of(entry.clarification), people)
+        if not _same(again, entry.raw) or person != entry.clarification['decision_person']:
+            return_clarifications.update_decision(db, import_id, again, person)
+            _record_result(db, import_id, 'decision_changed')
+            return ApplyResult(import_id, 'decision_changed')
     decision = entry.decision
     if decision.outcome != rules.ACCEPTED:
         return ApplyResult(import_id, 'not_accepted')
@@ -647,8 +808,11 @@ def _apply(db, import_id, *, handoff_dir, user_id, people) -> ApplyResult:
         _record_result(db, import_id, blocking)
         return ApplyResult(import_id, blocking)
     if decision.document_type == 'feedback':
+        if entry.clarified:
+            return ApplyResult(import_id, 'not_accepted')
         return _apply_feedback(db, item, decision, handoff_dir=handoff_dir, user_id=user_id)
-    return _apply_document(db, item, record, decision, handoff_dir=handoff_dir, user_id=user_id)
+    return _apply_document(db, item, record, decision, handoff_dir=handoff_dir, user_id=user_id,
+                           clarification=entry.clarification)
 
 
 def _store_fresh(db, import_id, record, fresh: rules.Decision, item, people) -> None:
@@ -706,22 +870,38 @@ def _app_path(key: str, *parts: str):
     return None
 
 
-def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, user_id) -> ApplyResult:
+def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, user_id,
+                    clarification: dict | None = None) -> ApplyResult:
+    """Take over a document; with ``clarification`` as HR's own takeover with the facts HR gave."""
     from .word_pdf_imports import confirm_import
     parsed, _positions = _analysis_of(item, record)
     if parsed is None:
         _record_result(db, item['id'], 'technical_error')
         return ApplyResult(item['id'], 'technical_error')
+    given_codes: list[str] = []
+    if clarification is not None:
+        from . import return_clarifications
+        given_codes = return_clarifications.given_codes(clarification, decision)
+        person = clarification['decision_person']
+        assignment = clarification['assignment']
+        user_id = clarification['user_id']
+    else:
+        person, assignment = record['person_number'], ''
     db.execute('BEGIN IMMEDIATE')
     try:
-        part = _part_for(db, decision, parsed, record['person_number'])
-        reviewed = reviewed_for(db, item, parsed, decision, part, text_source=record['text_source'])
+        part = _part_for(db, decision, parsed, person, assignment=assignment)
+        reviewed = reviewed_for(db, item, parsed, decision, part, text_source=record['text_source'],
+                                given=given_codes if clarification is not None else None)
         stored = (_load_analysis(item['parsed_json']) or {}).get('data', {})
         differs = bool(stored.get('manager_pn')) and stored['manager_pn'] != part['manager_pn']
+        if clarification is not None:
+            from . import return_clarifications
+            reason = return_clarifications.note(given_codes) + (' ' + MANAGER_DIFFERS_NOTE if differs else '')
+        else:
+            reason = MANAGER_DIFFERS_REASON if differs else ''
         document_id = confirm_import(db, item['id'], reviewed=reviewed, assignment=part['employment_assignment'],
-                                     case_id=part['case_id'], historical=False,
-                                     reason=MANAGER_DIFFERS_REASON if differs else '', user_id=user_id,
-                                     validation_origin='automatic')
+                                     case_id=part['case_id'], historical=False, reason=reason, user_id=user_id,
+                                     validation_origin='manual' if clarification is not None else 'automatic')
     except _Stop as stop:
         _rollback(db)
         _record_result(db, item['id'], stop.code)
@@ -742,7 +922,7 @@ def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, 
         with db:
             _audit(db, user_id, 'return_rules_applied', 'word_pdf_import', item['id'],
                    {'reason': decision.reason, 'document_id': document_id, 'rules_version': RULES_VERSION,
-                    'text_source': record['text_source']})
+                    'text_source': record['text_source'], 'clarified': given_codes})
     except Exception:
         _rollback(db)
     handoff_code = _handoff(db, document_id, handoff_dir, user_id)
@@ -775,7 +955,7 @@ def _cycle_exists(db, year: int) -> bool:
         is not None
 
 
-def form_data(parsed: dict, decision: rules.Decision, person_number: str) -> dict:
+def form_data(parsed: dict, decision: rules.Decision, person_number: str, assignment: str = '') -> dict:
     """Form values of an intake as the rules read them, completed by the decision.
 
     A scan contributes only person (from the rules), period, conversation
@@ -793,10 +973,13 @@ def form_data(parsed: dict, decision: rules.Decision, person_number: str) -> dic
     data['pn'] = person_number
     if not scan and source.get('ans'):
         data['ans'] = str(source['ans'])
+    if assignment:
+        # The employment HR chose narrows a new part as it narrowed the rules.
+        data['ans'] = assignment
     return data
 
 
-def _part_for(db, decision: rules.Decision, parsed: dict, person_number: str) -> dict:
+def _part_for(db, decision: rules.Decision, parsed: dict, person_number: str, *, assignment: str = '') -> dict:
     """The existing part of the decision, or a new one (inside the caller's transaction)."""
     from .part_responsibilities import resolve
     if not decision.creates_part:
@@ -805,7 +988,7 @@ def _part_for(db, decision: rules.Decision, parsed: dict, person_number: str) ->
         return resolve(db, decision.case_id, decision.part_kind)
     if not person_number:
         raise _Stop('part_creation_failed')
-    data = form_data(parsed, decision, person_number)
+    data = form_data(parsed, decision, person_number, assignment)
     if decision.document_type == 'probation_review':
         return _create_probation_part(db, data)
     if decision.document_type != 'review':
@@ -880,7 +1063,8 @@ def _valid_date(value: str) -> bool:
     return True
 
 
-def reviewed_for(db, item, parsed: dict, decision: rules.Decision, part: dict, *, text_source: str) -> dict:
+def reviewed_for(db, item, parsed: dict, decision: rules.Decision, part: dict, *, text_source: str,
+                 given: list[str] | None = None) -> dict:
     """The reviewed return ``confirm_import`` takes, built from analysis and decision.
 
     Rating or decision come from the decision of the rules. Period and
@@ -901,6 +1085,9 @@ def reviewed_for(db, item, parsed: dict, decision: rules.Decision, part: dict, *
     them. A scan (or a former workbook version) contributes no contents:
     they are marked unavailable, so that no empty goals or texts replace
     anything.
+
+    ``given`` lists the codes of the facts HR supplied (``return_review.GIVEN_BY_HR``);
+    they are already part of the decision and are only recorded.
     """
     scan = decision.source != 'digital'
     legacy = 'MD-DATENBLOCK' in str(parsed.get('text') or '')
@@ -982,6 +1169,8 @@ def reviewed_for(db, item, parsed: dict, decision: rules.Decision, part: dict, *
                     source_role='scan' if scan else 'digital', scan_required=False)
     reviewed['_rules'] = {'version': RULES_VERSION, 'reason': decision.reason, 'text_source': text_source,
                           'source': decision.source}
+    if given is not None:
+        reviewed['_rules']['clarified'] = list(given)
     return reviewed
 
 
@@ -1014,13 +1203,21 @@ def _app_backup(db) -> str:
     return result['filename']
 
 
-def _targets(db, only_ready: bool) -> list[int]:
+SELECTIONS = ('plain', 'clarified')
+
+
+def in_selection(entry: ResolvedEntry, selection: str) -> bool:
+    """``plain``: accepted without a clarification of HR; ``clarified``: accepted with one."""
+    return entry.clarified == (selection == 'clarified')
+
+
+def _targets(db, only_ready: bool, selection: str = 'plain') -> list[int]:
     check = ready_for_takeover if only_ready else (lambda entry: entry.decision.outcome == rules.ACCEPTED)
-    return [entry.import_id for entry in resolved_decisions(db) if check(entry)]
+    return [entry.import_id for entry in resolved_decisions(db) if check(entry) and in_selection(entry, selection)]
 
 
 def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup=None, time_budget=None,
-                       only_ready=False) -> BatchResult:
+                       only_ready=False, selection: str = 'plain') -> BatchResult:
     """Take over all open accepted intakes; counts per result code. Never raises.
 
     Before the first writing step a backup is made (``backup``: a callable
@@ -1033,12 +1230,19 @@ def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup
     batch early; ``only_ready`` skips intakes an earlier attempt already
     stopped with a fixed reason, so that a run in several batches tries
     each intake once and ``remaining`` counts what is left.
+
+    ``selection`` ``plain`` takes over the intakes accepted without facts of
+    HR (as automatic takeovers); ``clarified`` those HR clarified (each as
+    a takeover of the HR person who gave the facts). Never both in one batch.
     """
     started = time.monotonic()
     counts: dict[str, int] = {}
     handoffs: dict[str, int] = {}
+    if selection not in SELECTIONS:
+        return BatchResult({'technical_error': 1}, {})
+    clarified = selection == 'clarified'
     try:
-        targets = _targets(db, only_ready)
+        targets = _targets(db, only_ready, selection)
         unevaluated = unevaluated_count(db)
     except Exception:
         _rollback(db)
@@ -1066,14 +1270,15 @@ def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup
     for import_id in targets:
         if time_budget is not None and counts and time.monotonic() - started >= time_budget:
             break
-        result = apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people)
+        result = apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people,
+                                clarified=clarified)
         counts[result.code] = counts.get(result.code, 0) + 1
         if result.handoff_code:
             handoffs[result.handoff_code] = handoffs.get(result.handoff_code, 0) + 1
     remaining = 0
     if only_ready:
         try:
-            remaining = len(_targets(db, True))
+            remaining = len(_targets(db, True, selection))
         except Exception:
             _rollback(db)
     return BatchResult(counts, handoffs, backup_name, remaining)
@@ -1115,16 +1320,17 @@ def _duplicate_original(db, entry: ResolvedEntry, entries: list[ResolvedEntry]):
     return None, False
 
 
-def settle(db, import_id: int, *, user_id=None) -> ApplyResult:
+def settle(db, import_id: int, *, user_id=None, by_hr: bool = False) -> ApplyResult:
     """Close a duplicate or a document without MD form as HR does by hand. Never raises.
 
     Duplicate: status ``duplicate`` with ``duplicate_of`` the original intake
     (empty when the original came by another way); the original itself stays
     as it is, open or taken over. No MD document:
-    classified ``not_md`` and dismissed, like the manual action.
+    classified ``not_md`` and dismissed, like the manual action. ``by_hr``:
+    HR confirmed it for this one intake in the list (other note).
     """
     try:
-        return _settle(db, import_id, user_id=user_id)
+        return _settle(db, import_id, user_id=user_id, by_hr=by_hr)
     except Exception as error:
         _rollback(db)
         logger.error('Automatisches Erledigen technisch fehlgeschlagen (%s)', type(error).__name__)
@@ -1168,8 +1374,52 @@ def settle_all(db, *, user_id=None, time_budget=None, limit=None) -> dict:
     return {'counts': counts, 'remaining': remaining}
 
 
-def _settle(db, import_id, *, user_id) -> ApplyResult:
+# Reasons under which HR may close one intake in the list as «kein MD-Dokument».
+NOT_MD_REASONS = ('scan_no_form', 'scan_no_text', 'not_md_document')
+NOT_MD_BY_HR = 'Von HR in der Prüfliste geprüft: kein MD-Dokument.'
+
+
+def settle_not_md(db, import_id: int, *, user_id=None) -> ApplyResult:
+    """HR closes one intake the rules could not read as a form: no MD document. Never raises.
+
+    Only for an open intake whose current decision is «kein MD-Formular» or
+    an unreadable scan without form (``NOT_MD_REASONS``); the same steps as
+    the manual action «kein MD-Dokument» (reversible on the review page).
+    """
+    try:
+        if not available(db):
+            return ApplyResult(import_id, 'not_available')
+        item = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
+        if not item or item['status'] != 'pending':
+            return ApplyResult(import_id, 'not_pending')
+        entry = _resolved_one(db, import_id)
+        if entry is None:
+            return ApplyResult(import_id, 'no_decision')
+        if entry.decision.reason not in NOT_MD_REASONS:
+            return ApplyResult(import_id, 'not_settleable')
+        if item['reviewed_json']:
+            return ApplyResult(import_id, 'draft')
+        _close_not_md(db, item, NOT_MD_BY_HR, user_id)
+        return ApplyResult(import_id, 'settled_not_md')
+    except Exception as error:
+        _rollback(db)
+        logger.error('Erledigen als kein MD-Dokument technisch fehlgeschlagen (%s)', type(error).__name__)
+        return ApplyResult(import_id, 'technical_error')
+
+
+def _close_not_md(db, item, reason: str, user_id) -> None:
     from .hr_workflow import advance_pdf, stamp
+    reviewed = _load_analysis(item['parsed_json']) or {}
+    reviewed['_intake'] = {'classification': 'not_md', 'classified_at': stamp()}
+    with db:
+        db.execute('UPDATE word_pdf_imports SET reviewed_json=? WHERE id=?',
+                   (json.dumps(reviewed, ensure_ascii=False), item['id']))
+        advance_pdf(db, item['id'], dismissed=1, reason=reason)
+        _audit(db, user_id, 'word_pdf_not_md', 'word_pdf_import', item['id'], {'reason': reason}, now())
+    _record_result(db, item['id'], 'settled_not_md')
+
+
+def _settle(db, import_id, *, user_id, by_hr=False) -> ApplyResult:
     if not available(db):
         return ApplyResult(import_id, 'not_available')
     item = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
@@ -1195,24 +1445,18 @@ def _settle(db, import_id, *, user_id) -> ApplyResult:
         if case_id and not db.execute('SELECT 1 FROM dialog_cases WHERE case_id=?', (case_id,)).fetchone():
             case_id = None
         reviewed = {'_rules': {'version': RULES_VERSION, 'reason': decision.reason}}
+        note = ('Als Dublette erledigt (Rücklaufregeln, von HR in der Prüfliste bestätigt).' if by_hr
+                else 'Automatisch als Dublette erkannt (Rücklaufregeln).')
         with db:
             db.execute("""UPDATE word_pdf_imports SET status='duplicate',duplicate_of=?,reviewed_json=?,case_id=?,
                 review_note=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'""",
-                       (original, json.dumps(reviewed, ensure_ascii=False), case_id,
-                        'Automatisch als Dublette erkannt (Rücklaufregeln).', user_id, timestamp, import_id))
+                       (original, json.dumps(reviewed, ensure_ascii=False), case_id, note, user_id, timestamp,
+                        import_id))
             _audit(db, user_id, 'return_rules_settled', 'word_pdf_import', import_id,
                    {'reason': decision.reason, 'duplicate_of': original}, timestamp)
         _record_result(db, import_id, 'settled_duplicate')
         return ApplyResult(import_id, 'settled_duplicate')
-    reviewed = _load_analysis(item['parsed_json']) or {}
-    reviewed['_intake'] = {'classification': 'not_md', 'classified_at': stamp()}
-    reason = 'Automatisch: kein MD-Formular erkannt (Rücklaufregeln).'
-    with db:
-        db.execute('UPDATE word_pdf_imports SET reviewed_json=? WHERE id=?',
-                   (json.dumps(reviewed, ensure_ascii=False), import_id))
-        advance_pdf(db, import_id, dismissed=1, reason=reason)
-        _audit(db, user_id, 'word_pdf_not_md', 'word_pdf_import', import_id, {'reason': reason}, timestamp)
-    _record_result(db, import_id, 'settled_not_md')
+    _close_not_md(db, item, 'Automatisch: kein MD-Formular erkannt (Rücklaufregeln).', user_id)
     return ApplyResult(import_id, 'settled_not_md')
 
 

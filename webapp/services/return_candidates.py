@@ -372,31 +372,47 @@ class WhatIf:
     kind_source: str
 
 
-def what_if(db, parsed: dict, person_number: str, filename: str, *, sha256: str = '',
-            positions: PositionalReadings | None = None) -> WhatIf:
-    """Evaluate a scan further as if ``person_number`` were its person. Reads only.
-
-    With ``positions`` the document type may also come from the file name
-    template, and rating or decision may also be read by position.
-    """
-    template = positions.template_type if positions is not None else None
-    document_type, kind_source = resolved_document_type(parsed, filename, template_type=template)
-    common = {'fingerprint': rules.content_fingerprint(parsed), 'sha256': sha256}
-    if document_type in ('unknown', 'feedback'):
-        decision = rules.decide('scan_no_form', source='scan_unreadable', **common)
-        return WhatIf(decision, kind_source)
+def scan_data(parsed: dict, person_number: str, document_type: str) -> dict:
+    """Form values of a scan as the rules use them for a known person and document type."""
     data = dict(parsed.get('ocr_candidates') or parsed.get('data', {}))
     # The OCR reading order is unreliable for the manager number (as in the rules).
     data.pop('manager_pn', None)
     data['pn'] = person_number
     data['document_kind'] = 'outlook' if document_type == 'outlook' else 'review'
     data['probation'] = 'ja' if document_type == 'probation_review' else 'nein'
+    return data
+
+
+def scan_document_type(parsed: dict, filename: str, positions: PositionalReadings | None = None) -> tuple[str, str]:
+    """Document type of a scan and its source, as ``what_if`` determines it."""
+    template = positions.template_type if positions is not None else None
+    return resolved_document_type(parsed, filename, template_type=template)
+
+
+def what_if(db, parsed: dict, person_number: str, filename: str, *, sha256: str = '',
+            positions: PositionalReadings | None = None, given: rules.Given | None = None) -> WhatIf:
+    """Evaluate a scan further as if ``person_number`` were its person. Reads only.
+
+    With ``positions`` the document type may also come from the file name
+    template, and rating or decision may also be read by position. ``given``
+    holds facts HR supplied (``return_rules.Given``): a document type HR
+    named replaces the one read; the other facts go to the same rules.
+    """
+    given = given or rules.NOTHING_GIVEN
+    document_type, kind_source = scan_document_type(parsed, filename, positions)
+    if given.document_type in ('review', 'probation_review', 'outlook'):
+        document_type, kind_source = given.document_type, 'given'
+    common = {'fingerprint': rules.content_fingerprint(parsed), 'sha256': sha256}
+    if document_type in ('unknown', 'feedback'):
+        decision = rules.decide('scan_no_form', source='scan_unreadable', **common)
+        return WhatIf(decision, kind_source)
+    data = scan_data(parsed, person_number, document_type)
     base = {'document_type': document_type, 'source': 'scan_unreadable', **common}
     if parsed.get('multiple_people'):
         return WhatIf(rules.decide('multiple_people', **base), kind_source)
     answer = scan_answer(parsed, data, positions)
     base['source'] = 'scan_readable' if rules.answer_read(answer) else 'scan_unreadable'
-    decision = rules._decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
+    decision = rules._decide_assigned(db, data, parsed.get('period_original', {}), answer, base, given)
     return WhatIf(decision, kind_source)
 
 

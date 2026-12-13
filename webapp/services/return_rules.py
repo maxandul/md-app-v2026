@@ -225,6 +225,28 @@ class ExistingDocument:
     fingerprint: str = ''
 
 
+@dataclass(frozen=True)
+class Given:
+    """Facts HR supplied for one return; empty fields are not given.
+
+    ``answer`` is a rating A-E (review) or ja/nein (probation review);
+    ``conducted`` is ja/nein; ``assignment`` narrows the employment and
+    ``case_id`` chooses one of the open parts in question (``part_choices``).
+    The rules use them in place of what they read and decide the rest as
+    always; a chosen part that does not fit is ignored.
+    """
+
+    person_number: str = ''
+    assignment: str = ''
+    document_type: str = ''
+    answer: str = ''
+    conducted: str = ''
+    case_id: str = ''
+
+
+NOTHING_GIVEN = Given()
+
+
 def decide(reason: str, **values) -> Decision:
     detail = values.get('detail', '')
     if detail and DETAILS[detail][0] != reason:
@@ -285,11 +307,13 @@ def content_fingerprint(parsed: dict) -> str:
     return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
 
 
-def evaluate(db, parsed: dict, *, sha256: str = '') -> Decision:
+def evaluate(db, parsed: dict, *, sha256: str = '', given: Given | None = None) -> Decision:
     """Decide outcome and reason for one analysed return. Reads only.
 
     ``parsed`` is the result of ``word_pdf_imports.analyse_pdf`` (or the same
-    structure stored in ``word_pdf_imports.parsed_json``).
+    structure stored in ``word_pdf_imports.parsed_json``). ``given`` (facts
+    HR supplied) is used for digital forms only; a scan with facts of HR is
+    decided by ``return_candidates.what_if``.
     """
     common = {'fingerprint': content_fingerprint(parsed), 'sha256': sha256}
     data = parsed.get('data', {})
@@ -310,15 +334,22 @@ def evaluate(db, parsed: dict, *, sha256: str = '') -> Decision:
         return decide('not_md_document', source='scan_unreadable' if scan else 'digital', **common)
     if scan:
         return _evaluate_scan(db, parsed, common)
-    return _evaluate_digital(db, parsed, common)
+    return _evaluate_digital(db, parsed, common, given or NOTHING_GIVEN)
 
 
-def _evaluate_digital(db, parsed: dict, common: dict) -> Decision:
+def _evaluate_digital(db, parsed: dict, common: dict, given: Given = NOTHING_GIVEN) -> Decision:
     data = dict(parsed['data'])
     base = {'document_type': document_type_of(data), 'source': 'digital',
             'layout_validated': bool(parsed.get('validation', {}).get('profile')), **common}
     if parsed.get('multiple_people'):
         return decide('multiple_people', **base)
+    if given.person_number:
+        # HR named the person: the identity checks of the form are answered.
+        data['pn'] = given.person_number
+        if not _person(db, data['pn']):
+            return decide('person_unknown', **base)
+        return _decide_assigned(db, data, parsed.get('period_original', {}), _digital_answer(parsed, data), base,
+                                given)
     if parsed.get('identity_conflicts') or parsed.get('form_name_pn_conflict'):
         return decide('identity_conflict', **base)
     if not data.get('pn'):
@@ -330,7 +361,7 @@ def _evaluate_digital(db, parsed: dict, common: dict) -> Decision:
     if from_filename and not (_printed_names(parsed.get('text', '')) & set(_person_names(person))):
         return decide('pn_filename_only', **base)
     answer = _digital_answer(parsed, data)
-    return _decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
+    return _decide_assigned(db, data, parsed.get('period_original', {}), answer, base, given)
 
 
 def _evaluate_scan(db, parsed: dict, common: dict) -> Decision:
@@ -343,19 +374,49 @@ def _evaluate_scan(db, parsed: dict, common: dict) -> Decision:
     base = {'document_type': document_type_of(ocr), 'source': 'scan_unreadable', **common}
     if parsed.get('multiple_people'):
         return decide('multiple_people', **base)
-    names = _printed_names(parsed.get('text', ''))
-    person = _person(db, ocr['pn']) if ocr.get('pn') else None
-    problem = _scan_identity_problem(ocr.get('pn', ''), person, names)
+    _number, problem, detail = scan_identity(db, parsed)
     if problem:
-        return decide('scan_identity_unreadable', detail=problem, **base)
-    name = next(iter(names))
-    if name not in _person_names(person):
-        if any(number != ocr['pn'] for number in _people_named(db, name)):
-            return decide('identity_conflict', **base)
-        return decide('scan_identity_unreadable', detail='scan_name_mismatch', **base)
+        return decide(problem, detail=detail, **base)
     answer = _scan_answer(parsed, ocr)
     base['source'] = 'scan_readable' if answer_read(answer) else 'scan_unreadable'
     return _decide_assigned(db, ocr, parsed.get('period_original', {}), answer, base)
+
+
+def scan_identity(db, parsed: dict) -> tuple[str, str, str]:
+    """Person of a scan by its PN and printed name: ``(person number, problem, detail)``.
+
+    The person number only when PN and the single printed name agree; else
+    the reason ``scan_identity_unreadable`` (with its sub-code) or
+    ``identity_conflict``.
+    """
+    ocr = parsed.get('ocr_candidates') or parsed.get('data', {})
+    number = ocr.get('pn', '')
+    names = _printed_names(parsed.get('text', ''))
+    person = _person(db, number) if number else None
+    problem = _scan_identity_problem(number, person, names)
+    if problem:
+        return '', 'scan_identity_unreadable', problem
+    name = next(iter(names))
+    if name not in _person_names(person):
+        if any(other != number for other in _people_named(db, name)):
+            return '', 'identity_conflict', ''
+        return '', 'scan_identity_unreadable', 'scan_name_mismatch'
+    return number, '', ''
+
+
+def identity_candidates(db, parsed: dict) -> list[str]:
+    """Persons of the stock a contradictory identity points to (PN first, then the printed name)."""
+    if parsed.get('source_role') == 'scan':
+        number = str((parsed.get('ocr_candidates') or parsed.get('data', {})).get('pn') or '')
+        names = _printed_names(parsed.get('text', ''))
+        named = _people_named(db, next(iter(names))) if len(names) == 1 else []
+    else:
+        conflict = parsed.get('form_name_pn_conflict') or {}
+        number = str(conflict.get('pn') or parsed.get('data', {}).get('pn') or '')
+        named = [str(row.get('person_number') or '') for row in conflict.get('name_candidates', [])
+                 if isinstance(row, dict)]
+    found = [value for value in dict.fromkeys([number, *named]) if value and _person(db, value)]
+    return found
 
 
 def _scan_identity_problem(number: str, person, names: set[str]) -> str:
@@ -417,9 +478,33 @@ def _scan_answer(parsed: dict, ocr: dict) -> dict:
     return answer
 
 
-def _decide_assigned(db, data: dict, period_original: dict, answer: dict, base: dict) -> Decision:
+def with_given(answer: dict, given: Given) -> dict:
+    """The answer of a form with the facts HR supplied in place of what was read."""
+    answer = dict(answer)
+    if given.answer and answer['needed']:
+        valid = tuple('ABCDE') if answer['kind'] == 'review' else ('ja', 'nein')
+        if given.answer in valid:
+            answer['value'] = given.answer
+    if given.conducted == 'nein':
+        answer.update(not_conducted=True, value='')
+    elif given.conducted == 'ja':
+        answer['not_conducted'] = False
+    return answer
+
+
+def _decide_assigned(db, data: dict, period_original: dict, answer: dict, base: dict,
+                     given: Given | None = None) -> Decision:
+    given = given or NOTHING_GIVEN
+    if given.assignment:
+        data = {**data, 'ans': given.assignment}
+    answer = with_given(answer, given)
     try:
-        part, creates, problem, detail = find_part(db, data, period_original)
+        chosen = [part for part in part_choices(db, data, period_original) if part['case_id'] == given.case_id] \
+            if given.case_id else []
+        if chosen:
+            part, creates, problem, detail = chosen[0], False, '', ''
+        else:
+            part, creates, problem, detail = find_part(db, data, period_original)
     except ValueError:
         # E.g. a part without a unique obligation or without its manager.
         return decide('evaluation_error', **base)
@@ -461,6 +546,47 @@ def _open_parts(db, data: dict, year: str) -> list[dict]:
             and (not data.get('ans') or part['employment_assignment'] == data['ans'])]
 
 
+def _possible_parts(db, data: dict, period_original: dict | None):
+    """Open parts a return could belong to: ``(parts, years read, widened to all years)``.
+
+    The first steps of ``find_part``: by year, narrowed by the period within
+    one year, and for an outlook without a part in the year read the open
+    outlook parts of all years.
+    """
+    probation = data.get('probation') == 'ja'
+    years = [] if probation else sorted(_years(data, period_original or {}))
+    parts = {}
+    for year in years or ['']:
+        for part in _open_parts(db, data, year):
+            parts[part['case_id']] = part
+    possible = list(parts.values())
+    regular_review = data.get('document_kind') == 'review' and data.get('probation') != 'ja'
+    if len(possible) > 1 and regular_review and len(years) == 1:
+        # Existing period logic separates several parts within one year.
+        selection = {**data, 'period_end': data.get('period_end') or f'{years[0]}-12-31'}
+        try:
+            narrowed = candidates(db, selection, normalize_review=True)
+        except ValueError:
+            narrowed = []
+        if narrowed:
+            possible = narrowed
+    if not possible and data.get('document_kind') == 'outlook' and years:
+        # The year on an outlook form is minor: the only open outlook part counts.
+        return _open_parts(db, data, ''), years, True
+    return possible, years, False
+
+
+def part_choices(db, data: dict, period_original: dict | None = None) -> list[dict]:
+    """The open parts in question for a return, before the manager decides; reads only.
+
+    These are the parts HR may choose from for «Mehrere passende
+    Gesprächsteile» and «andere Führungskraft».
+    """
+    if data.get('document_kind') not in ('review', 'outlook') or not data.get('pn'):
+        return []
+    return _possible_parts(db, data, period_original)[0]
+
+
 def find_part(db, data: dict, period_original: dict | None = None):
     """Return ``(part, creates_part, problem_code, detail_code)``; writes nothing.
 
@@ -485,25 +611,9 @@ def find_part(db, data: dict, period_original: dict | None = None):
     stock (see ``probation_period``).
     """
     probation = data.get('probation') == 'ja'
-    years = [] if probation else sorted(_years(data, period_original or {}))
-    parts = {}
-    for year in years or ['']:
-        for part in _open_parts(db, data, year):
-            parts[part['case_id']] = part
-    possible = list(parts.values())
     regular_review = data.get('document_kind') == 'review' and data.get('probation') != 'ja'
-    if len(possible) > 1 and regular_review and len(years) == 1:
-        # Existing period logic separates several parts within one year.
-        selection = {**data, 'period_end': data.get('period_end') or f'{years[0]}-12-31'}
-        try:
-            narrowed = candidates(db, selection, normalize_review=True)
-        except ValueError:
-            narrowed = []
-        if narrowed:
-            possible = narrowed
-    if not possible and data.get('document_kind') == 'outlook' and years:
-        # The year on an outlook form is minor: the only open outlook part counts.
-        possible = _open_parts(db, data, '')
+    possible, years, widened = _possible_parts(db, data, period_original)
+    if widened:
         if len(possible) > 1:
             return None, False, 'multiple_parts', ''
         years_in_question = []

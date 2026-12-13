@@ -7,16 +7,20 @@ group labels of the page.
 """
 from __future__ import annotations
 
+from . import return_clarifications as clarifications
 from . import return_decisions as decisions
 from . import return_rules as rules
 from . import return_runs
 
-# Group of an open intake on the page: the outcome of the rules, or «stopped»
-# for an accepted intake an attempt could not take over.
+# Group of an open intake on the page: the outcome of the rules, «clarified»
+# for an intake accepted with facts of HR, or «stopped» for an accepted intake
+# an attempt could not take over.
 STOPPED = 'stopped'
+CLARIFIED = 'clarified'
 GROUPS = {
     # key: (tab label, count word singular, count word plural)
     rules.ACCEPTED: ('Eindeutig', 'eindeutig', 'eindeutig'),
+    CLARIFIED: ('Geklärt', 'geklärt', 'geklärt'),
     STOPPED: ('Übernahme nicht möglich', 'Übernahme nicht möglich', 'Übernahme nicht möglich'),
     rules.REQUEST: ('Nachfordern', 'nachfordern', 'nachfordern'),
     rules.ASSIGN: ('Zuordnen', 'zuordnen', 'zuordnen'),
@@ -27,6 +31,8 @@ GROUPS = {
 }
 PER_PAGE = 50
 EXCEPTIONS = 'exceptions'
+# Groups that are not exceptions: they wait only for a button.
+READY_GROUPS = (rules.ACCEPTED, CLARIFIED)
 
 
 def number(value: int) -> str:
@@ -37,6 +43,8 @@ def number(value: int) -> str:
 def group_of(entry: decisions.ResolvedEntry) -> str:
     if entry.decision.outcome == rules.ACCEPTED and not decisions.ready_for_takeover(entry):
         return STOPPED
+    if entry.decision.outcome == rules.ACCEPTED and entry.clarified:
+        return CLARIFIED
     return entry.decision.outcome
 
 
@@ -74,14 +82,16 @@ def _row_label(group: str) -> str:
     return word[0].upper() + word[1:]
 
 
-def _rows(db, entries: list[decisions.ResolvedEntry]) -> list[dict]:
+def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = None) -> list[dict]:
     if not entries:
         return []
     ids = [entry.import_id for entry in entries]
     marks = ','.join('?' for _ in ids)
     intakes = {row['id']: row for row in db.execute(
-        f'SELECT id,original_filename,created_at FROM word_pdf_imports WHERE id IN ({marks})', ids)}
-    numbers = sorted({entry.record.get('person_number') or '' for entry in entries} - {''})
+        f'SELECT * FROM word_pdf_imports WHERE id IN ({marks})', ids)}
+    stale = clarifications.stale_ids(db)
+    asking = clarifications.available(db)
+    numbers = sorted({entry.person_number for entry in entries} - {''})
     names = {}
     if numbers:
         marks = ','.join('?' for _ in numbers)
@@ -90,8 +100,11 @@ def _rows(db, entries: list[decisions.ResolvedEntry]) -> list[dict]:
     rows = []
     for entry in entries:
         intake = intakes.get(entry.import_id)
-        person_number = entry.record.get('person_number') or ''
+        person_number = entry.person_number
         group = group_of(entry)
+        options = clarifications.options_for(db, entry, item=intake) if intake and asking \
+            else clarifications.no_question()
+        searching = bool(search) and search.get('import_id') == entry.import_id and options['search']
         rows.append({'import_id': entry.import_id, 'person_name': names.get(person_number, ''),
                      'person_number': person_number,
                      'filename': intake['original_filename'] if intake else '',
@@ -99,15 +112,24 @@ def _rows(db, entries: list[decisions.ResolvedEntry]) -> list[dict]:
                      'document_type': '' if entry.decision.document_type == 'unknown'
                      else rules.DOCUMENT_TYPES.get(entry.decision.document_type, ''),
                      'group': group, 'group_label': _row_label(group),
-                     'reason': reason_of(entry), 'hint': hint_of(entry)})
+                     'reason': reason_of(entry) if group != CLARIFIED else 'Durch Angaben von HR eindeutig',
+                     'hint': hint_of(entry),
+                     'options': options,
+                     'given': clarifications.describe(db, entry.clarification) if entry.clarified else [],
+                     'stale': entry.import_id in stale,
+                     'search_open': options['search_open'] or searching,
+                     'search_query': search.get('q', '') if searching else '',
+                     'search_results': clarifications.search_people(db, search.get('q', '')) if searching else []})
     return rows
 
 
-def overview(db, *, group: str = EXCEPTIONS, page: int = 1) -> dict | None:
+def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None = None) -> dict | None:
     """Data of the block «Ergebnis der Auswertung» and its list; None when the mode is «Aus».
 
     ``group`` is a key of ``GROUPS`` or ``EXCEPTIONS`` (all but the
-    accepted ones that are ready for a takeover).
+    accepted ones that are ready for a takeover, with or without facts of
+    HR). ``search``: ``{'import_id': …, 'q': …}`` of a person search opened
+    in one line.
     """
     setting = decisions.mode(db)
     if setting == 'off' or not decisions.available(db):
@@ -119,12 +141,13 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1) -> dict | None:
     for entry in entries:
         counts[group_of(entry)] = counts.get(group_of(entry), 0) + 1
     if group == EXCEPTIONS:
-        chosen = [entry for entry in entries if group_of(entry) != rules.ACCEPTED]
+        chosen = [entry for entry in entries if group_of(entry) not in READY_GROUPS]
     else:
         chosen = [entry for entry in entries if group_of(entry) == group]
     pages = max(1, (len(chosen) + PER_PAGE - 1) // PER_PAGE)
     page = min(max(page or 1, 1), pages)
     ready = counts.get(rules.ACCEPTED, 0)
+    clarified = counts.get(CLARIFIED, 0)
     settleable = sum(1 for entry in entries if decisions.settleable(entry))
     run = return_runs.active(db)
     unevaluated = decisions.unevaluated_count(db)
@@ -133,17 +156,20 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1) -> dict | None:
         'mode': setting,
         'count_text': count_text(counts),
         'counts': counts,
-        'tabs': [(EXCEPTIONS, 'Alle Ausnahmen', len(entries) - ready)]
+        'tabs': [(EXCEPTIONS, 'Alle Ausnahmen', len(entries) - ready - clarified)]
                 + [(key, labels[0], counts[key]) for key, labels in GROUPS.items() if counts.get(key)],
         'group': group,
         'title': 'Zu prüfen' if group == EXCEPTIONS else GROUPS[group][0],
         'ready': ready,
         'ready_text': number(ready),
+        'clarified': clarified,
+        'clarifications': clarifications.available(db),
+        'refresh_pending': decisions.refresh_pending(db),
         'settleable': settleable,
         'settleable_text': number(settleable),
         'unevaluated': unevaluated,
-        'texts': _texts(ready, settleable, duplicates, unevaluated),
-        'rows': _rows(db, chosen[(page - 1) * PER_PAGE:page * PER_PAGE]),
+        'texts': _texts(ready, settleable, duplicates, unevaluated, clarified),
+        'rows': _rows(db, chosen[(page - 1) * PER_PAGE:page * PER_PAGE], search=search),
         'total': len(chosen),
         'page': page,
         'pages': pages,
@@ -151,7 +177,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1) -> dict | None:
     }
 
 
-def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int) -> dict:
+def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clarified: int = 0) -> dict:
     """Button and notice texts, with singular and plural."""
     others = settleable - duplicates
     if duplicates and others:
@@ -168,6 +194,13 @@ def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int) -> di
         'settle': settle,
         'unevaluated': ('1 Eingang noch nicht ausgewertet.' if unevaluated == 1
                         else f'{number(unevaluated)} Eingänge noch nicht ausgewertet.'),
+        'apply_clarified': 'Den geklärten Rücklauf übernehmen' if clarified == 1
+                           else f'{number(clarified)} geklärte übernehmen',
+        'confirm_clarified': ('1 geklärter Rücklauf wird' if clarified == 1
+                              else f'{number(clarified)} geklärte Rückläufe werden')
+                             + ' mit den vorgemerkten Angaben von HR übernommen.'
+                             + ' Vorher wird eine Datensicherung erstellt.',
+        'show_clarified': '1 geklärten anzeigen' if clarified == 1 else f'{number(clarified)} geklärte anzeigen',
     }
 
 
@@ -180,7 +213,9 @@ def unevaluated_notice(count: int) -> str:
 
 def progress(run: dict) -> dict:
     """Text of a run going on."""
-    if run['phase'] == 'evaluate':
+    if run['phase'] == 'evaluate' and run.get('selection') == 'clarified':
+        text = 'Eingänge werden ausgewertet, danach werden die geklärten übernommen …'
+    elif run['phase'] == 'evaluate':
         text = 'Eingänge werden ausgewertet …'
     else:
         text = f"{number(run['processed'])} von {number(run['total'])} bearbeitet …"

@@ -204,7 +204,7 @@ class DryRunReturnsTest(unittest.TestCase):
         self.assertIn('Original fehlt, gespeicherte Auswertung', summary)
         self.assertIn('Code-Stand:', summary)
         self.assertIn(f'     1  {broken[0].diagnosis}', summary)
-        self.assertIn('Schemastand:     016_return_rule_runs', summary)
+        self.assertIn('Schemastand:     017_return_rule_clarifications', summary)
         self.assertRegex(result.summary_path.name, r'^Trockenlauf_Zusammenfassung_\d{8}_\d{6}\.txt$')
         self.assertRegex(result.details_path.name, r'^Trockenlauf_Details_NUR_LOKAL_\d{8}_\d{6}\.csv$')
 

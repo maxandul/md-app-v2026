@@ -9,6 +9,10 @@ first step that takes something over makes it, the later ones only check
 that the file is still there. A run ends when nothing is left, when a step
 makes no progress, or 30 minutes after its last step.
 
+A run takes over one selection (``hr_return_rule_run_selections``,
+migration 017): the intakes accepted without facts of HR (``plain``, the
+default) or those HR clarified in the list (``clarified``).
+
 Only codes and counts are stored. Nothing here raises to the caller for a
 failing intake; the codes of ``return_decisions`` say what happened.
 """
@@ -52,8 +56,21 @@ def _stamp(value: datetime | None = None) -> str:
     return (value or _now()).isoformat(timespec='seconds')
 
 
-def _row(row) -> dict:
+def _selections(db) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                      "AND name='hr_return_rule_run_selections'").fetchone() is not None
+
+
+def _selection(db, run_id) -> str:
+    if not _selections(db):
+        return 'plain'
+    row = db.execute('SELECT selection FROM hr_return_rule_run_selections WHERE run_id=?', (run_id,)).fetchone()
+    return row['selection'] if row else 'plain'
+
+
+def _row(row, selection='plain') -> dict:
     value = dict(row)
+    value['selection'] = selection
     value['counts'] = json.loads(value.pop('counts_json') or '{}')
     value['handoffs'] = json.loads(value.pop('handoff_json') or '{}')
     value['processed'] = sum(count for code, count in value['counts'].items() if code not in UNCOUNTED)
@@ -65,7 +82,7 @@ def get(db, run_id) -> dict | None:
     if run_id is None or not available(db):
         return None
     row = db.execute('SELECT * FROM hr_return_rule_runs WHERE id=?', (run_id,)).fetchone()
-    return _row(row) if row else None
+    return _row(row, _selection(db, row['id'])) if row else None
 
 
 def active(db) -> dict | None:
@@ -82,7 +99,7 @@ def active(db) -> dict | None:
     if idle >= RUN_TIMEOUT:
         _finish(db, row['id'], 'expired')
         return None
-    return _row(row)
+    return _row(row, _selection(db, row['id']))
 
 
 def _finish(db, run_id: int, stop_code: str = '') -> None:
@@ -98,8 +115,13 @@ def _update(db, run_id: int, **values) -> None:
         db.execute(f'UPDATE hr_return_rule_runs SET {names} WHERE id=?', (*values.values(), run_id))
 
 
-def start(db, *, user_id=None) -> int:
-    """A new run; one still going on is closed (a new start always makes a new backup)."""
+def start(db, *, user_id=None, selection: str = 'plain') -> int:
+    """A new run; one still going on is closed (a new start always makes a new backup).
+
+    ``selection``: ``plain`` or ``clarified`` (needs migration 017).
+    """
+    if selection not in decisions.SELECTIONS or (selection != 'plain' and not _selections(db)):
+        raise ValueError('Unbekannte Auswahl für die Übernahme.')
     current = active(db)
     if current:
         _finish(db, current['id'], 'replaced')
@@ -107,7 +129,11 @@ def start(db, *, user_id=None) -> int:
     with db:
         cursor = db.execute('''INSERT INTO hr_return_rule_runs(user_id,phase,started_at,updated_at)
             VALUES (?,'evaluate',?,?)''', (user_id, stamp, stamp))
-        decisions._audit(db, user_id, 'return_rules_run_started', 'hr_return_rule_runs', cursor.lastrowid, {}, stamp)
+        if _selections(db):
+            db.execute('INSERT INTO hr_return_rule_run_selections(run_id,selection) VALUES (?,?)',
+                       (cursor.lastrowid, selection))
+        decisions._audit(db, user_id, 'return_rules_run_started', 'hr_return_rule_runs', cursor.lastrowid,
+                         {'selection': selection}, stamp)
     return cursor.lastrowid
 
 
@@ -143,7 +169,8 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
             _update(db, run_id)
             if result['remaining']:
                 return get(db, run_id)
-        total = sum(1 for entry in decisions.resolved_decisions(db) if decisions.ready_for_takeover(entry))
+        total = sum(1 for entry in decisions.resolved_decisions(db)
+                    if decisions.ready_for_takeover(entry) and decisions.in_selection(entry, run['selection']))
         # Counted on top of what the run did already (it may return here after a late intake).
         _update(db, run_id, phase='apply', total=run['processed'] + total)
         run = get(db, run_id)
@@ -158,7 +185,8 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
     else:
         batch_backup = backup
     result = decisions.apply_all_accepted(db, handoff_dir=handoff_dir, user_id=user_id, limit=limit,
-                                          backup=batch_backup, time_budget=time_budget, only_ready=True)
+                                          backup=batch_backup, time_budget=time_budget, only_ready=True,
+                                          selection=run['selection'])
     if 'backup_failed' in result.counts:
         _finish(db, run_id, 'backup_failed')
         return get(db, run_id)

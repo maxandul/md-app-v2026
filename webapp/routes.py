@@ -827,6 +827,12 @@ def upload_sap_import():
     if result.warnings:
         message += f" {len(result.warnings)} Hinweis(e) beachten."
     synchronized = synchronize_open_cycles(get_db(), sap_import_id=result.import_id)
+    try:
+        # The open returns are decided again with the new master data; never fails the import.
+        from .services.return_decisions import after_master_data_change
+        after_master_data_change(get_db())
+    except Exception:
+        pass
     if synchronized["cycles"]:
         message += (
             f" {synchronized['cycles']} offene Durchlauf/Durchläufe aktualisiert: "

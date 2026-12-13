@@ -149,9 +149,20 @@ def apply_selection():
             review_contexts={key:request.form.get('review_context_'+str(key),'') for key in chosen})
     except ValueError as exc:flash(str(exc),'error')
     else:
+        if imported:
+            refresh_return_rules()
         message='Bestätigte Routinefolgen sind abgeschlossen; weitere Gesprächsfolgen bleiben separat offen.' if request.form.get('keep_dialogs')=='yes' else 'Dialogentscheidungen bleiben separat offen.'
         flash(f'Datenübernahme {imported} gespeichert. '+message if imported else 'Diese Auswahl wurde bereits übernommen.','success')
     return redirect(list_url())
+
+
+def refresh_return_rules():
+    """The open returns are decided again with the new master data; never fails the import."""
+    try:
+        from .services.return_decisions import after_master_data_change
+        after_master_data_change(get_db())
+    except Exception:
+        pass
 
 
 def comparison(before,after):
@@ -183,7 +194,9 @@ def confirm_missing():
         count=service.deactivate_missing(get_db(),chosen,contexts=contexts,checked=request.form.get('checked')=='yes',
             reason=request.form.get('reason',''),user_id=actor())
     except ValueError as exc:flash(str(exc),'error')
-    else:flash(f'{count} ausgewählte Personen als nicht mehr im aktuellen Bestand bestätigt. Gespräche und Unterlagen bleiben erhalten.','success')
+    else:
+        refresh_return_rules()
+        flash(f'{count} ausgewählte Personen als nicht mehr im aktuellen Bestand bestätigt. Gespräche und Unterlagen bleiben erhalten.','success')
     return redirect(list_url())
 
 

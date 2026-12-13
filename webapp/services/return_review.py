@@ -20,6 +20,21 @@ ACTION_LABELS={'data_validated':'Angaben übernommen','data_automated':'Angaben 
     'handoff_not_delivered':'Nicht erfolgte Übergabe geklärt'}
 
 
+# Facts HR supplies in the list of the return rules (codes in reviewed['_rules']['clarified']).
+GIVEN_BY_HR={'person':'Person von HR bestimmt','assignment':'Anstellung von HR gewählt',
+             'document_type':'Dokumentart von HR bestimmt','rating':'Gesamtbeurteilung von HR am Original abgelesen',
+             'decision':'Entscheid zur Weiterbeschäftigung von HR am Original abgelesen',
+             'conducted':'Gespräch laut HR durchgeführt','not_conducted':'Gespräch laut HR nicht durchgeführt',
+             'part':'Gesprächsteil von HR gewählt'}
+
+
+def given_basis(codes):
+    """Basis of a takeover with facts HR supplied: what HR gave, the rest by the rules."""
+    texts=[GIVEN_BY_HR[code] for code in codes if code in GIVEN_BY_HR]
+    given='; '.join(texts) if texts else 'Fehlende Angabe von HR geliefert'
+    return f'{given}. Übrige Angaben nach den Rücklaufregeln'
+
+
 def available(db):
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='hr_return_reviews'").fetchone())
 
@@ -74,6 +89,9 @@ def register(db,document_id,*,source_role='digital',user_id=None,reviewed=None,v
         basis='Rücklaufregeln: eindeutige Zuordnung, Beurteilung oder Entscheid gelesen'
     elif automatic:
         basis='Validiertes Formularprofil und eindeutige Gesprächsteilzuordnung'
+    elif isinstance((reviewed or {}).get('_rules'),dict) and isinstance(reviewed['_rules'].get('clarified'),list):
+        # Taken over by the return rules with the facts HR supplied in the list.
+        basis=given_basis(reviewed['_rules']['clarified'])
     else:
         basis='Angaben vollständig am Original geprüft'
     decision(db,document_id,'data_automated' if automatic else 'data_validated',basis,

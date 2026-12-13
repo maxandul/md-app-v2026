@@ -294,9 +294,17 @@ def _flat(text: str) -> str:
 
 
 def content_fingerprint(parsed: dict) -> str:
-    """Stable hash of the extracted content, to recognise re-sent copies."""
+    """Stable hash of the extracted content, to recognise re-sent copies.
+
+    Empty for a scan without readable text: two different scans nobody could
+    read are not the same content.
+    """
     if parsed.get('source_role') == 'scan':
-        basis = {'text': _flat(parsed.get('text', ''))}
+        text = _flat(parsed.get('text', ''))
+        if not text:
+            # Nothing was read: there is no content to compare, only the file itself (sha256).
+            return ''
+        basis = {'text': text}
     else:
         goals = {key: [{k: v for k, v in goal.items() if k != 'evidence'} for goal in parsed.get(key, [])]
                  for key in ('performance_goals', 'development_goals')}
@@ -821,7 +829,7 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
                 # A copy of what was taken over already, sent again.
                 result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
                 continue
-            if first != 'existing' and decision.fingerprint == result[first].fingerprint:
+            if first != 'existing' and decision.fingerprint and decision.fingerprint == result[first].fingerprint:
                 result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
                 continue
             if first != 'existing' and result[first].outcome != ACCEPTED:

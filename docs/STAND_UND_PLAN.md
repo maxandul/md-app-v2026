@@ -320,10 +320,35 @@ Die Dateinamen der Scans nennen dagegen fast immer genau eine Person aus dem Bes
 - *Feedback:* Zwei Feedback-Eingänge gelten nur als Dublette, wenn es dieselbe Datei
   ist. Mehrere Mitarbeitende geben derselben Führungskraft Feedback, auch mit gleichen
   Antworten.
-- [ ] **Dritte Messung am Arbeitsplatz** (`MD-Trockenlauf-OCR.bat`): zeigt in den
+- [x] **Dritte Messung am Arbeitsplatz** (`MD-Trockenlauf-OCR.bat`): zeigt in den
       Abschnitten 12 bis 15, wie viele Scans mit R2 angenommen wären, woran die übrigen
       scheitern und wie die Texterkennung die Zeilen anordnet (maskiertes Textgerüst
       ohne Inhalte).
+
+**Ergebnis der dritten Messung.** Die Texterkennung liest alle 48 Scans (311 Seiten,
+0,6 Sekunden je Seite, je mindestens 1000 Zeichen). R2 ist bei 34 von 38 Rückblick- und
+Ausblick-Scans eindeutig. Angenommen wären mit R2 trotzdem nur 14 von 49 Scans: 25
+scheitern an der nicht gelesenen Beurteilung. Ursache ist die Reihenfolge der erkannten
+Zeilen: Die Texterkennung liefert das Formular spaltenweise. Beschriftungen und Werte des
+Kopfs stehen in getrennten Zeilen, nach «Der Gesamteindruck ist:» folgt die nächste
+Überschrift statt des Beurteilungsworts, beim Probezeitrückblick fehlt Ja/Nein in der
+Zeile der Frage, und bei 13 Scans stehen oben die Zeilen des Briefkopfs statt des Titels.
+Jedes Formular enthält zudem eine Zeile mit der Dateinamen-Vorgabe («Rückblick …
+Personalnummer»), die die Dokumentart nennt.
+Die Führungskräfte füllen die Formulare am Bildschirm aus und drucken sie dann; die
+Beurteilung steht also gedruckt auf dem Scan und ist für die Texterkennung lesbar.
+
+- [ ] **Vierte Messung: zeilenweiser Text nach Position** (`MD-Trockenlauf-OCR.bat`). Aus
+      den Wortpositionen derselben Lesung setzt `webapp/services/ocr_layout.py` die
+      Zeilen über die ganze Seitenbreite zusammen. Die Abschnitte 16 bis 18 vergleichen
+      beide Textfassungen nach strengen Regeln und mit R2, zeigen, wo die Beurteilung auf
+      der Seite steht (oder ob sie gar nicht gedruckt ist, z. B. angekreuzt), und die
+      maskierten Zeilen, die weiterhin nicht gelesen werden. Der Selbsttest zeigt, ob die
+      Wortpositionen am Arbeitsplatz ankommen. Beurteilung, Entscheid und Dokumentart
+      nach Position bzw. aus der Dateinamen-Vorgabe sind in
+      `webapp/services/return_candidates.py` übernahmebereit, aber noch nicht geltend.
+      Zu prüfen: Mit zeilenweisem Text liest das heutige Muster bei einer unmarkierten
+      Ankreuzliste das erste Beurteilungswort; die Lesung nach Position verhindert das.
 - [ ] Danach die Muster für Personalnummer, Name, Formulartitel und Beurteilung an die
       Anordnung der Texterkennung anpassen und R2 zur geltenden Regel machen.
 

@@ -53,6 +53,10 @@ FORM_TERMS = (
 )
 # Rating words stay readable only on a line with "Gesamteindruck" or the line after.
 RATING_TERMS = ('Vorzüglich', 'Sehr', 'Gut', 'Genügend', 'Ungenügend')
+# In row skeletons (``Masker.mask_rows``) «Ja»/«Nein» stay readable only on a
+# row with one of these questions or the row after it.
+YES_NO_TERMS = ('Ja', 'Nein')
+YES_NO_QUESTIONS = ('weitergeführt', 'durchgeführt')
 MASKED_WORD = 'w'
 LINE_BREAK = '⏎'
 NO_NEXT_LINE = '∅'
@@ -126,7 +130,7 @@ class Masker:
                 return term + NEAR_MARK
         return ''
 
-    def mask_word(self, word: str, rating_context: bool) -> str:
+    def mask_word(self, word: str, rating_context: bool, yes_no_context: bool = True) -> str:
         if self.is_name(word):
             return MASKED_WORD
         term = self.term_of(word)
@@ -134,11 +138,14 @@ class Masker:
             return MASKED_WORD
         if term.rstrip(NEAR_MARK).casefold() in self.rating_terms and not rating_context:
             return MASKED_WORD
+        if term.casefold() in {value.casefold() for value in YES_NO_TERMS} and not yes_no_context:
+            return MASKED_WORD
         if word.casefold() in self.terms:
             return word
         return term
 
-    def mask_line(self, line: str, rating_context: bool) -> str:
+    def mask_line(self, line: str, rating_context: bool, yes_no_context: bool = True,
+                  max_tokens: int = MAX_TOKENS_PER_LINE) -> str:
         parts = []
         tokens = 0
         for token in TOKEN.findall(line):
@@ -147,13 +154,13 @@ class Masker:
                     parts.append(' ')
                 continue
             tokens += 1
-            if tokens > MAX_TOKENS_PER_LINE:
+            if tokens > max_tokens:
                 parts.append(ELLIPSIS)
                 break
             if token.isdigit():
                 parts.append('9{' + str(len(token)) + '}')
             elif token[0].isalpha():
-                parts.append(self.mask_word(token, rating_context))
+                parts.append(self.mask_word(token, rating_context, yes_no_context))
             elif token.isprintable():
                 parts.append(token)
             else:
@@ -167,6 +174,17 @@ class Masker:
         for index, line in enumerate(lines):
             rating_context = headed[index] or (index > 0 and headed[index - 1])
             masked.append(self.mask_line(line, rating_context))
+        return masked
+
+    def mask_rows(self, rows: list[str], max_tokens: int = MAX_TOKENS_PER_LINE) -> list[str]:
+        """Like ``mask_lines``; «Ja»/«Nein» in addition only near their question."""
+        headed = [self._has_term(row, 'Gesamteindruck') for row in rows]
+        asked = [any(self._has_term(row, term) for term in YES_NO_QUESTIONS) for row in rows]
+        masked = []
+        for index, row in enumerate(rows):
+            rating_context = headed[index] or (index > 0 and headed[index - 1])
+            yes_no_context = asked[index] or (index > 0 and asked[index - 1])
+            masked.append(self.mask_line(row, rating_context, yes_no_context, max_tokens))
         return masked
 
     def _has_term(self, line: str, term: str) -> bool:
@@ -323,6 +341,8 @@ class ProbeRow:
     hr_part: str = ''
     # Rating or decision against HR: '' (not compared), 'same', 'differs', 'missing'.
     hr_answer: str = ''
+    # Decision with R2 as a rule before the rules between returns.
+    raw_with_r2: rules.Decision | None = None
 
     @property
     def probe(self) -> TextProbe | None:

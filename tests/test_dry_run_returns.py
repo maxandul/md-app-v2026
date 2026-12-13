@@ -55,9 +55,12 @@ class StandInOcr:
     def long_side(self):
         return 3508
 
-    def self_test(self, checks):
+    def self_test(self, checks, layout_checks=None):
         text = windows_ocr.self_test_text()
-        return windows_ocr.SelfTestResult(True, 20, 20, {name: check(text) for name, check in checks.items()}, 0.4)
+        page = windows_ocr.self_test_layout_page()
+        return windows_ocr.SelfTestResult(True, 20, 20, {name: check(text) for name, check in checks.items()}, 0.4,
+                                          layout_checks={name: check(page)
+                                                         for name, check in (layout_checks or {}).items()})
 
     def read_pdf(self, path):
         digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()

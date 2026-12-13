@@ -71,9 +71,12 @@ class FakePage(Closable):
 class FakeWorld:
     """The WinRT types the adapter uses, as plain Python objects."""
 
-    def __init__(self, *, page_count=2, tags=('en-US', 'de-DE', 'de-CH'), max_dimension=10000, failing_pages=()):
+    def __init__(self, *, page_count=2, tags=('en-US', 'de-DE', 'de-CH'), max_dimension=10000, failing_pages=(),
+                 results=None):
         self.page_count = page_count
         self.failing_pages = set(failing_pages)
+        # Recognised lines per page index, instead of the default two lines.
+        self.results = results or {}
         self.rendered = []
         self.chosen = None
         world = self
@@ -85,6 +88,7 @@ class FakeWorld:
 
             def recognize_async(self, bitmap):
                 lines = [SimpleNamespace(text=f'Seite {bitmap.page + 1}'), SimpleNamespace(text='Zeile zwei')]
+                lines = world.results.get(bitmap.page, lines)
                 return FakeOperation(SimpleNamespace(lines=lines, text_angle=2.5 if bitmap.page else None))
 
         def create_engine(language):
@@ -113,6 +117,19 @@ class FakeWorld:
                 try_create_from_user_profile_languages=lambda: None),
             InMemoryRandomAccessStream=FakeStream,
         )
+
+
+def ocr_lines(page):
+    """Lines like the projection returns them, from a ``PageReading`` with words.
+
+    One line per word row of the page, in the order of its words (column by
+    column), each word with a ``Windows.Foundation.Rect``-like bounding box.
+    """
+    lines = []
+    for word in page.words:
+        rect = SimpleNamespace(x=word.x, y=word.y, width=word.width, height=word.height)
+        lines.append(SimpleNamespace(text=word.text, words=[SimpleNamespace(text=word.text, bounding_rect=rect)]))
+    return lines
 
 
 def on_windows(world):
@@ -221,13 +238,86 @@ class ReadingTest(unittest.TestCase):
             windows_ocr._wait(failed, 0.1)
 
 
+class GeometryTest(unittest.TestCase):
+    def test_words_come_with_positions_and_the_page_size(self):
+        rect = SimpleNamespace(x=100.0, y=50.0, width=80.0, height=30.0)
+        lines = [SimpleNamespace(text='Name: Wert', words=[SimpleNamespace(text='Name:', bounding_rect=rect),
+                                                           SimpleNamespace(text='Wert', bounding_rect=rect)])]
+        world = FakeWorld(page_count=1, results={0: lines})
+        with on_windows(world):
+            reading = windows_ocr.WindowsOcr().read_pdf_bytes(b'%PDF-1.4')
+        page = reading.pages[0]
+        self.assertEqual((page.text, page.geometry, page.width, page.height),
+                         ('Name: Wert', windows_ocr.GEOMETRY_WORDS, 2479, 3508))
+        self.assertEqual(page.words, (windows_ocr.OcrWord('Name:', 100.0, 50.0, 80.0, 30.0),
+                                      windows_ocr.OcrWord('Wert', 100.0, 50.0, 80.0, 30.0)))
+
+    def test_missing_or_failing_geometry_keeps_the_page_read(self):
+        class BrokenWord:
+            text = 'Wert'
+
+            @property
+            def bounding_rect(self):
+                raise OSError('Rect nicht lesbar')
+
+        cases = {
+            # The default stand-in lines carry no words at all.
+            windows_ocr.GEOMETRY_MISSING: None,
+            windows_ocr.GEOMETRY_FAILED: [SimpleNamespace(text='Wert', words=[BrokenWord()])],
+            windows_ocr.GEOMETRY_NO_WORDS: [],
+        }
+        for code, lines in cases.items():
+            with self.subTest(code=code):
+                world = FakeWorld(page_count=1, results={0: lines} if lines is not None else None)
+                with on_windows(world):
+                    reading = windows_ocr.WindowsOcr().read_pdf_bytes(b'%PDF-1.4')
+                page = reading.pages[0]
+                self.assertIsNone(page.error)
+                self.assertEqual((page.geometry, page.words), (code, ()))
+                self.assertEqual(reading.pages_read, 1)
+
+
 class SelfTestTest(unittest.TestCase):
     def test_probe_pdf_carries_the_probe_text(self):
         content = windows_ocr.self_test_pdf()
         self.assertTrue(content.startswith(b'%PDF'))
-        text = PdfReader(io.BytesIO(content)).pages[0].extract_text()
+        pages = PdfReader(io.BytesIO(content)).pages
+        text = pages[0].extract_text()
         for _size, line in windows_ocr.SELF_TEST_LINES:
             self.assertIn(line, text)
+        layout_text = pages[1].extract_text()
+        for _size, _row, _x, cell in windows_ocr.SELF_TEST_LAYOUT_CELLS:
+            self.assertIn(cell, layout_text)
+
+    def test_layout_page_is_read_column_by_column_and_rebuilt_row_by_row(self):
+        page = windows_ocr.self_test_layout_page()
+        self.assertEqual(page.text.splitlines()[:3], ['Name VG:', 'Ort:', 'Der Gesamteindruck ist:'])
+        self.assertEqual({name: check(page) for name, check in dry_run.SELF_TEST_LAYOUT_CHECKS.items()},
+                         dict.fromkeys(dry_run.SELF_TEST_LAYOUT_CHECKS, True))
+        without_words = windows_ocr.PageReading(1, page.text, 0.1)
+        self.assertEqual({name: check(without_words) for name, check in dry_run.SELF_TEST_LAYOUT_CHECKS.items()},
+                         dict.fromkeys(dry_run.SELF_TEST_LAYOUT_CHECKS, False))
+        self.assertFalse(any(check(None) for check in dry_run.SELF_TEST_LAYOUT_CHECKS.values()))
+
+    def test_self_test_reports_the_layout_checks_of_page_two(self):
+        probe_lines = [SimpleNamespace(text=line) for _size, line in windows_ocr.SELF_TEST_LINES]
+        layout_page = windows_ocr.self_test_layout_page()
+        world = FakeWorld(page_count=2, results={0: probe_lines, 1: ocr_lines(layout_page)})
+        with on_windows(world):
+            result = windows_ocr.WindowsOcr().self_test(dry_run.SELF_TEST_CHECKS,
+                                                        layout_checks=dry_run.SELF_TEST_LAYOUT_CHECKS)
+        self.assertTrue(result.passed)
+        self.assertEqual(result.found_words, result.expected_words)
+        self.assertTrue(all(result.checks.values()), result.checks)
+        self.assertEqual(result.layout_checks, dict.fromkeys(dry_run.SELF_TEST_LAYOUT_CHECKS, True))
+        # Without word positions the layout checks fail, the self test still passes.
+        world = FakeWorld(page_count=2, results={0: probe_lines,
+                                                 1: [SimpleNamespace(text=line) for line in layout_page.text.split('\n')]})
+        with on_windows(world):
+            result = windows_ocr.WindowsOcr().self_test(dry_run.SELF_TEST_CHECKS,
+                                                        layout_checks=dry_run.SELF_TEST_LAYOUT_CHECKS)
+        self.assertTrue(result.passed)
+        self.assertEqual(result.layout_checks, dict.fromkeys(dry_run.SELF_TEST_LAYOUT_CHECKS, False))
 
     def test_form_checks_of_the_dry_run_pass_on_a_perfect_reading(self):
         text = windows_ocr.self_test_text()

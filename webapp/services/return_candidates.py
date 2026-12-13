@@ -10,24 +10,32 @@ side effects so that a rule can later be adopted from here unchanged:
 * R3  as R2, and first and last name on the same or on neighbouring lines;
 * R4  the personnel number itself in the text (exact, or tolerant of spaces
       and typical OCR confusions), and the last name in the text; unique
-      when exactly one person of the stock qualifies.
+      when exactly one person of the stock qualifies;
+* R5  the head line of the form as the row text gives it («Name: Vorname
+      Nachname 123456», often without the label «PN:»): in a line starting
+      with «Name:» (not «Name VG:») stands exactly one personnel number of the
+      stock, and the last name of that person stands in the same line.
 
 ``what_if`` continues the evaluation of a scan as if its person were
 certain: document type, conversation part and rating or decision, by the
 same functions the strict rules use.
 
-R2 is prepared as a rule for scans: ``evaluate_scan_with_r2`` is
-``return_rules.evaluate`` plus R2 where the strict rules cannot read the
-person or the form. Adopting it means calling that function instead of
-``return_rules.evaluate`` (and the rules between returns as before);
-today only the dry run calls it, as a measurement. Every result holds codes and personnel
-numbers for internal comparison; reports print counts only.
+R5 and R2 are rules for scans: ``evaluate_scan_with_r2`` is
+``return_rules.evaluate`` plus R5 and R2 where the strict rules cannot read
+the person or the form (``scan_person``: R5 before R2; when both name a
+person and the persons differ, the person is not unique). The dry run and
+the intake decisions (``return_decisions``) call it. Every result holds
+codes and personnel numbers for internal comparison; reports print counts
+only.
 
 Reading by position (``PositionalReadings``): with the word positions of the
 OCR (``ocr_layout``), the rating is the rating word right of «Der
 Gesamteindruck ist» in the same row, else in the row directly below; the
 probation decision likewise Ja or Nein at «Wird das Arbeitsverhältnis
-weitergeführt?». Both count only when exactly one value is found. The file
+weitergeführt?». Both count only when exactly one value is found. The
+placeholder of the selection field («Bitte wählen.») in place of a value
+means that nothing was selected: the value is missing (``placeholder``),
+which is a request, not an unreadable scan. The file
 name template printed on every form («Rückblick …_Personalnummer») is a
 further source of the document type. ``evaluate_scan_with_r2`` uses all of
 this when it is given ``positions``; without them it behaves as before.
@@ -86,6 +94,9 @@ NUMBER_SEPARATORS = re.compile(r'[\s:;,/()\[\]]+')
 # At most this many neighbouring pieces form one number ("111 113").
 MAX_NUMBER_PIECES = 3
 PN_PATTERN = r'\b(?:PN|Personalnummer)\s*:\s*(\d+)\b'
+# R5: a head line of the form, «Name:» but not «Name VG:».
+HEAD_LINE = re.compile(r'^\W*Name\s*:', re.I)
+R5_TEXT = 'Kopfzeile «Name: …»: genau eine Bestandsnummer und deren Familienname in derselben Zeile'
 # On letters only: "Dialog", up to four letters ("md", a misread "mo"), the type.
 TOLERANT_TITLE = re.compile(r'dialog[a-z]{0,4}?(r(?:u|ue|ii|i)?ckblick|ausblick|feedback)')
 TOLERANT_PROBATION = re.compile(r'blickauf(?:die)?probezeit')
@@ -214,6 +225,32 @@ def candidates(people: PersonDirectory, text: str, filename: str) -> Candidates:
         r1_number_tolerant=bool(r1) and r1 in tolerant_numbers,
         r2_failure=r2_failure,
     )
+
+
+def head_line_person(people: PersonDirectory, text: str) -> str:
+    """R5: the person of the head lines «Name: …», or '' when there is none or not one.
+
+    A line counts when it starts with «Name:» (not «Name VG:»), holds exactly
+    one known personnel number and the last name of that person. Several
+    such lines must name the same person.
+    """
+    found = set()
+    for line in text_lines(text):
+        if not HEAD_LINE.match(line):
+            continue
+        numbers = people.known_numbers(line)
+        if len(numbers) == 1 and people.last_name_in(numbers[0], name_words(line)):
+            found.add(numbers[0])
+    return found.pop() if len(found) == 1 else ''
+
+
+def scan_person(people: PersonDirectory, text: str, filename: str) -> str:
+    """The person of a scan by R5, else by R2; '' when not unique or when R5 and R2 differ."""
+    by_head = head_line_person(people, text)
+    by_name = candidates(people, text, filename).r2
+    if by_head and by_name and by_head != by_name:
+        return ''
+    return by_head or by_name
 
 
 def _unique_named(people: PersonDirectory, numbers: list[str], words: str) -> str:
@@ -358,8 +395,7 @@ def what_if(db, parsed: dict, person_number: str, filename: str, *, sha256: str 
     if parsed.get('multiple_people'):
         return WhatIf(rules.decide('multiple_people', **base), kind_source)
     answer = scan_answer(parsed, data, positions)
-    readable = answer['value'] or not answer['needed'] or answer['not_conducted']
-    base['source'] = 'scan_readable' if readable else 'scan_unreadable'
+    base['source'] = 'scan_readable' if rules.answer_read(answer) else 'scan_unreadable'
     decision = rules._decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
     return WhatIf(decision, kind_source)
 
@@ -400,14 +436,15 @@ def evaluate_scan_with_r2(db, parsed: dict, filename: str, people: PersonDirecto
             return _with_positional_answer(db, parsed, strict, positions)
     if strict.reason not in R2_TAKES_OVER:
         return strict
-    found = candidates(people, str(parsed.get('text') or ''), filename)
-    if not found.r2:
+    person = scan_person(people, str(parsed.get('text') or ''), filename)
+    if not person:
         return strict
-    return with_r2(strict, what_if(db, parsed, found.r2, filename, sha256=sha256, positions=positions))
+    return with_r2(strict, what_if(db, parsed, person, filename, sha256=sha256, positions=positions))
 
 
 # Strict scan decisions that depend on the rating or decision read from the text.
-ANSWER_REASONS = ('scan_rating_unreadable', 'accepted_rating', 'accepted_decision', 'not_conducted_contradiction')
+ANSWER_REASONS = ('scan_rating_unreadable', 'accepted_rating', 'accepted_decision', 'not_conducted_contradiction',
+                  'rating_missing', 'decision_missing')
 SCAN_DECISION_SOURCES = ('scan_readable', 'scan_unreadable')
 
 
@@ -426,16 +463,29 @@ def _with_positional_answer(db, parsed: dict, strict: rules.Decision,
     data['probation'] = parsed['data'].get('probation', '')
     data.pop('manager_pn', None)
     answer = scan_answer(parsed, data, positions)
-    readable = answer['value'] or not answer['needed'] or answer['not_conducted']
-    base = {'document_type': strict.document_type, 'source': 'scan_readable' if readable else 'scan_unreadable',
+    base = {'document_type': strict.document_type,
+            'source': 'scan_readable' if rules.answer_read(answer) else 'scan_unreadable',
             'fingerprint': strict.fingerprint, 'sha256': strict.sha256}
     return rules._decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
 
 
 def scan_answer(parsed: dict, data: dict, positions: PositionalReadings | None = None) -> dict:
-    """``return_rules._scan_answer``, completed by the reading by position."""
+    """``return_rules._scan_answer``, completed by the reading by position.
+
+    Without a value, the placeholder at the label means «nothing selected»
+    (request); an ambiguous place keeps the value unreadable, also against
+    a placeholder the text pattern found.
+    """
     answer = rules._scan_answer(parsed, data)
     answer['value'] = combined_answer(answer['kind'], answer['value'], positions)
+    if positions is None or answer['value'] or answer['kind'] not in ('review', 'probation_review'):
+        return answer
+    place = positions.rating_place if answer['kind'] == 'review' else positions.decision_place
+    if place == 'placeholder':
+        answer.update(missing_reason='rating_missing' if answer['kind'] == 'review' else 'decision_missing',
+                      read_empty=True)
+    elif place in AMBIGUOUS_PLACES:
+        answer.update(missing_reason='scan_rating_unreadable', read_empty=False)
     return answer
 
 
@@ -478,6 +528,7 @@ NEAR_RATING = re.compile(r'(?<!\w)(vorzüglich|sehr\s+gut|ungenügend|genügend|
 # «gut» in free text does not count.
 PRINTED_RATING = re.compile(r'(?<!\w)(Vorzüglich|Sehr\s+[Gg]ut|Ungenügend|Genügend|Gut)(?!\w)')
 YES_NO = re.compile(r'(?<!\w)(ja|nein)(?!\w)', re.I)
+PLACEHOLDER = re.compile(r'(?<!\w)' + rules.PLACEHOLDER_WORDS, re.I)
 
 RATING_PLACES = {
     'right_one': 'genau eines rechts in derselben Zeile',
@@ -488,6 +539,7 @@ RATING_PLACES = {
     'elsewhere_several': 'keines in der Nähe, mehrere verschiedene anderswo',
     'none_on_page': 'kein Beurteilungswort auf der Seite',
     'labels_differ': 'mehrere Fundstellen mit verschiedenen Werten',
+    'placeholder': 'Platzhalter «Bitte wählen» rechts, kein Beurteilungswort (nichts ausgewählt)',
 }
 DECISION_PLACES = {
     'right_one': 'genau eines rechts in derselben Zeile',
@@ -495,6 +547,7 @@ DECISION_PLACES = {
     'both': 'Ja und Nein',
     'none': 'keines in Zeile oder Folgezeile',
     'labels_differ': 'mehrere Fundstellen mit verschiedenen Werten',
+    'placeholder': 'Platzhalter «Bitte wählen» rechts, weder Ja noch Nein (nichts ausgewählt)',
 }
 
 
@@ -536,6 +589,8 @@ def rating_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) ->
         return 'right_one', next(iter(right))
     if not right and len(below) == 1:
         return 'below_one', next(iter(below))
+    if not right and not below and PLACEHOLDER.search(ocr_layout.words_text(ocr_layout.right_of(layout, match))):
+        return 'placeholder', ''
     on_page = _ratings(PRINTED_RATING, layout.text)
     if len(on_page) == len(rules.RATING_WORDS):
         return 'all_five', ''
@@ -554,6 +609,8 @@ def decision_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) 
         return 'right_one', next(iter(right))
     if not right and len(below) == 1:
         return 'below_one', next(iter(below))
+    if not right and not below and PLACEHOLDER.search(ocr_layout.words_text(ocr_layout.right_of(layout, match))):
+        return 'placeholder', ''
     return ('both' if right or below else 'none'), ''
 
 
@@ -576,6 +633,8 @@ def _agreed(found: list[tuple[str, str]]) -> tuple[str, str]:
     if values:
         value = next(iter(values))
         return value, next(place for place, found_value in found if found_value == value)
+    if any(place == 'placeholder' for place, _value in found):
+        return '', 'placeholder'
     return '', found[0][0]
 
 

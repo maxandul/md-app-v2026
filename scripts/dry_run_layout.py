@@ -82,6 +82,8 @@ class LayoutProbe:
     kind_source: str = 'none'
     filename_differs: bool = False
     candidates: Candidates = Candidates()
+    # Person by R5 (head line «Name: …»), '' when not unique.
+    r5: str = ''
     positions: PositionalReadings = PositionalReadings()
     raw_strict: rules.Decision | None = None
     raw_with_r2: rules.Decision | None = None
@@ -194,6 +196,7 @@ class LayoutProber:
             'evaluated', kind=kind, kind_source=kind_source,
             filename_differs=bool(from_name) and kind != 'unknown' and kind_source != 'filename' and from_name != kind,
             candidates=candidates_module.candidates(self.people, str(parsed.get('text') or ''), filename),
+            r5=candidates_module.head_line_person(self.people, str(parsed.get('text') or '')),
             read=read, skeletons=row_skeletons(self.masker, row_text, targeted), **facts)
 
 
@@ -458,6 +461,13 @@ def layout_section(entries: list, scans_accepted_with_ocr: int) -> list[str]:
             _r2_failure(entry, version) == key for entry in members)))
     lines += ['', 'Veränderung zeilenweise gegenüber geliefert, mit R2 als Regel', _group_header()]
     lines += _changes(groups, _with_r2)
+    lines += ['', 'R5: ' + candidates_module.R5_TEXT + ' (zeilenweise; gilt vor R2)', _group_header(),
+              _group_row('R5 eindeutig', evaluated_of(groups), lambda members: sum(
+                  bool(entry.ocr.layout.r5) for entry in members)),
+              _group_row('  davon R2 nicht eindeutig', evaluated_of(groups), lambda members: sum(
+                  bool(entry.ocr.layout.r5) and not entry.ocr.layout.candidates.r2 for entry in members)),
+              _group_row('R5 und R2 eindeutig, aber verschiedene Personen (nicht eindeutig)', evaluated_of(groups),
+                         lambda members: sum(_r5_differs(entry.ocr.layout) for entry in members))]
 
     evaluated = {group: [entry for entry in members if entry.ocr.layout.status == 'evaluated']
                  for group, members in groups.items()}
@@ -474,6 +484,15 @@ def layout_section(entries: list, scans_accepted_with_ocr: int) -> list[str]:
               'nicht bestimmbar (Widerspruch). Ein abweichender Dateiname gilt nicht als',
               'Widerspruch; das Formular geht vor.']
     return lines
+
+
+def evaluated_of(groups: dict[str, list]) -> dict[str, list]:
+    return {group: [entry for entry in members if entry.ocr.layout.status == 'evaluated']
+            for group, members in groups.items()}
+
+
+def _r5_differs(probe: LayoutProbe) -> bool:
+    return bool(probe.r5 and probe.candidates.r2 and probe.r5 != probe.candidates.r2)
 
 
 def _with_geometry(entries: list) -> dict[str, list]:

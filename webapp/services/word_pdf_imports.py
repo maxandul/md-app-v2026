@@ -44,10 +44,17 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
     except Exception:
         connection.rollback(); stored.unlink(missing_ok=True); raise
     import_id = cursor.lastrowid
-    if auto_handoff_dir is not None:
+    from . import return_decisions
+    rules_mode = return_decisions.mode(connection)
+    # With the return rules on «apply», only they take over; the older
+    # automation keeps its own switch otherwise.
+    if auto_handoff_dir is not None and rules_mode != 'apply':
         from .return_automation import enabled, process_new
         if enabled():
             process_new(connection, import_id, handoff_dir=auto_handoff_dir)
+    if rules_mode != 'off':
+        # Never raises: the intake itself is already committed.
+        return_decisions.on_staged(connection, import_id, setting=rules_mode, handoff_dir=auto_handoff_dir)
     return import_id, False
 
 

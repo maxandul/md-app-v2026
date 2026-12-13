@@ -1,0 +1,337 @@
+# MD-App: Stand und Plan
+
+Stand: 13. Dezember 2026, geprüft auf `main` (`d90524c`).
+Dieses Dokument ist der **einzige Einstieg** für die Weiterarbeit. Die früheren
+Standanzeigen `START_HIER_MD_App_2026.md` und `RELEASEPLAN_MD_APP_2026.md` liegen seit
+Phase 0 unter `docs/historisch/`; `STATUS.md` verweist nur noch hierher. Abschnitt 2
+hält den Befund vom 13. Dezember fest, der Fortschritt steht in Abschnitt 4.
+Die Fachregeln bleiben in
+[MD_App_2026_Grundlagen.md](MD_App_2026_Grundlagen.md).
+
+## 1. Wie geprüft wurde
+
+- Gesamte Testsuite unter Python 3.11 mit den fixierten Abhängigkeiten ausgeführt.
+- Synthetische Übungs-App gestartet und alle per Link erreichbaren Seiten gecrawlt
+  (160 Seitenaufrufe, je Seite Fehler, Textmenge, Links, Buttons, Felder gemessen).
+- Frische Installation als neue HR-Person von A bis Z durchgespielt: Konto, SAP-Import,
+  Durchlauf, Word-Pakete, Outlook-Entwurf, Versandbestätigung, PDF-Rücklauf,
+  Dossierbereitstellung, SAP-Datei, Abschluss.
+- **Nicht prüfbar in dieser Umgebung:** Windows, echtes Outlook und S/MIME, echte
+  Word-Vorlagen, echte PDFs und Scans, echter SAP-Export, überwachter Roboterordner.
+  Outlook war durch eine Attrappe ersetzt.
+
+## 2. Befund
+
+### 2.1 Umfang
+
+| Kennzahl | Wert |
+|---|---|
+| Python-Code `webapp` | 95 Dateien, rund 19'500 Zeilen |
+| Seiten (GET) / Aktionen (nur POST) | 87 / 62 |
+| Templates | 98 |
+| Datenbanktabellen / Migrationen | 82 / 14 |
+| Tests | 723 Python, 11 JavaScript |
+| Dokumentation | 46 Dateien, rund 7'700 Zeilen |
+| Commits / PRs / Remote-Branches | 141 / 44 / 47 |
+
+### 2.2 Funktion
+
+- **Der Hauptweg läuft technisch von A bis Z durch.** Kein Serverfehler und kein
+  JavaScript-Fehler auf 160 Seitenaufrufen. 721 von 723 Tests bestehen.
+- **Die CI auf `main` ist seit dem 10. Dezember rot** (drei Merges in Folge, PR #42–#44).
+  Ursache: PR #43 verlangt vollständige SAP-Spalten; die synthetische Übungs-App
+  (`tests/hr_sandbox.py`) liefert sie nicht. Zwei Tests schlagen fehl, und die
+  Übungs-App lässt sich nicht mehr starten.
+- **Rückmeldung des Auftraggebers (13.12.):** Am Arbeitsplatz funktioniert alles.
+  Das Problem ist der Handaufwand: Jeder Schritt verlangt heute eine Einzelprüfung
+  und Bestätigung. Bei über 2'000 eingehenden Dokumenten je Durchlauf ist das nicht leistbar.
+
+### 2.3 Warum der Überblick verloren ging
+
+1. **Drei Oberflächen-Generationen bestehen nebeneinander.** Das ursprüngliche Cockpit
+   (`/?view=cycles`, `/dialoge`, `/cycles/…`, `/sap-export`), der Aufgabeneinstieg
+   (`/start`, `/arbeit…`) und die Pakete 1–11 (Versandetappen, Jahresabschluss,
+   Fallentscheide, Probezeitanfragen). Jedes Paket hat Seiten ergänzt, keines hat
+   Seiten ersetzt.
+2. **Dasselbe Objekt hat mehrere Seiten.** Eine Person bzw. ein Fall hat fünf
+   Detailansichten. Offene Rückblicke und Ausblicke stehen in sechs verschiedenen
+   Listen. Der SAP-Export hat drei Einstiege, der Versand zwei konkurrierende Wege
+   auf derselben Seite.
+3. **Die Dokumentation widerspricht sich.** `STATUS.md` nennt die Pakete «noch nicht
+   in `main`», das README spricht von «Etappen A–F», `docs/README.md` bezeichnet das
+   UX-Konzept als «noch keine implementierte Oberfläche». Pro Paket kam ein Bericht dazu.
+4. **Korrekturen werden einzeln und sofort gemergt**, auch bei roter CI.
+
+### 2.4 Bedienung
+
+Das visuelle Design ist sauber und einheitlich. Das Problem liegt in Struktur,
+Textmenge und Dichte.
+
+| Beobachtung | Messwert / Beispiel |
+|---|---|
+| Aufgabenliste trennt nicht zwischen «HR muss handeln» und «wir warten» | Nach dem Versand an 5 Personen: 12 Aufgaben, davon 10 «Ausstehenden Gesprächsteil bearbeiten». Bei 1'100 Personen wären es über 2'000. |
+| Erstimport erzeugt je Person eine offene «Gesprächsfolge» | 7 von 7 Personen, jede einzeln mit Begründung abzuschliessen |
+| PDF-Prüfung ist ein einziges Grossformular | 132 Felder, 25 Buttons, rund 9'400 Pixel hoch. Bei sauber gelesenem PDF nötig: ein Häkchen ganz unten. |
+| PDF-Automatik für eindeutige Rückläufe | Vorhanden, aber standardmässig aus und nur über eine Umgebungsvariable schaltbar |
+| Gesprächsübersicht | 9 Filterfelder, 5 Auswahl-Buttons, 2 Aktionsbereiche, 3 Links je Zeile |
+| Einrichtung | Nur über JSON-Dateien und Neustart. Nach der Kontoerstellung kein Hinweis, dass Vorlagen und Stammdaten fehlen. Serverpfade und JSON-Hinweise stehen auf der Versandseite. |
+| Durchlauf-Phase wird von Hand gesetzt | Nach Versand, Rücklauf und SAP-Datei steht der Durchlauf weiter auf «Phase 1 von 4: Vorbereitung» |
+| Datumsformate gemischt | `31.01.2027`, `2027-01-31` und `2026-12-13T10:11:43+00:00` (UTC) nebeneinander; kein gemeinsamer Formatfilter |
+| Fachsprache des Datenmodells in der Oberfläche | «Gesprächsteil» 64×, «Ausgabe» 65×, «Formular-OE» 35×, «Batch» 25×, «Zielquelle» 21× |
+| Textmenge | Rund 16'000 Wörter fester Oberflächentext; viele Seiten erklären dauerhaft, was eine Aktion *nicht* tut |
+| Kleinere Fehler | Abschluss: «Für SAP bereite Rückblicke» verlinkt auf «Versandvorgänge prüfen». Mailvorschau zeigt `[](mailto:)` ohne Absender. «Start» bleibt im Arbeitsvorrat markiert. Hilfe bietet Entwicklerdokumente zum Download an. |
+
+### 2.5 Code
+
+- `webapp/routes.py` hat 2'268 Zeilen und 80 Routen.
+- Sehr dichter Stil: 450 Zeilen mit mehreren Anweisungen (`;`), 626 Zeilen über
+  160 Zeichen, Template-Zeilen bis 2'590 Zeichen. Änderungen sind für Menschen kaum
+  prüfbar.
+- Schalter `HR_GOAL_WORKFLOW` ist im Betrieb immer an, wird aber 34-mal abgefragt;
+  die alte Navigation in `base.html` ist toter Code.
+
+## 3. Zielbild
+
+Eine HR-Person, die bei der Entwicklung nicht dabei war, erledigt jede Aufgabe ohne Hilfe.
+
+### 3.0 Leitprinzip: Die App arbeitet, HR entscheidet nur Ausnahmen
+
+Alles läuft ohne Einzelprüfung durch. HR sieht nur, was nicht zuordenbar oder
+widersprüchlich ist. Der Rest steht in einer Ergebnistabelle, die bei Bedarf
+geprüft und angepasst werden kann.
+
+**Rückläufe.** Für jedes eingehende Dokument gibt es genau drei Ausgänge:
+
+| Ausgang | Bedingung | Was passiert |
+|---|---|---|
+| **Angenommen** | Eindeutig zuordenbar. Beim Rückblick liegt die Gesamtbeurteilung vor, beim Probezeitrückblick der Entscheid zur Weiterbeschäftigung, oder es wurde ausdrücklich verzichtet. | Daten übernehmen, Ablage im Personaldossier, für die SAP-Datei vormerken. Keine Handlung von HR. |
+| **Nachfordern** | Eindeutig zuordenbar, aber Gesamtbeurteilung bzw. Entscheid fehlt | Kommt auf die Nachforderungsliste. Je Führungskraft eine gemeinsame Mail, als Stapel versendbar. |
+| **Zuordnen** | Nicht eindeutig zuordenbar oder widersprüchlich | Ausnahme für HR mit den möglichen Personen zur Auswahl |
+
+- Beurteilungszeitraum und Gesprächsdatum werden ohne Rückfrage auf gültige Werte gesetzt.
+- Alle übrigen Formularangaben sind Zusatz. Was sich nicht auslesen lässt, bleibt leer
+  und hält nichts auf.
+- Annahme für Ausblick und Feedback: Die eindeutige Zuordnung genügt.
+
+**PDF und Scan desselben Rückblicks.** Die Reihenfolge des Eingangs spielt keine Rolle.
+Ein lesbarer Scan erfüllt den Rücklauf allein, auch bei A bis C.
+
+| Eingang | Rücklauf | Übergabe an den Roboter |
+|---|---|---|
+| Nur PDF | erfüllt | PDF |
+| Nur Scan, lesbar | erfüllt | Scan |
+| Nur Scan, nicht lesbar | HR liest A–E am Original ab (ein Feld) | Scan, nach der Eingabe |
+| Zuerst PDF, später Scan | erfüllt mit dem PDF | PDF, danach der Scan zusätzlich |
+| Zuerst Scan, später PDF | erfüllt mit dem Scan | nur der Scan; das PDF wird nicht übergeben |
+| Beides im selben Einlesevorgang | erfüllt | nur der Scan |
+
+- Über die Übergabe wird am Ende des Einlesevorgangs entschieden, nicht je Datei. So
+  geht bei gleichzeitigem Eingang nur der Scan an den Roboter.
+- Ist der Scan nicht lesbar und liegt ein PDF vor oder trifft es noch ein, liefert das PDF die Daten.
+- Bei D oder E wird «Scan erforderlich» vermerkt, bis ein Scan vorliegt. Fehlt er nach
+  der Frist, wird er mit der Erinnerung nachgefordert. Eine Sichtprüfung der
+  Unterschriften durch HR entfällt.
+- Weichen PDF und Scan in der Gesamtbeurteilung voneinander ab, ist das ein Widerspruch
+  und damit eine Ausnahme.
+
+**Stammdaten und Versand.** Gleiche Regel: Alles Eindeutige wird ohne Einzelprüfung
+übernommen bzw. versendet. Angehalten wird nur, was nicht zuordenbar oder widersprüchlich
+ist, zum Beispiel eine Führungskraft ohne Mailadresse oder ein Wechsel, der bereits
+versendete Unterlagen betrifft.
+
+**Darstellung.** Jede Seite hat höchstens drei Zonen in fester Reihenfolge:
+
+1. **Zu tun** – nur sichtbar, wenn etwas zu tun ist. Ein Satz zum Problem, das Dokument,
+   höchstens drei Buttons.
+2. **Stand** – Zahlen und Tabelle.
+3. **Mehr dazu** – Erklärungen, standardmässig zugeklappt.
+
+**Abstand zum heutigen Code.** Die Automatik für Rückläufe besteht
+(`webapp/services/return_automation.py`), ist aber ausgeschaltet und hält deutlich mehr
+an als verlangt: nicht validiertes Formularlayout, nicht eindeutig lesbares
+Beurteilungsjahr, Gesprächsdatum vor dem Zeitraum, unklare Zusatzinhalte, D/E wegen
+Unterschriftenprüfung. Fehlende Pflichtangaben gehen heute an HR zur Prüfung statt in
+eine Nachforderung. 28 Templates verlangen ein Bestätigungs-Häkchen.
+
+### 3.1 Navigation nach Aufgaben
+
+| Bereich | Inhalt | Ersetzt |
+|---|---|---|
+| **Heute** | Drei Zähler: «Das musst du entscheiden», «Wir warten auf Führungskräfte» (mit Erinnern), «Zuletzt erledigt». Dazu der Fortschritt des laufenden Durchlaufs. | `/start`, `/arbeit`, `/?view=cycles` |
+| **Durchlauf** | Fünf Schritte mit berechnetem Stand und je einer Hauptaktion: Stammdaten, Gespräche planen, Versenden, Rückläufe, SAP und Abschluss | `/durchlauf`, `/cycles/…`, `/dialoge`, `/versand`, Versandetappen, Abschluss-Seiten |
+| **Eingänge** | Postfach oder Upload. Ergebnis in drei Gruppen: erledigt, wartet, zu entscheiden. Formular nur für Ausnahmen. | `/ruecklaeufe`, `/word-pdf-imports/…`, `/word-returns`, `/arbeit/ruecklaeufe/…` |
+| **Personen** | Eine Akte je Person mit allen Rückblicken und Ausblicken, Verlauf und Aktionen | `/mitarbeitende/…`, Falldetail, Gesprächsteil-Detail, Word-Korrektur, Führungskräfte-Seiten |
+| **Auswertung und Export** | SAP-Datei, Feedbacks, Kennzahlen | `/daten`, `/sap-export`, `/abschluss-export/…`, `/auswertungen` |
+| Einrichtung, Hilfe | Vorlagen, Absender, Ordner und Automatik in der Oberfläche einstellbar | JSON-Dateien, Hinweise auf Arbeitsseiten |
+
+In der Kopfzeile jeder Seite: Suche nach Person oder Führungskraft.
+
+### 3.2 Regeln für jede Seite
+
+- Eine Hauptaktion je Seite. Höchstens sieben sichtbare Felder, der Rest aufklappbar.
+- Einleitung höchstens ein Satz. Warnungen nur, wenn der Fall eintritt.
+- Bestätigungs-Häkchen nur bei Aktionen mit Aussenwirkung: Versand, SAP-Datei, Dossierablage.
+- Datum immer `TT.MM.JJJJ`, Uhrzeit immer lokal.
+- Begriffe aus HR-Sicht, höchstens zwölf feste Begriffe:
+
+| Heute | Neu |
+|---|---|
+| Gesprächsteil, Gesprächsauftrag | «Rückblick» bzw. «Ausblick» |
+| Formular-OE | OE |
+| Ausgabe, Paket, Versandvorgang | Unterlagen |
+| Batch | SAP-Datei |
+| Bereitstellung, Übergabe, Roboter, RPA | Ablage im Personaldossier |
+| Zielquelle, Zielnachreichung | Vorjahresziele |
+| Folgearbeit, Folgeprüfung, Klärung | Zu entscheiden |
+
+### 3.3 Messbare Ziele
+
+| Kennzahl | Heute | Ziel |
+|---|---|---|
+| Seiten (GET) | 87 | rund 40 |
+| Fester Oberflächentext | rund 16'000 Wörter | höchstens 6'000 |
+| Handlungen für einen eindeutigen Rücklauf | Prüfen, Häkchen, Übernehmen, Bereitstellen | keine |
+| Anteil Rückläufe ohne Handlung von HR | 0 % (Automatik aus) | nach Trockenlauf festlegen |
+| Aufgaben auf «Heute» nach Versand an 1'100 Personen | über 2'000 | nur echte Entscheide |
+| Bedientest: Aufgaben ohne Hilfe gelöst | nicht gemessen | 8 von 8 |
+
+## 4. Plan
+
+Grundsatz: **Fachlogik, Datenbank und Tests bleiben. Erneuert wird die Oberfläche,
+Bereich für Bereich.** Bis Phase 5 abgeschlossen ist, kommen keine neuen Fachfunktionen
+dazu. Variante A und der Kernumfang sind am 13.12. bestätigt.
+
+Die Reihenfolge folgt dem Handaufwand: zuerst die Rückläufe, weil sie im laufenden
+Durchlauf jetzt eintreffen.
+
+### Phase 0 – Stabilisieren
+
+- [x] Die zwei roten Tests beheben (Übungs-App mit vollständigen SAP-Spalten).
+      Suite: 724 von 724 Python-Tests und 11 von 11 JavaScript-Tests bestehen.
+- [ ] Branch-Schutz: Merge nach `main` nur bei grüner CI. Muss der Repo-Inhaber in
+      GitHub einstellen (Settings → Branches → Ruleset für `main`, Pflicht-Checks
+      `python` und `windows-startup`), sobald `main` wieder grün ist.
+- [x] Den A-bis-Z-Durchgang als automatischen Test in die CI aufnehmen:
+      `tests/test_end_to_end_walkthrough.py` folgt den echten Seiten und Formularen
+      von der Kontoerstellung bis zum Jahresabschluss. Er läuft ohne echten Browser,
+      damit er im netzwerkisolierten CI-Lauf ohne neue Abhängigkeit mitläuft;
+      JavaScript-Verhalten prüft er deshalb nicht.
+- [x] Dokumentation bereinigen: dieses Dokument als Einstieg, `STATUS.md` und README
+      richtiggestellt, 37 Paket-, Etappen-, Prüf- und Konzeptberichte nach
+      `docs/historisch/` verschoben. Die von der Hilfeseite ausgelieferten Dokumente
+      bleiben bis Phase 5 an ihrem Ort.
+
+### Phase 1 – Rückläufe ohne Einzelprüfung
+
+- [x] **Trockenlauf bauen:** `MD-Trockenlauf.bat` wertet die bereits eingegangenen
+      Dokumente nach den neuen Regeln aus, ohne etwas zu ändern. Die Regeln stehen in
+      `webapp/services/return_rules.py` und werden für die Automatik wiederverwendet.
+- [ ] **Trockenlauf am Arbeitsplatz ausführen** und die Zusammenfassung auswerten.
+      Das zeigt die tatsächliche Automatikquote und entscheidet die offenen
+      Regelfragen unten.
+- [ ] Regeln auf die drei Ausgänge umstellen; Zeitraum und Gesprächsdatum immer normalisieren.
+- [ ] Automatik standardmässig an, in der Einrichtung schaltbar.
+- [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
+- [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
+      als «Alle Angaben anzeigen» erreichbar.
+- [ ] Nachforderungsliste mit einer Sammelmail je Führungskraft.
+- [ ] PDF und Scan nach der Tabelle in 3.0 behandeln; bei D/E «Scan erforderlich»
+      vermerken statt Unterschriften prüfen.
+- [ ] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument.
+
+**Trockenlauf im Detail.** Ein Skript mit Startdatei für Windows liest die vorhandene
+Datenbank und die gespeicherten Originale nur lesend. Es ordnet jeden bisherigen Eingang
+nach den neuen Regeln einem Ausgang zu und schreibt eine Zusammenfassung: Anzahl je
+Dokumentart, je Ausgang und je Grund, dazu den Anteil lesbarer und nicht lesbarer Scans.
+Die Zusammenfassung enthält keine Namen, Personalnummern oder Dateinamen.
+
+Start: `MD-Trockenlauf.bat` doppelklicken; die App darf geöffnet bleiben. Das Ergebnis
+liegt in `instance/trockenlauf/`. Weitergegeben wird nur
+`Trockenlauf_Zusammenfassung_<Zeitstempel>.txt`; die Datei
+`Trockenlauf_Details_NUR_LOKAL_<Zeitstempel>.csv` enthält Dateinamen und bleibt lokal.
+Die wichtigste Zahl ist der Vergleich mit den bisherigen Handentscheiden: wie oft der
+Trockenlauf denselben Gesprächsteil wählt wie HR und wie oft einen anderen.
+
+**Offene Regelfragen, die der Trockenlauf mit Zahlen beantwortet:**
+
+- *Andere Führungskraft:* Passt der Gesprächsteil, das Formular nennt aber eine andere
+  Führungskraft als der Bestand, gilt das heute als «Zuordnen» (`manager_mismatch`).
+  Bei vielen Führungswechseln wäre das zu streng.
+- *Beurteilung nicht erkannt:* Findet das Programm das Beurteilungsfeld in einem
+  digitalen PDF nicht, gilt das heute als «Nachfordern» (`rating_not_recognized`).
+  Ist die Zahl hoch, liegt es am Formularlayout und nicht an den Führungskräften;
+  dann darf daraus keine Nachforderung werden.
+- *Scans:* Ein Scan gilt nur als lesbar, wenn Personalnummer und gedruckter Name zur
+  selben Person passen und die Beurteilung im Text steht. Die Erkennung ist nur mit
+  erfundenen Scans geprüft; der Anteil «Scan nicht lesbar» zeigt, ob das reicht.
+- *Gesprächsteil neu anlegen:* Ein Rückblick ohne bestehenden Gesprächsteil gilt als
+  angenommen, wenn genau eine Anstellung passt.
+
+### Phase 2 – Erinnern und SAP-Datei
+
+- [ ] Seite «Heute»: «Zu entscheiden» getrennt von «Wir warten auf Führungskräfte».
+- [ ] Erinnerungen als Stapel für alle Ausstehenden, eine Mail je Führungskraft.
+- [ ] SAP-Datei aus allen bereiten Rückblicken mit einer Bestätigung für die ganze Datei.
+
+### Phase 3 – Stammdaten ohne Einzelprüfung
+
+- [ ] Upload übernimmt alles Eindeutige sofort. Erstimport ohne Folgeprüfung je Person.
+- [ ] Angehalten werden nur Widersprüche und Änderungen mit Wirkung auf offene oder
+      versendete Unterlagen, je mit Standardvorschlag.
+
+### Phase 4 – Versand ohne Einzelprüfung
+
+- [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe,
+      danach Direktversand. Der Versand gilt damit als dokumentiert.
+- [ ] Angehalten werden nur Empfänger ohne Mailadresse oder ohne zuständige Führungskraft.
+
+### Phase 5 – Oberfläche ordnen
+
+- [ ] Navigation nach 3.1, Suche in der Kopfzeile, eine Akte je Person.
+- [ ] Abgelöste Seiten entfernen (alte Adressen leiten um), Begriffe und Datumsformat vereinheitlichen.
+- [ ] Einrichtung in der Oberfläche statt in JSON-Dateien.
+
+Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browsertest.
+
+### Phase 6 – Bedientest
+
+- [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
+- [ ] Die häufigsten Hürden beheben, Test wiederholen.
+
+### Phase 7 – Betrieb
+
+- [ ] Kurzanleitung: eine Seite je Aufgabe.
+- [ ] Sicherung, Update und Rückfall als feste Abläufe.
+- [ ] Code-Pflege in eigenen Commits: Formatierer, `routes.py` aufteilen, toten Schalter entfernen.
+
+## 5. Arbeitsweise
+
+- Dieses Dokument ist der einzige Stand. Jeder PR hakt hier ab. Keine weiteren Paketberichte.
+- Kein Merge bei roter CI.
+- Jeder PR entfernt mindestens so viele Seiten und Wörter, wie er hinzufügt.
+- Jede Phase wird am Arbeitsplatz mit echten Daten abgenommen, bevor die nächste beginnt.
+
+## 6. Alternativen
+
+| Variante | Vorteil | Nachteil |
+|---|---|---|
+| **A – Oberfläche in Scheiben erneuern (gewählt)** | Fachlogik und Tests bleiben; nach jeder Phase benutzbar | Mehrere Wochen ohne neue Funktionen |
+| B – Nur aufräumen (Texte kürzen, Navigation straffen) | In wenigen Tagen sichtbar | Doppelte Seiten bleiben; «ohne Hilfe bedienbar» wird nicht erreicht |
+| C – Neu schreiben | Sauberer Start | Fachregeln und Tests gehen verloren; hohes Risiko, nicht empfohlen |
+
+## 7. Entscheide
+
+Entschieden am 13.12.:
+
+1. Variante A, Funktionsstopp und Kernumfang.
+2. Die Sichtprüfung der Unterschriften bei D/E entfällt. Es genügt der Vermerk
+   «Scan erforderlich» und die Nachforderung nach der Frist.
+3. Bei einem nicht lesbaren Scan ohne PDF liest HR die Beurteilung am Original ab.
+4. Direktversand je Etappe mit einer Bestätigung.
+
+Annahmen, bis sie korrigiert werden:
+
+- Für Ausblick und Feedback genügt die eindeutige Zuordnung.
+- «Scan erforderlich» bei D/E gilt wie in der Fachgrundlage für Rückblick und Ausblick
+  derselben Person.
+- Ein PDF wird sofort bei Eingang übergeben, auch bei D/E. Der Scan folgt zusätzlich.

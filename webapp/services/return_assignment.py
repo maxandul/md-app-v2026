@@ -57,9 +57,11 @@ def select_part(db, data, *, normalize_review=False):
     return create_received_part(db, data, normalize_review=normalize_review)
 
 
-def create_received_part(db, data, *, normalize_review=False):
-    from .dialog_events import _create_manual_event
-    from .part_responsibilities import resolve
+def received_part_match(db, data, *, normalize_review=False):
+    """Read-only: the single employment a return without an existing part fits.
+
+    Returns ``(employment, data)``; raises ValueError when it is not unique.
+    """
     if data.get('document_kind') != 'review':
         raise ValueError('Kein passender Gesprächsteil. Den Ausblick zunächst einem Fall zuordnen.')
     required = ('pn','manager_pn','period_end') if normalize_review else ('pn','manager_pn','period_start','period_end')
@@ -105,7 +107,13 @@ def create_received_part(db, data, *, normalize_review=False):
             matches.append((a,candidate))
     if len(matches) != 1:
         raise ValueError('Anstellung und für den Zeitraum gültige Führungskraft sind ohne bestehenden Auftrag nicht eindeutig. Bitte am Original zuordnen.')
-    employment,data = matches[0]
+    return matches[0]
+
+
+def create_received_part(db, data, *, normalize_review=False):
+    from .dialog_events import _create_manual_event
+    from .part_responsibilities import resolve
+    employment,data = received_part_match(db, data, normalize_review=normalize_review)
     end = date.fromisoformat(data['period_end'])
     kind = 'probation_review' if data.get('probation') == 'ja' else 'annual'
     event_id = _create_manual_event(db, employee_pn=data['pn'], assignment_number=employment['assignment_number'],

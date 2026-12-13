@@ -6,7 +6,7 @@ externe Abnahme bleiben ausdrücklich offen. Die Importlücken I1/I2 sind in
 [Paket 11](UMSETZUNG_11_IMPORTLUECKEN_RELEASE.md) geschlossen. Der Nutzer hat den
 kumulierten Merge nach erfolgreichen Tests ausdrücklich beauftragt, damit er
 danach mit seinem vorhandenen Durchlauf in der App testen kann. Dieser Auftrag
-ersetzt keine dokumentierte Arbeitsplatzabnahme. Massgebend sind die [Fachgrundlage](MD_App_2026_Grundlagen.md)
+ersetzt keine dokumentierte Arbeitsplatzabnahme. Massgebend sind die [Fachgrundlage](../MD_App_2026_Grundlagen.md)
 und die folgenden belegten Grenzen.
 
 ## Geprüfter Umfang und Integration

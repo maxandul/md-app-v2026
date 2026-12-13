@@ -1,7 +1,7 @@
 # MD-App: Aufgaben, Navigation und Bedienung
 
 > Aktueller Umbau ab 6. Dezember 2026: [Start und Paketstand](START_HIER_MD_App_2026.md).
-> Bestätigte Zielregeln stehen in [MD_App_2026_Grundlagen.md](MD_App_2026_Grundlagen.md); bei Abweichungen haben sie Vorrang.
+> Bestätigte Zielregeln stehen in [MD_App_2026_Grundlagen.md](../MD_App_2026_Grundlagen.md); bei Abweichungen haben sie Vorrang.
 
 Stand: 10. November 2026. Status: Konzeptentwurf zur fachlichen und gestalterischen Prüfung, keine neue Oberfläche implementiert.
 

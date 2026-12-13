@@ -732,14 +732,14 @@ Die [Gesamtkonzeption für Übersicht, Listen und Orientierung](GESAMTKONZEPT_HR
 
 ## 9. Quellen des Iststands
 
-- [HR-Betreuung](HR_BETREUUNG.md) – Orientierung; ältere Datumsstände gegen Code abgleichen.
-- [Postfach und Fortschrittsanzeige](../webapp/services/mail_intake.py)
-- [Word-Zielimport aus Mails](../webapp/services/mail_goals.py)
-- [Importansicht](../webapp/templates/legacy_goal_preview.html) und [Routen](../webapp/routes.py)
-- [Arbeitsliste](../webapp/templates/worklist.html) und [Cockpit](../webapp/services/cockpit.py)
-- [Änderungsprüfung](../webapp/services/dispatch_changes.py)
-- [Personenspezifische Korrekturausgaben](../webapp/services/person_corrections.py)
-- [Rücklaufansicht](../webapp/templates/returns.html) und [Fallprüfung](../webapp/services/case_review.py)
-- [Dialoge und Ereignisse](../webapp/templates/dialogs.html)
-- [Erinnerungen](../webapp/services/reminders.py)
-- [Abschluss und Prüfwarteschlange](../webapp/services/hr_workflow.py)
+- [HR-Betreuung](../HR_BETREUUNG.md) – Orientierung; ältere Datumsstände gegen Code abgleichen.
+- [Postfach und Fortschrittsanzeige](../../webapp/services/mail_intake.py)
+- [Word-Zielimport aus Mails](../../webapp/services/mail_goals.py)
+- [Importansicht](../../webapp/templates/legacy_goal_preview.html) und [Routen](../../webapp/routes.py)
+- [Arbeitsliste](../../webapp/templates/worklist.html) und [Cockpit](../../webapp/services/cockpit.py)
+- [Änderungsprüfung](../../webapp/services/dispatch_changes.py)
+- [Personenspezifische Korrekturausgaben](../../webapp/services/person_corrections.py)
+- [Rücklaufansicht](../../webapp/templates/returns.html) und [Fallprüfung](../../webapp/services/case_review.py)
+- [Dialoge und Ereignisse](../../webapp/templates/dialogs.html)
+- [Erinnerungen](../../webapp/services/reminders.py)
+- [Abschluss und Prüfwarteschlange](../../webapp/services/hr_workflow.py)

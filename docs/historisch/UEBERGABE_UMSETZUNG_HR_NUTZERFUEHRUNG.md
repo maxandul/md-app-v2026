@@ -1,15 +1,15 @@
 # Übergabe: Umsetzung der HR-Nutzerführung
 
 > Aktueller Umbau ab 6. Dezember 2026: [Start und Paketstand](START_HIER_MD_App_2026.md).
-> Bestätigte Zielregeln stehen in [MD_App_2026_Grundlagen.md](MD_App_2026_Grundlagen.md); bei Abweichungen haben sie Vorrang.
+> Bestätigte Zielregeln stehen in [MD_App_2026_Grundlagen.md](../MD_App_2026_Grundlagen.md); bei Abweichungen haben sie Vorrang.
 
 > Entwicklungsnachweis: Startangaben und Zwischenstände in diesem Dokument sind historisch.
-> Aktuell: [MD-Web.bat und Einrichtung](START_NEUE_HR_VERSION.md).
+> Aktuell: [MD-Web.bat und Einrichtung](../START_NEUE_HR_VERSION.md).
 
 **Fortschreibung vom 28. Oktober 2026:** A–F und die begrenzte E2-Automatik sind
 im Branch `feat/hr-e2-release-preparation` implementiert und automatisiert
 geprüft. Aktueller Stand: [E2-Ergebnisse](UMSETZUNG_E2_RELEASE.md) und
-[Testpaket / Einführung](START_NEUE_HR_VERSION.md). Der Nutzer hat anschliessend
+[Testpaket / Einführung](../START_NEUE_HR_VERSION.md). Der Nutzer hat anschliessend
 den direkten Einstieg mit laufender Mängelbehebung gewählt. `MD-HR.bat` aktiviert
 die neue Oberfläche mit manueller Rücklaufprüfung; tatsächliche Installation und
 Windows-/Integrationsnachweise bleiben offen. Der folgende Auftrag

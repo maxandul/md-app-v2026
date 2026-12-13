@@ -85,7 +85,7 @@ Browserprüfung mit erfundenen Personen: Checkboxen, Auswahlanzeige, Fristvorsch
 Ausführung und Ergebnisrückmeldung sowie Erinnerungsausschlüsse. Der echte
 Outlook-Zugriff ist in der Browser-Testumgebung gesperrt.
 
-![Ergebnis einer Fristanpassung mit ausschliesslich erfundenen Testpersonen](images/ux-fristen-test.png)
+![Ergebnis einer Fristanpassung mit ausschliesslich erfundenen Testpersonen](../images/ux-fristen-test.png)
 
 ## Dritte Etappe: Eingänge und Prüfung nach Aufgaben
 
@@ -134,7 +134,7 @@ sicheren Rückwegen. Browserprüfung der Ansichten, Namenssuche, PDF-Personenwah
 und alten Postfach-Lesezeichen mit ausschliesslich erfundenen Testpersonen.
 Keine Postfachprüfung, Nachricht oder externe Dossierübergabe im Browser ausgelöst.
 
-![Eingangsbereich mit ausschliesslich erfundenen Testpersonen](images/ux-eingaenge-test.png)
+![Eingangsbereich mit ausschliesslich erfundenen Testpersonen](../images/ux-eingaenge-test.png)
 
 ## Vierte Etappe: Versand fortsetzen und Nachweise erhalten
 
@@ -178,7 +178,7 @@ Paketansicht, enthaltenen Personen, bearbeiteten personalisierten Vorschau und
 des gefilterten Rückwegs mit ausschliesslich erfundenen Personen. Keine Nachricht
 oder externe Übergabe im Browser ausgelöst.
 
-![Versandübersicht mit ausschliesslich erfundenen Testpersonen](images/ux-versand-test.png)
+![Versandübersicht mit ausschliesslich erfundenen Testpersonen](../images/ux-versand-test.png)
 
 ## Fünfte Etappe: Durchlaufstart und Stammdatenfolgen verbinden
 
@@ -235,7 +235,7 @@ Noch offen im umfassenden Aufgabenmodell: unveränderte Wiederzustellung,
 geführtes Ersetzen bestehender Gesprächsaufträge und die weitere Vereinheitlichung
 der übrigen Arbeitswege. Die Vorlagen-/Steuerelementverwaltung bleibt V01.
 
-![Stammdatenfolgeprüfung mit ausschliesslich erfundenen Testpersonen](images/ux-stammdaten-test.png)
+![Stammdatenfolgeprüfung mit ausschliesslich erfundenen Testpersonen](../images/ux-stammdaten-test.png)
 
 ## Sechste Etappe: gespeicherte Unterlagen unverändert nochmals zustellen
 
@@ -299,7 +299,7 @@ sind noch keine auswählbaren Quellen dieser unveränderten Wiederzustellung.
 Das geführte Ersetzen bestehender Gesprächsaufträge und die übrigen noch offenen
 Bedienwege bleiben weitere Arbeit. V01 bleibt wie vereinbart später.
 
-![Vorbereitung einer Wiederzustellung mit ausschliesslich erfundenen Testpersonen](images/ux-wiederzustellung-test.png)
+![Vorbereitung einer Wiederzustellung mit ausschliesslich erfundenen Testpersonen](../images/ux-wiederzustellung-test.png)
 
 ## Etappe 7: Bestehende Zuständigkeit je Gesprächsteil geführt ändern
 
@@ -344,7 +344,7 @@ Erledigung eines alten Auftrags, weitere Wiederzustellungsquellen und die noch
 nicht vereinheitlichten Bedienwege etwa für SAP-Export und Abschluss. V01 bleibt
 wie vereinbart später.
 
-![Zuordnungsänderung mit ausschliesslich erfundenen Testpersonen](images/ux-zuordnung-test.png)
+![Zuordnungsänderung mit ausschliesslich erfundenen Testpersonen](../images/ux-zuordnung-test.png)
 
 ## Etappe 8: Zusätzliche Gespräche und bisherige Aufträge ausdrücklich entscheiden
 
@@ -405,7 +405,7 @@ weiterhin über die bestehende Ereigniserfassung möglich. Noch offen bleiben un
 anderem weitere Wiederzustellungsquellen und die Vereinheitlichung von SAP-Export
 und Abschluss; die Formularsteuerelement-Verwaltung V01 bleibt wie vereinbart später.
 
-![Zusätzlicher Auftrag mit ausschliesslich erfundenen Testpersonen](images/ux-zusatzauftrag-test.png)
+![Zusätzlicher Auftrag mit ausschliesslich erfundenen Testpersonen](../images/ux-zusatzauftrag-test.png)
 
 ## Etappe 9: SAP-Batches prüfen und Kampagnenabschluss dokumentieren
 
@@ -471,7 +471,7 @@ Noch offen bleiben weitere Quellen für unveränderte Wiederzustellungen und die
 abschliessende Prüfung der zusammengeführten Bedienwege. Die Verwaltung der
 Formularsteuerelemente V01 bleibt wie vereinbart eine spätere Etappe.
 
-![Abschlussübersicht mit ausschliesslich erfundenen Testpersonen](images/ux-export-abschluss-test.png)
+![Abschlussübersicht mit ausschliesslich erfundenen Testpersonen](../images/ux-export-abschluss-test.png)
 
 ## Etappe 10: Wiederzustellung aus Einzelausgaben und Zielnachreichungen
 
@@ -555,7 +555,7 @@ Die ergänzende Browserprüfung der zentralen Aufgabenwege ist unten dokumentier
 Sie ist keine Behauptung, sämtliche bestehenden Fachansichten seien bereits neu
 gestaltet oder eine vollständige Barrierefreiheitsprüfung sei erfolgt.
 
-![Vorbereitete Wiederzustellung einer Zielnachreichung mit erfundenen Testpersonen](images/ux-weitere-wiederzustellung-test.png)
+![Vorbereitete Wiederzustellung einer Zielnachreichung mit erfundenen Testpersonen](../images/ux-weitere-wiederzustellung-test.png)
 
 ## Abschliessende Browserprüfung der zentralen Aufgabenwege
 
@@ -603,9 +603,9 @@ bleiben eine fachliche Rückmeldung aus dem tatsächlichen HR-Alltag und die
 Prüfung der Windows-/Outlook- und externen Ablage-/SAP-Anbindung in ihrer
 Zielumgebung. U13/U16 und V01 behalten den oben ausgewiesenen Umfang.
 
-![Vollständig sichtbare Tabellenaktion mit Tastaturfokus bei 200 Prozent Zoom](images/ux-tastatur-tabelle.png)
+![Vollständig sichtbare Tabellenaktion mit Tastaturfokus bei 200 Prozent Zoom](../images/ux-tastatur-tabelle.png)
 
-![PDF-Prüfformular innerhalb der Seite bei 300 Prozent Zoom](images/ux-schmales-pruefformular.png)
+![PDF-Prüfformular innerhalb der Seite bei 300 Prozent Zoom](../images/ux-schmales-pruefformular.png)
 
 ## Zielnachreichung: ungeprüfte PDF-Eingänge als Hinweis (10.12.2026)
 

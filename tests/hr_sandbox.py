@@ -87,7 +87,10 @@ def create_review_app(directory: Path):
         rows=[{'ID_NO_ZERO':pn,'Rufname':first,'Nachname':last,'Austritt':None,'BsGrd':100,
                'Eintritt':'2020-01-01','Ende Probezeit':'2020-04-01','OE Bez.':'Testbereich',
                'Dir. Vorgesetzter (PN)':manager,'Ans.':'1','Plans. Bez.':'Testfunktion',
-               'lange ID/Nummer':pn+'@example.invalid','Bewilligung für':None}
+               'lange ID/Nummer':pn+'@example.invalid','Bewilligung für':None,
+               # A complete SAP export also carries these columns, even when empty.
+               'Anredeschlüssel':None,'Beginn Bewilligung':None,'Ende Bewilligung':None,
+               'Bewilligung':None}
               for pn,first,last,manager in PEOPLE]
         sap=directory/'synthetic-sap.xlsx';pd.DataFrame(rows).to_excel(sap,index=False)
         from webapp.services import sap_staging

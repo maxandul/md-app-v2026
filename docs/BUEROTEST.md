@@ -61,7 +61,7 @@ Nachbearbeitung testen.
 
 Je Schritt Erwartung, Ergebnis, Dokumentbeispiel und Fehler festhalten. Browser,
 Word-Version, Exportweg und Outlook-Version notieren. Offene Grenzen und bekannte
-Befunde stehen in [ABLAUFPRUEFUNG_WORD_PDF.md](ABLAUFPRUEFUNG_WORD_PDF.md).
+Befunde stehen in [ABLAUFPRUEFUNG_WORD_PDF.md](historisch/ABLAUFPRUEFUNG_WORD_PDF.md).
 
 
 ## Ergänzende Ausnahmefälle und Stellvertretung

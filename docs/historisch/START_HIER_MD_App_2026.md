@@ -1,7 +1,7 @@
 # MD-App 2026: Einstieg für die nächste Umsetzungsetappe
 
 Stand: 8. Dezember 2026. Verbindliche Fachgrundlage:
-[Arbeitsabläufe und Fachregeln](MD_App_2026_Grundlagen.md).
+[Arbeitsabläufe und Fachregeln](../MD_App_2026_Grundlagen.md).
 Die Kennzeichnungen «Bestätigt», «Bestand» und «Vorschlag» bleiben massgebend.
 Frühere UX-Konzepte dokumentieren die Vorgeschichte. Bei Abweichungen gilt die
 bestätigte Vorgabe der neuen Fachgrundlage.

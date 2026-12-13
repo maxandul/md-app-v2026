@@ -1,11 +1,10 @@
 # MD-App v2026
 
 Lokale HR-Anwendung für Mitarbeitenden-Dialoge mit Word-Vorlagen und PDF-Rücklauf.
-Die neue Arbeitsübersicht mit den Etappen A–F und E2 ist der einzige Standardablauf.
+Die App hat eine einzige Oberfläche, ohne Umschalter oder zusätzliche Starter.
 
-Der kumulierte Umbau ist für die Abnahme in der App vorbereitet.
-Aktueller Stand und offene Arbeitsplatzprüfungen: [Releaseplan](docs/RELEASEPLAN_MD_APP_2026.md)
-und [Einstieg für die Weiterarbeit](docs/START_HIER_MD_App_2026.md).
+Aktueller Stand, Zielbild und Plan: [Stand und Plan](docs/STAND_UND_PLAN.md).
+Das ist der einzige Einstieg für die Weiterarbeit. Kurzer Überblick: [STATUS.md](STATUS.md).
 
 ## Start unter Windows
 
@@ -73,7 +72,8 @@ node --test tests/test_action_position.cjs tests/test_dispatch_download.cjs test
 
 Für lokale Entwicklung: `.\.venv\Scripts\python.exe run_web.py --dev`.
 Die Tests verwenden synthetische Daten; historische Datenbank-Fixtures prüfen
-Migration und unterstützte Altformate. Die neue App benötigt keinen Umschalter.
+Migration und unterstützte Altformate. `tests/test_end_to_end_walkthrough.py`
+spielt den Hauptweg einer frischen Installation über die echten Seiten durch. Die neue App benötigt keinen Umschalter.
 Der CI-Lauf prüft `main`, `feat/hr-*` und `feat/md-*` sowie PRs gegen diese Branches
 ohne Netzwerkzugriff im Testprozess; ein manueller Start ist ebenfalls möglich.
 

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint,abort,current_app,flash,redirect,render_template,request,send_file,session,url_for
 from .db import get_db
 from .goal_routes import protect,actor
-from .services import sap_staging as service, planning_views
+from .services import sap_staging as service, planning_views, sap_views
 from .services.intake_views import date_label
 
 bp=Blueprint('sap_work',__name__,url_prefix='/stammdaten/abgleich')
@@ -63,8 +63,16 @@ def index():
     if batch_id and not batch:abort(404)
     filters=dict(q=request.args.get('q',''),state=request.args.get('state','open'),page=request.args.get('page',1,type=int))
     data=service.changes(db,batch_id,**filters)
+    base,params=service.change_query(batch_id,q=filters['q'],state=filters['state'])
+    data['missing_selectable']=db.execute("SELECT COUNT(*)"+base+" AND superseded_by IS NULL AND data_status='pending' AND category='missing' AND json_extract(before_json,'$.active')=1",params).fetchone()[0]
     planning_views.named_snapshots(db,data['rows'])
-    return render('sap/index.html',progress=planning_views.sap_progress(db,batch_id),batch=batch,summary=json.loads(batch['summary_json']) if batch else None,
+    sap_views.enrich(data['rows'])
+    for row in data['rows']:
+        row['absence_confirmed']=bool(db.execute("SELECT 1 FROM hr_sap_decisions WHERE change_id=? AND action='deactivate_missing'",(row['id'],)).fetchone())
+        observed=db.execute('SELECT imported_at FROM sap_imports WHERE id=(SELECT last_import_id FROM employees WHERE pn=?)',(row['person_number'],)).fetchone()
+        row['last_observed_at']=observed[0] if observed else ''
+    categories={r['category']:r['n'] for r in db.execute('SELECT category,COUNT(*) AS n FROM hr_sap_changes WHERE superseded_by IS NULL'+(' AND batch_id=?' if batch_id else '')+' GROUP BY category',[batch_id] if batch_id else [])}
+    return render('sap/index.html',progress=planning_views.sap_progress(db,batch_id),batch=batch,summary=json.loads(batch['summary_json']) if batch else None,categories=categories,missing_mode=filters['state']=='missing',
         batches=db.execute('''SELECT b.*,COUNT(c.id) AS people,SUM(c.data_status='applied') AS applied,
             SUM(c.category='conflict') AS conflicts FROM hr_sap_batches b LEFT JOIN hr_sap_changes c ON c.batch_id=b.id
             GROUP BY b.id ORDER BY b.id DESC LIMIT 50''').fetchall(),filters=filters,
@@ -123,6 +131,10 @@ def selected():
     if len({r['batch_id'] for r in rows})!=1:
         flash('Bitte einen Export öffnen und daraus Personen auswählen.','error');return redirect(url_for('sap_work.index'))
     planning_views.named_snapshots(get_db(),rows)
+    sap_views.enrich(rows)
+    for row in rows:
+        if not row['structural_change']:
+            row['review_context']=service.context_token(get_db(),row['person_number'])
     batch=get_db().execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(rows[0]['batch_id'],)).fetchone()
     return render('sap/selection.html',rows=rows,missing_columns=json.loads(batch['summary_json']).get('missing_columns',[]))
 
@@ -131,29 +143,48 @@ def selected():
 def apply_selection():
     try:
         if request.form.get('checked')!='yes':raise ValueError('Bitte den Umfang der Datenübernahme bestätigen.')
-        imported=service.apply(get_db(),selection(),reason=request.form.get('reason',''),user_id=actor(),
-            allow_missing_columns=request.form.get('allow_missing_columns')=='yes')
+        chosen=selection()
+        imported=service.apply(get_db(),chosen,reason=request.form.get('reason',''),user_id=actor(),
+            allow_missing_columns=request.form.get('allow_missing_columns')=='yes',keep_dialogs=request.form.get('keep_dialogs')=='yes',
+            review_contexts={key:request.form.get('review_context_'+str(key),'') for key in chosen})
     except ValueError as exc:flash(str(exc),'error')
-    else:flash(f'Datenübernahme {imported} gespeichert. Dialogentscheidungen bleiben separat offen.' if imported else 'Diese Auswahl wurde bereits übernommen.','success')
+    else:
+        message='Bestätigte Routinefolgen sind abgeschlossen; weitere Gesprächsfolgen bleiben separat offen.' if request.form.get('keep_dialogs')=='yes' else 'Dialogentscheidungen bleiben separat offen.'
+        flash(f'Datenübernahme {imported} gespeichert. '+message if imported else 'Diese Auswahl wurde bereits übernommen.','success')
     return redirect(list_url())
 
 
 def comparison(before,after):
-    labels={'first_name':'Vorname','last_name':'Nachname','email':'E-Mail','salutation':'Anrede','active':'Aktiv',
-        'position':'Funktion','org_unit':'OE','employment_degree':'Beschäftigungsgrad','entry_date':'Eintritt','exit_date':'Austritt',
-        'probation_end':'Probezeitende','managers':'Direkte Führungskraft im Datenstand','permissions':'Bewilligungen'}
-    def flat(value):
-        result=dict(value.get('person',{}));result['active']=value.get('active','')
-        for e in value.get('employments',[]):
-            for key,label in labels.items():
-                if key not in e:continue
-                v=e[key]
-                if key=='managers':v=', '.join(e.get('manager_names',v)) or 'Keine direkte Führungskraft'
-                if key=='permissions':v='; '.join(p['permission_for'] for p in v)
-                result['Ans. '+e['assignment_number']+' · '+label]=v
-        return result
-    left,right=flat(before),flat(after)
-    return [dict(label=labels.get(k,k),before=left.get(k,'—'),after=right.get(k,'—'),changed=left.get(k)!=right.get(k)) for k in dict.fromkeys([*left,*right])]
+    return sap_views.comparison(before,after)
+
+
+@bp.post('/fehlende/auswahl')
+def selected_missing():
+    try:chosen=selection()
+    except ValueError as exc:flash(str(exc),'error');return redirect(list_url())
+    rows=[]
+    for key,revision in chosen.items():
+        row=get_db().execute('SELECT * FROM hr_sap_changes WHERE id=?',(key,)).fetchone()
+        if not row or row['revision']!=revision or row['superseded_by'] or row['category']!='missing' or row['data_status']!='pending' or not json.loads(row['before_json']).get('active'):
+            flash('Bitte nur fehlende, bisher aktive Personen auswählen.','error');return redirect(list_url())
+        value=dict(row);value['context']=service.context_token(get_db(),row['person_number']);rows.append(value)
+    if len({r['batch_id'] for r in rows})!=1:
+        flash('Bitte Personen eines einzelnen Exports auswählen.','error');return redirect(list_url())
+    planning_views.named_snapshots(get_db(),rows)
+    source=get_db().execute('SELECT * FROM hr_sap_batches WHERE id=?',(rows[0]['batch_id'],)).fetchone()
+    return render('sap/missing.html',rows=rows,source_batch=source,source_summary=json.loads(source['summary_json']))
+
+
+@bp.post('/fehlende/bestaetigen')
+def confirm_missing():
+    try:
+        chosen=selection()
+        contexts={key:request.form.get('context_'+str(key),'') for key in chosen}
+        count=service.deactivate_missing(get_db(),chosen,contexts=contexts,checked=request.form.get('checked')=='yes',
+            reason=request.form.get('reason',''),user_id=actor())
+    except ValueError as exc:flash(str(exc),'error')
+    else:flash(f'{count} ausgewählte Personen als nicht mehr im aktuellen Bestand bestätigt. Gespräche und Unterlagen bleiben erhalten.','success')
+    return redirect(list_url())
 
 
 @bp.route('/person/<int:change_id>',methods=['GET','POST'])
@@ -168,6 +199,7 @@ def detail(change_id):
         else:flash('Entscheidung mit Begründung gespeichert.','success')
         return redirect(url_for('sap_work.detail',change_id=change_id,back=request.values.get('back',''),plan_cycle=request.values.get('plan_cycle',type=int)))
     row=dict(row);planning_views.named_snapshots(db,[row])
+    row['absence_confirmed']=bool(db.execute("SELECT 1 FROM hr_sap_decisions WHERE change_id=? AND action='deactivate_missing'",(row['id'],)).fetchone())
     impacts=service.impacts(db,row['person_number'])
     for case in impacts:
         person=db.execute('SELECT first_name,last_name FROM employees WHERE pn=?',(case['employee_pn'],)).fetchone()

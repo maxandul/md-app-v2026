@@ -155,7 +155,7 @@ def create_cycle(
         FROM reporting_lines rl
         JOIN employees e ON e.pn = rl.employee_pn
         JOIN employees manager ON manager.pn = rl.manager_pn AND manager.active = 1
-        WHERE rl.sap_import_id = ?
+        WHERE rl.sap_import_id = ? AND e.active = 1
         ORDER BY rl.manager_pn, e.last_name, e.first_name, e.pn
         """,
         (sap_import_id,),

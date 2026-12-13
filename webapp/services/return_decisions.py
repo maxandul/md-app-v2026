@@ -1,0 +1,1143 @@
+"""Decisions of the return rules in the live intake: evaluate, store, apply.
+
+One entry point per step, so that the intake and a later page only call:
+
+* ``evaluate_import``   the raw decision of one PDF intake by ``return_rules``
+                        (with R5/R2 for scans). A scan whose text does not
+                        allow a reading is read once with the OCR, as row text,
+                        and decided again with the reading by position.
+* ``store_evaluation``  keeps the raw decision per intake
+                        (``hr_return_rule_outcomes``); ``parsed_json`` of the
+                        intake stays unchanged, the OCR analysis is kept beside
+                        it so that nothing has to be read twice.
+* ``resolved_decisions`` the rules between returns (pairs, duplicates,
+                        competing versions) over all open intakes, from the
+                        stored raw decisions; nothing is parsed again.
+* ``apply_accepted``    takes over one intake whose resolved outcome is
+                        «Angenommen», without a manual check, through the
+                        existing ``confirm_import`` / ``confirm_feedback``.
+* ``settle``            closes a duplicate or a document without MD form the
+                        way HR does it by hand.
+* ``mode`` / ``set_mode`` the setting off / propose / apply (default off).
+
+Nothing here raises to the caller: a failure ends as a fixed code. Codes
+and texts never contain data of a document; messages of underlying
+exceptions are not stored (they can contain names).
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field, replace
+from datetime import date, datetime
+import hashlib
+import json
+import logging
+from pathlib import Path
+import sys
+import time
+
+from . import ocr_layout
+from . import return_candidates as candidates_module
+from . import return_rules as rules
+
+logger = logging.getLogger(__name__)
+
+# Changes whenever the rules change what they decide; stored with every decision.
+RULES_VERSION = '2026-12-13.1'
+
+MODES = {
+    'off': 'Aus: Eingänge werden wie bisher einzeln geprüft',
+    'propose': 'Vorschlag: Entscheid berechnen und anzeigen, nichts übernehmen',
+    'apply': 'Automatik: Angenommene sofort übernehmen',
+}
+DEFAULT_MODE = 'off'
+
+# Strict scan outcomes a reading with OCR can improve.
+OCR_REASONS = ('scan_no_text', 'scan_no_form', 'scan_identity_unreadable', 'scan_rating_unreadable')
+
+TEXT_SOURCES = {
+    'layer': 'Textebene der Datei',
+    'ocr_lines': 'Texterkennung, Zeilen wie geliefert',
+    'ocr_rows': 'Texterkennung, zeilenweise nach Position',
+}
+OCR_CODES = {
+    '': 'nicht nötig',
+    'read': 'mit Texterkennung gelesen',
+    'unavailable': 'Texterkennung nicht verfügbar',
+    'original_missing': 'Original fehlt',
+    'file_changed': 'Original wurde verändert',
+    'read_failed': 'Lesen technisch abgebrochen',
+    'no_page_read': 'keine Seite gelesen',
+    'evaluation_failed': 'erkannter Text technisch nicht auswertbar',
+}
+ERROR_CODES = {
+    '': '',
+    'stored_analysis_invalid': 'Gespeicherte Auswertung des Eingangs fehlt oder ist ungültig',
+    'rules_failed': 'Regeln technisch nicht anwendbar',
+}
+APPLY_CODES = {
+    'applied': 'Übernommen',
+    'settled_duplicate': 'Inhaltlich gleich wie eine frühere Übernahme; als Dublette erledigt',
+    'not_accepted': 'Ausgang ist nicht «Angenommen»',
+    'not_pending': 'Eingang ist nicht mehr offen',
+    'no_decision': 'Kein aktueller Entscheid gespeichert',
+    'decision_changed': 'Entscheid hat sich seit der Auswertung geändert und wurde neu gespeichert',
+    'pair_not_automatic': 'PDF und Scan desselben Gesprächsteils: noch nicht automatisch übernehmbar',
+    'draft': 'Prüfentwurf vorhanden: nicht automatisch übernehmbar',
+    'dismissed': 'Zurückgestellt: nicht automatisch übernehmbar',
+    'existing_version': 'Für den Gesprächsteil besteht bereits eine aktuelle Fassung: nicht automatisch übernehmbar',
+    'goal_source': 'Eingang wird als Zielquelle bearbeitet: nicht automatisch übernehmbar',
+    'forwarded': 'An die Postfachbetreuung übergeben: nicht automatisch übernehmbar',
+    'feedback_unclassified': 'Gespeicherte Auswertung nennt kein Feedback: nicht automatisch übernehmbar',
+    'no_cycle': 'Kein Durchlauf für das Jahr des neuen Gesprächsteils',
+    'part_manager_unclear': 'Vorgesetzte Person für den neuen Gesprächsteil nicht eindeutig',
+    'part_creation_failed': 'Gesprächsteil konnte nicht angelegt werden',
+    'precondition_failed': 'Übernahme von der Prüfung der Übernahme abgelehnt; Eingang bleibt offen',
+    'not_available': 'Datenbankstand ohne Rücklaufregeln',
+    'technical_error': 'Technischer Fehler; Eingang bleibt offen',
+}
+# Codes meaning «not taken over automatically in this version»; HR decides as before.
+NOT_AUTOMATIC = ('pair_not_automatic', 'draft', 'dismissed', 'existing_version', 'goal_source', 'forwarded',
+                 'feedback_unclassified')
+HANDOFF_CODES = {
+    '': 'nicht versucht',
+    'staged': 'im Personaldossier abgelegt (Roboterordner)',
+    'signature_required': 'Ablage gesperrt, bis die Unterschriften geklärt sind (D/E)',
+    'handoff_failed': 'Ablage fehlgeschlagen; Übernahme bleibt bestehen',
+}
+SETTLE_CODES = {
+    'settled_duplicate': 'Als Dublette erledigt',
+    'settled_not_md': 'Als kein MD-Dokument ausgeschlossen',
+    'not_settleable': 'Ausgang ist weder Dublette noch kein MD-Dokument',
+    'original_unknown': 'Das gleichlautende Original ist nicht auffindbar; Eingang bleibt offen',
+}
+# Reason confirm_import requires when the submitting manager differs from the part.
+MANAGER_DIFFERS_REASON = ('Automatisch übernommen (Rücklaufregeln): eingereicht von einer anderen Führungskraft '
+                          'als im Bestand. Der Gesprächsteil ist auch ohne Führungskraft eindeutig.')
+NEW_PART_REASON = 'Eindeutiger PDF-Rücklauf ohne vorherigen Gesprächsauftrag (Intranet).'
+# Form values taken into a reviewed return; for scans only the first group.
+SCAN_FORM_KEYS = ('period_start', 'period_end', 'dialog_date', 'conducted')
+FORM_KEYS = SCAN_FORM_KEYS + ('manager_pn', 'no_md_reason', 'higher_manager_requested', 'sap_current',
+                              'career_requested')
+CONTENT_GROUPS = ('narratives', 'assessments', 'performance_goals', 'development_goals')
+DECISION_FIELDS = ('outcome', 'reason', 'detail', 'document_type', 'source', 'case_id', 'part_kind', 'rating',
+                   'employment_decision', 'fingerprint', 'sha256', 'feedback_manager_pn', 'notice')
+OCR_EXTENSION = 'md_return_ocr'
+
+
+class _Stop(Exception):
+    """Ends a takeover with a fixed code; the transaction is rolled back."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def available(db) -> bool:
+    """Migration 015 and the return review model are present."""
+    names = {row[0] for row in db.execute("""SELECT name FROM sqlite_master WHERE type='table'
+        AND name IN ('hr_return_rule_outcomes','hr_return_rule_settings','hr_return_reviews')""")}
+    return len(names) == 3
+
+
+# --- Setting -------------------------------------------------------------------------------
+
+
+def mode(db) -> str:
+    """The stored setting; 'off' without the table or on any failure."""
+    try:
+        if not available(db):
+            return DEFAULT_MODE
+        row = db.execute('SELECT mode FROM hr_return_rule_settings WHERE id=1').fetchone()
+    except Exception:
+        return DEFAULT_MODE
+    return row['mode'] if row and row['mode'] in MODES else DEFAULT_MODE
+
+
+def set_mode(db, value: str, *, user_id=None) -> str:
+    """Change the setting and write an audit entry, like the inbox schedule."""
+    if value not in MODES:
+        raise ValueError('Unbekannte Einstellung für die Rücklaufregeln.')
+    if not available(db):
+        raise ValueError('Die Datenbank kennt die Rücklaufregeln noch nicht. Bitte die App einmal neu starten.')
+    previous = mode(db)
+    stamp = now()
+    with db:
+        db.execute('INSERT OR IGNORE INTO hr_return_rule_settings(id) VALUES (1)')
+        db.execute('UPDATE hr_return_rule_settings SET mode=?,updated_at=?,updated_by=? WHERE id=1',
+                   (value, stamp, user_id))
+        _audit(db, user_id, 'return_rules_mode_changed', 'hr_return_rule_settings', '1',
+               {'mode': value, 'previous': previous}, stamp)
+    return value
+
+
+def _audit(db, user_id, action, object_type, object_id, details, stamp=None):
+    db.execute('''INSERT INTO audit_log(user_id,action,object_type,object_id,details_json,created_at)
+        VALUES (?,?,?,?,?,?)''', (user_id, action, object_type, str(object_id),
+                                  json.dumps(details, ensure_ascii=False, sort_keys=True), stamp or now()))
+
+
+# --- OCR access ----------------------------------------------------------------------------
+
+
+class ThreadedOcr:
+    """Runs every call of a reader in one dedicated worker thread.
+
+    The WinRT calls of ``WindowsOcr`` wait synchronously, which is not
+    allowed in a single-threaded COM apartment (GUI thread, or a thread that
+    imported ``pythoncom`` for Outlook, like the inbox worker). A thread of
+    its own never touches COM for Outlook.
+    """
+
+    def __init__(self, reader):
+        self.reader = reader
+        self.max_pages = getattr(reader, 'max_pages', 0)
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='md-ocr')
+
+    def availability(self):
+        return self._executor.submit(self.reader.availability).result()
+
+    def read_pdf(self, path):
+        return self._executor.submit(self.reader.read_pdf, path).result()
+
+
+_module_reader: dict[str, object] = {}
+
+
+def _windows_reader():
+    if sys.platform != 'win32':
+        return None
+    try:
+        from webapp.adapters.windows_ocr import WindowsOcr
+        reader = ThreadedOcr(WindowsOcr())
+        return reader if reader.availability().available else None
+    except Exception:
+        return None
+
+
+def ocr_reader():
+    """The OCR for the live intake, or None when it is not available.
+
+    Within the app the reader is kept in ``app.extensions['md_return_ocr']``;
+    a test puts a stand-in (or None) there. Outside the app it is kept per
+    process.
+    """
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context():
+            extensions = current_app.extensions
+            if OCR_EXTENSION not in extensions:
+                extensions[OCR_EXTENSION] = _windows_reader()
+            return extensions[OCR_EXTENSION]
+    except Exception:
+        return None
+    if 'reader' not in _module_reader:
+        _module_reader['reader'] = _windows_reader()
+    return _module_reader['reader']
+
+
+# --- Evaluation ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """Raw decision of one intake and what it is based on.
+
+    ``parsed`` is the analysis the decision rests on: the stored one, or the
+    analysis of the OCR row text. ``ocr_code``/``error_code`` are fixed codes.
+    """
+
+    decision: rules.Decision
+    parsed: dict | None
+    text_source: str = 'layer'
+    ocr_code: str = ''
+    ocr_facts: dict = field(default_factory=dict)
+    positions: candidates_module.PositionalReadings | None = None
+    error_code: str = ''
+    person_number: str = ''
+
+
+def _load_analysis(value) -> dict | None:
+    try:
+        parsed = json.loads(value or '{}')
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get('data'), dict):
+        return None
+    return parsed
+
+
+def _digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _reading_facts(reading) -> dict:
+    return {'page_count': int(reading.page_count or 0), 'pages_read': reading.pages_read,
+            'pages_failed': reading.pages_failed, 'pages_skipped': reading.pages_skipped,
+            'geometry': [page.geometry for page in reading.pages if page.error is None],
+            'failed_stages': sorted({page.stage for page in reading.pages if page.error is not None}
+                                    | ({reading.stage} if reading.error is not None and reading.stage else set()))}
+
+
+def evaluate_import(db, import_row, *, ocr=None, people=None) -> Evaluation:
+    """Raw decision of one stored PDF intake; reads, never writes. Never raises.
+
+    The stored analysis is decided first (strict rules, R5/R2 for scans).
+    When that leaves a scan outcome OCR can improve and ``ocr`` is available,
+    the original is read once, its row text analysed like a text layer and
+    decided with R5/R2 and the reading by position (as the dry run does).
+    Without OCR, or when reading fails, the first decision stays and
+    ``ocr_code`` says why.
+    """
+    sha = import_row['sha256'] or ''
+    filename = import_row['original_filename'] or ''
+    try:
+        people = people or candidates_module.PersonDirectory(db)
+    except Exception:
+        return Evaluation(rules.decide('evaluation_error', sha256=sha), None, error_code='rules_failed')
+    stored = _load_analysis(import_row['parsed_json'])
+    if stored is None:
+        return Evaluation(rules.decide('evaluation_error', sha256=sha), None, error_code='stored_analysis_invalid')
+    try:
+        first = candidates_module.evaluate_scan_with_r2(db, stored, filename, people, sha256=sha)
+    except Exception:
+        decision = rules.decide('evaluation_error', document_type=rules.document_type_of(stored['data']), sha256=sha)
+        return Evaluation(decision, stored, error_code='rules_failed')
+    result = Evaluation(first, stored, person_number=_person_of(db, stored, first, filename, people))
+    if first.reason not in OCR_REASONS:
+        return result
+    if ocr is None:
+        return replace(result, ocr_code='unavailable')
+    try:
+        if not ocr.availability().available:
+            return replace(result, ocr_code='unavailable')
+    except Exception:
+        return replace(result, ocr_code='unavailable')
+    path = Path(import_row['stored_path'] or '')
+    try:
+        if not path.is_file():
+            return replace(result, ocr_code='original_missing')
+        if _digest(path) != sha:
+            return replace(result, ocr_code='file_changed')
+        reading = ocr.read_pdf(path)
+    except Exception:
+        return replace(result, ocr_code='read_failed')
+    try:
+        facts = _reading_facts(reading)
+    except Exception:
+        return replace(result, ocr_code='read_failed')
+    if reading.error is not None:
+        return replace(result, ocr_code='read_failed', ocr_facts=facts)
+    if not reading.pages_read:
+        return replace(result, ocr_code='no_page_read', ocr_facts=facts)
+    try:
+        from .word_pdf_imports import analyse_pdf
+        layouts = ocr_layout.document_layouts(reading)
+        row_text = ocr_layout.document_row_text(reading)
+        positions = candidates_module.positional_readings(layouts, reading.text)
+        parsed = analyse_pdf(db, path, filename=filename, recognised_text=row_text)
+        decision = candidates_module.evaluate_scan_with_r2(db, parsed, filename, people, sha256=sha,
+                                                           positions=positions)
+        person = _person_of(db, parsed, decision, filename, people)
+    except Exception:
+        return replace(result, ocr_code='evaluation_failed', ocr_facts=facts)
+    source = 'ocr_rows' if any(layout.has_geometry for layout in layouts) else 'ocr_lines'
+    return Evaluation(decision, parsed, source, 'read', facts, positions, person_number=person)
+
+
+def _person_of(db, parsed: dict, decision: rules.Decision, filename: str, people) -> str:
+    """Personnel number the decision rests on ('' when there is none)."""
+    if decision.document_type == 'feedback':
+        return ''
+    if decision.case_id:
+        row = db.execute('SELECT employee_pn FROM dialog_cases WHERE case_id=?', (decision.case_id,)).fetchone()
+        return row['employee_pn'] if row else ''
+    data = parsed.get('data', {})
+    if decision.source == 'digital':
+        return str(data.get('pn') or '')
+    strict = rules.evaluate(db, parsed)
+    if strict.reason in candidates_module.R2_TAKES_OVER:
+        return candidates_module.scan_person(people, str(parsed.get('text') or ''), filename)
+    return str((parsed.get('ocr_candidates') or data).get('pn') or '')
+
+
+def store_evaluation(db, import_id: int, evaluation: Evaluation) -> None:
+    """Keep the raw decision of one intake; replaces an earlier one (and its apply state)."""
+    decision = evaluation.decision
+    ocr_parsed = evaluation.parsed if evaluation.text_source != 'layer' and evaluation.parsed is not None else None
+    with db:
+        db.execute('''INSERT OR REPLACE INTO hr_return_rule_outcomes(import_id,outcome,reason,detail,document_type,
+            source,case_id,person_number,part_kind,rating,employment_decision,layout_validated,creates_part,
+            fingerprint,sha256,feedback_manager_pn,feedback_cycle_id,notice,text_source,ocr_code,ocr_facts_json,
+            ocr_parsed_json,positions_json,error_code,rules_version,evaluated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                   (import_id, decision.outcome, decision.reason, decision.detail, decision.document_type,
+                    decision.source, decision.case_id, evaluation.person_number, decision.part_kind, decision.rating,
+                    decision.employment_decision, int(decision.layout_validated), int(decision.creates_part),
+                    decision.fingerprint, decision.sha256, decision.feedback_manager_pn, decision.feedback_cycle_id,
+                    decision.notice, evaluation.text_source, evaluation.ocr_code,
+                    json.dumps(evaluation.ocr_facts, ensure_ascii=False, sort_keys=True),
+                    json.dumps(ocr_parsed, ensure_ascii=False) if ocr_parsed is not None else '',
+                    json.dumps(asdict(evaluation.positions), sort_keys=True) if evaluation.positions else '',
+                    evaluation.error_code, RULES_VERSION, now()))
+
+
+def decision_of(record) -> rules.Decision:
+    """The raw decision of a stored row."""
+    return rules.Decision(
+        outcome=record['outcome'], reason=record['reason'], detail=record['detail'],
+        document_type=record['document_type'], source=record['source'], case_id=record['case_id'],
+        part_kind=record['part_kind'], rating=record['rating'], employment_decision=record['employment_decision'],
+        layout_validated=bool(record['layout_validated']), creates_part=bool(record['creates_part']),
+        fingerprint=record['fingerprint'], sha256=record['sha256'],
+        feedback_manager_pn=record['feedback_manager_pn'], feedback_cycle_id=record['feedback_cycle_id'],
+        notice=record['notice'])
+
+
+def _record(db, import_id):
+    row = db.execute('SELECT * FROM hr_return_rule_outcomes WHERE import_id=?', (import_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def _open_without_decision(db):
+    """Open intakes without a current decision (none, other file or other rules version)."""
+    return db.execute('''SELECT w.* FROM word_pdf_imports w
+        LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
+        LEFT JOIN hr_return_rule_outcomes o ON o.import_id=w.id
+        WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0
+          AND (o.import_id IS NULL OR o.sha256<>w.sha256 OR o.rules_version<>?)
+        ORDER BY w.id''', (RULES_VERSION,)).fetchall()
+
+
+def evaluate_pending(db, *, ocr=None, limit=None, time_budget=None) -> dict:
+    """Compute missing decisions of open intakes in batches. Never raises.
+
+    Stops after ``limit`` intakes or once ``time_budget`` seconds have
+    passed (checked between intakes), so that a request does not run for
+    minutes. Returns the number evaluated and the number still missing.
+    """
+    if not available(db):
+        return {'evaluated': 0, 'remaining': 0, 'failed': 0}
+    started = time.monotonic()
+    rows = _open_without_decision(db)
+    people = candidates_module.PersonDirectory(db)
+    evaluated = failed = 0
+    for row in rows:
+        if limit is not None and evaluated + failed >= limit:
+            break
+        if time_budget is not None and evaluated + failed and time.monotonic() - started >= time_budget:
+            break
+        try:
+            store_evaluation(db, row['id'], evaluate_import(db, row, ocr=ocr, people=people))
+            evaluated += 1
+        except Exception:
+            _rollback(db)
+            failed += 1
+    return {'evaluated': evaluated, 'remaining': len(_open_without_decision(db)), 'failed': failed}
+
+
+# --- Rules between the intakes ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ResolvedEntry:
+    import_id: int
+    raw: rules.Decision
+    decision: rules.Decision
+    record: dict
+
+
+def resolved_decisions(db) -> list[ResolvedEntry]:
+    """Decisions of all open intakes after the rules between returns.
+
+    Built from the stored raw decisions of the open, not dismissed intakes
+    (in the order of their arrival), against the current documents already
+    taken over. Nothing is parsed or read again.
+    """
+    if not available(db):
+        return []
+    rows = [dict(row) for row in db.execute('''SELECT o.* FROM hr_return_rule_outcomes o
+        JOIN word_pdf_imports w ON w.id=o.import_id
+        LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
+        WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0 AND o.sha256=w.sha256
+        ORDER BY o.import_id''')]
+    raw = [decision_of(row) for row in rows]
+    resolved, _pairs = rules.resolve_batch(raw, rules.existing_documents(db))
+    return [ResolvedEntry(row['import_id'], first, decision, row)
+            for row, first, decision in zip(rows, raw, resolved)]
+
+
+def _resolved_one(db, import_id: int) -> ResolvedEntry | None:
+    return next((entry for entry in resolved_decisions(db) if entry.import_id == import_id), None)
+
+
+# --- Takeover --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ApplyResult:
+    import_id: int
+    code: str
+    handoff_code: str = ''
+    document_id: int | None = None
+
+    @property
+    def applied(self) -> bool:
+        return self.code == 'applied'
+
+    @property
+    def text(self) -> str:
+        return APPLY_CODES.get(self.code, SETTLE_CODES.get(self.code, self.code))
+
+
+def _rollback(db) -> None:
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
+def _record_result(db, import_id: int, code: str, *, handoff_code: str = '', document_id=None) -> None:
+    """Store the result of a takeover at the decision; never raises."""
+    try:
+        with db:
+            db.execute('''UPDATE hr_return_rule_outcomes SET applied=?,apply_code=?,handoff_code=?,
+                applied_document_id=?,applied_at=? WHERE import_id=?''',
+                       (int(code == 'applied'), code, handoff_code, document_id, now(), import_id))
+    except Exception:
+        _rollback(db)
+
+
+def _analysis_of(item, record) -> tuple[dict | None, candidates_module.PositionalReadings | None]:
+    """The analysis a stored decision rests on, with its positional reading."""
+    if record['text_source'] == 'layer':
+        return _load_analysis(item['parsed_json']), None
+    parsed = _load_analysis(record['ocr_parsed_json'])
+    positions = None
+    if record['positions_json']:
+        positions = candidates_module.PositionalReadings(**json.loads(record['positions_json']))
+    return parsed, positions
+
+
+def _fresh_decision(db, item, record, people) -> rules.Decision:
+    """The raw decision again, from the stored analysis (no file is read)."""
+    stored = decision_of(record)
+    if record['error_code']:
+        return stored
+    parsed, positions = _analysis_of(item, record)
+    if parsed is None:
+        return stored
+    return candidates_module.evaluate_scan_with_r2(db, parsed, item['original_filename'] or '', people,
+                                                   sha256=item['sha256'], positions=positions)
+
+
+def _same(left: rules.Decision, right: rules.Decision) -> bool:
+    return all(getattr(left, name) == getattr(right, name) for name in DECISION_FIELDS) and \
+        left.creates_part == right.creates_part and left.feedback_cycle_id == right.feedback_cycle_id
+
+
+def _blocking_code(db, item, decision: rules.Decision) -> str:
+    """Why an accepted intake is not taken over automatically in this version ('' when it is)."""
+    if decision.reason in ('accepted_rating_from_pdf', 'accepted_rating_from_scan'):
+        return 'pair_not_automatic'
+    if item['reviewed_json']:
+        return 'draft'
+    if db.execute('SELECT 1 FROM workflow_pdf_state WHERE import_id=? AND dismissed=1', (item['id'],)).fetchone():
+        return 'dismissed'
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hr_goal_origins'").fetchone() and \
+            db.execute('SELECT 1 FROM hr_goal_origins WHERE pdf_import_id=?', (item['id'],)).fetchone():
+        return 'goal_source'
+    from .mail_forwards import external, reserved
+    if external(db, item['id']) or reserved(db, item['id']):
+        return 'forwarded'
+    if decision.document_type == 'feedback':
+        stored = _load_analysis(item['parsed_json']) or {}
+        return '' if stored.get('data', {}).get('document_kind') == 'feedback' else 'feedback_unclassified'
+    if decision.case_id and db.execute('''SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=?
+            AND is_current=1''', (decision.case_id, decision.part_kind)).fetchone():
+        return 'existing_version'
+    return ''
+
+
+def apply_accepted(db, import_id: int, *, handoff_dir=None, user_id=None, people=None) -> ApplyResult:
+    """Take over one intake whose resolved outcome is «Angenommen». Never raises.
+
+    The raw decision is computed again from the stored analysis first; when
+    it changed, the new one is stored and nothing is taken over. Every
+    failing precondition rolls the whole takeover back (including a newly
+    created part) and is stored as a fixed code; the intake stays open.
+    """
+    try:
+        return _apply(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people)
+    except Exception as error:
+        _rollback(db)
+        # Only the type: messages can contain names.
+        logger.error('Automatische Übernahme technisch fehlgeschlagen (%s)', type(error).__name__)
+        _record_result(db, import_id, 'technical_error')
+        return ApplyResult(import_id, 'technical_error')
+
+
+def _apply(db, import_id, *, handoff_dir, user_id, people) -> ApplyResult:
+    if not available(db):
+        return ApplyResult(import_id, 'not_available')
+    item = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
+    if not item or item['status'] != 'pending':
+        return ApplyResult(import_id, 'not_pending')
+    record = _record(db, import_id)
+    if not record or record['sha256'] != item['sha256'] or record['rules_version'] != RULES_VERSION:
+        return ApplyResult(import_id, 'no_decision')
+    people = people or candidates_module.PersonDirectory(db)
+    fresh = _fresh_decision(db, item, record, people)
+    if not _same(fresh, decision_of(record)):
+        _store_fresh(db, import_id, record, fresh, item, people)
+        _record_result(db, import_id, 'decision_changed')
+        return ApplyResult(import_id, 'decision_changed')
+    entry = _resolved_one(db, import_id)
+    if entry is None:
+        code = 'dismissed'
+        _record_result(db, import_id, code)
+        return ApplyResult(import_id, code)
+    decision = entry.decision
+    if decision.outcome != rules.ACCEPTED:
+        return ApplyResult(import_id, 'not_accepted')
+    blocking = _blocking_code(db, item, decision)
+    if blocking:
+        _record_result(db, import_id, blocking)
+        return ApplyResult(import_id, blocking)
+    if decision.document_type == 'feedback':
+        return _apply_feedback(db, item, decision, handoff_dir=handoff_dir, user_id=user_id)
+    return _apply_document(db, item, record, decision, handoff_dir=handoff_dir, user_id=user_id)
+
+
+def _store_fresh(db, import_id, record, fresh: rules.Decision, item, people) -> None:
+    parsed, positions = _analysis_of(item, record)
+    person = _person_of(db, parsed, fresh, item['original_filename'] or '', people) if parsed else ''
+    evaluation = Evaluation(fresh, parsed, record['text_source'], record['ocr_code'],
+                            json.loads(record['ocr_facts_json'] or '{}'), positions, record['error_code'], person)
+    store_evaluation(db, import_id, evaluation)
+
+
+def _apply_feedback(db, item, decision: rules.Decision, *, handoff_dir, user_id) -> ApplyResult:
+    from . import word_feedback
+    from .hr_workflow import advance_pdf
+    stored = _load_analysis(item['parsed_json']) or {}
+    fields = {key: value for key, value in (stored.get('feedback_fields') or {}).items()
+              if key in word_feedback.FIELDS and isinstance(value, str)}
+    archive_dir = _app_path('STORAGE_ROOT', 'feedback_bundles')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        late_bundle = word_feedback.confirm_feedback(
+            db, item['id'], cycle_id=decision.feedback_cycle_id, manager_pn=decision.feedback_manager_pn,
+            fields=fields, reason='', user_id=user_id,
+            handoff_dir=Path(handoff_dir) if handoff_dir is not None else None, archive_dir=archive_dir)
+        advance_pdf(db, item['id'])
+        _audit(db, user_id, 'return_rules_applied', 'word_pdf_import', item['id'],
+               {'reason': decision.reason, 'rules_version': RULES_VERSION})
+        db.commit()
+    except (ValueError, LookupError):
+        _rollback(db)
+        _record_result(db, item['id'], 'precondition_failed')
+        return ApplyResult(item['id'], 'precondition_failed')
+    except Exception:
+        _rollback(db)
+        _record_result(db, item['id'], 'technical_error')
+        return ApplyResult(item['id'], 'technical_error')
+    handoff_code = ''
+    if late_bundle and handoff_dir is not None:
+        try:
+            from .feedback_workflow import publish
+            handoff_code = 'staged' if publish(db, late_bundle) == 'staged' else 'handoff_failed'
+        except Exception:
+            _rollback(db)
+            handoff_code = 'handoff_failed'
+    _record_result(db, item['id'], 'applied', handoff_code=handoff_code)
+    return ApplyResult(item['id'], 'applied', handoff_code)
+
+
+def _app_path(key: str, *parts: str):
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context() and current_app.config.get(key):
+            return Path(current_app.config[key]).joinpath(*parts)
+    except Exception:
+        pass
+    return None
+
+
+def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, user_id) -> ApplyResult:
+    from .word_pdf_imports import confirm_import
+    parsed, _positions = _analysis_of(item, record)
+    if parsed is None:
+        _record_result(db, item['id'], 'technical_error')
+        return ApplyResult(item['id'], 'technical_error')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        part = _part_for(db, decision, parsed, record['person_number'])
+        reviewed = reviewed_for(db, item, parsed, decision, part, text_source=record['text_source'])
+        stored = (_load_analysis(item['parsed_json']) or {}).get('data', {})
+        differs = bool(stored.get('manager_pn')) and stored['manager_pn'] != part['manager_pn']
+        document_id = confirm_import(db, item['id'], reviewed=reviewed, assignment=part['employment_assignment'],
+                                     case_id=part['case_id'], historical=False,
+                                     reason=MANAGER_DIFFERS_REASON if differs else '', user_id=user_id,
+                                     validation_origin='automatic')
+    except _Stop as stop:
+        _rollback(db)
+        _record_result(db, item['id'], stop.code)
+        return ApplyResult(item['id'], stop.code)
+    except (ValueError, LookupError):
+        _rollback(db)
+        _record_result(db, item['id'], 'precondition_failed')
+        return ApplyResult(item['id'], 'precondition_failed')
+    except Exception:
+        _rollback(db)
+        _record_result(db, item['id'], 'technical_error')
+        return ApplyResult(item['id'], 'technical_error')
+    if document_id is None:
+        # confirm_import found the same content as an earlier takeover and closed it as a duplicate.
+        _record_result(db, item['id'], 'settled_duplicate')
+        return ApplyResult(item['id'], 'settled_duplicate')
+    try:
+        with db:
+            _audit(db, user_id, 'return_rules_applied', 'word_pdf_import', item['id'],
+                   {'reason': decision.reason, 'document_id': document_id, 'rules_version': RULES_VERSION,
+                    'text_source': record['text_source']})
+    except Exception:
+        _rollback(db)
+    handoff_code = _handoff(db, document_id, handoff_dir, user_id)
+    _record_result(db, item['id'], 'applied', handoff_code=handoff_code, document_id=document_id)
+    return ApplyResult(item['id'], 'applied', handoff_code, document_id)
+
+
+def _handoff(db, document_id: int, handoff_dir, user_id) -> str:
+    """Dossier handoff as the old automation does it, only where the existing logic allows it."""
+    if handoff_dir is None:
+        return ''
+    from . import return_review
+    try:
+        state = return_review.view(db, document_id)
+        if not state['signature_ready']:
+            return 'signature_required'
+        return_review.handoff(db, document_id, directory=Path(handoff_dir), revision=state['revision'],
+                              token=state['token'], user_id=user_id)
+        return 'staged'
+    except Exception:
+        _rollback(db)
+        return 'handoff_failed'
+
+
+# --- Conversation part -----------------------------------------------------------------------
+
+
+def _cycle_exists(db, year: int) -> bool:
+    return db.execute('SELECT 1 FROM cycles WHERE review_year=? AND outlook_year=?', (year, year + 1)).fetchone() \
+        is not None
+
+
+def form_data(parsed: dict, decision: rules.Decision, person_number: str) -> dict:
+    """Form values of an intake as the rules read them, completed by the decision.
+
+    A scan contributes only person (from the rules), period, conversation
+    date and «conducted»; its OCR reading of the manager and of the optional
+    answers is not trusted (as in the rules).
+    """
+    scan = decision.source != 'digital'
+    source = (parsed.get('ocr_candidates') or parsed.get('data', {})) if scan else parsed.get('data', {})
+    keys = SCAN_FORM_KEYS if scan else FORM_KEYS
+    data = {key: str(source.get(key) or '') for key in keys}
+    for key in FORM_KEYS:
+        data.setdefault(key, '')
+    data['document_kind'] = decision.part_kind or ('outlook' if decision.document_type == 'outlook' else 'review')
+    data['probation'] = 'ja' if decision.document_type == 'probation_review' else 'nein'
+    data['pn'] = person_number
+    if not scan and source.get('ans'):
+        data['ans'] = str(source['ans'])
+    return data
+
+
+def _part_for(db, decision: rules.Decision, parsed: dict, person_number: str) -> dict:
+    """The existing part of the decision, or a new one (inside the caller's transaction)."""
+    from .part_responsibilities import resolve
+    if not decision.creates_part:
+        if not decision.case_id:
+            raise _Stop('precondition_failed')
+        return resolve(db, decision.case_id, decision.part_kind)
+    if not person_number:
+        raise _Stop('part_creation_failed')
+    data = form_data(parsed, decision, person_number)
+    if decision.document_type == 'probation_review':
+        return _create_probation_part(db, data)
+    if decision.document_type != 'review':
+        raise _Stop('part_creation_failed')
+    from .import_periods import review_year
+    from .return_assignment import create_received_part
+    try:
+        year = review_year(data, parsed.get('period_original', {}) or {})
+    except ValueError:
+        raise _Stop('part_creation_failed') from None
+    if not _cycle_exists(db, year):
+        raise _Stop('no_cycle')
+    selection = {**data, 'period_end': data.get('period_end') or f'{year}-12-31'}
+    try:
+        return create_received_part(db, selection, normalize_review=True)
+    except ValueError:
+        raise _Stop('part_creation_failed') from None
+
+
+def _probation_manager(db, employment, start: str, end: str) -> str:
+    """The single manager with a reporting line for the employment during probation."""
+    rows = db.execute('''SELECT DISTINCT manager_person_number FROM manager_assignments WHERE employment_id=?
+        AND (valid_from='' OR valid_from<=?) AND (valid_to='' OR valid_to>=?)''',
+                      (employment['id'], end, start)).fetchall()
+    return rows[0][0] if len(rows) == 1 else ''
+
+
+def _create_probation_part(db, data: dict) -> dict:
+    """A new probation part with the period of ``return_rules.probation_period``.
+
+    Entry to the end of probation, cut at an earlier exit. The form period
+    is ignored (as in the rules); the manager comes from the form, else from
+    the single reporting line during probation. Same follow-up steps as
+    ``return_assignment.create_received_part``.
+    """
+    from .dialog_events import _create_manual_event
+    from .part_responsibilities import resolve
+    employment, problem, _detail = rules._probation_employment(db, data)
+    if problem:
+        raise _Stop('part_creation_failed')
+    start, end = rules.probation_period(employment)
+    manager = data.get('manager_pn') or _probation_manager(db, employment, start, end)
+    if not manager:
+        raise _Stop('part_manager_unclear')
+    year = int(end[:4])
+    if not _cycle_exists(db, year):
+        raise _Stop('no_cycle')
+    try:
+        event_id = _create_manual_event(db, employee_pn=data['pn'], assignment_number=employment['assignment_number'],
+                                        manager_pn=manager, event_type='probation_review', required_scope='review_only',
+                                        review_year=year, period_start=start, period_end=end, reason=NEW_PART_REASON,
+                                        commit=False)
+    except ValueError:
+        raise _Stop('part_creation_failed') from None
+    event = db.execute('SELECT * FROM dialog_events WHERE event_id=?', (event_id,)).fetchone()
+    db.execute('UPDATE manager_assignments SET active=0 WHERE id=?', (event['manager_assignment_id'],))
+    if not db.execute('SELECT 1 FROM dialog_events WHERE employment_id=? AND review_year=? AND sap_leading=1',
+                      (event['employment_id'], year)).fetchone():
+        db.execute('UPDATE dialog_events SET sap_leading=1 WHERE event_id=?', (event_id,))
+    db.execute("UPDATE dialog_events SET source='rule' WHERE event_id=?", (event_id,))
+    return resolve(db, event_id, 'review')
+
+
+# --- Reviewed data -----------------------------------------------------------------------------
+
+
+def _valid_date(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def reviewed_for(db, item, parsed: dict, decision: rules.Decision, part: dict, *, text_source: str) -> dict:
+    """The reviewed return ``confirm_import`` takes, built from analysis and decision.
+
+    Rating or decision come from the decision of the rules. Period and
+    conversation date are set to valid values where the form gives none
+    (deterministic, recorded like the old automation in
+    ``period_normalization``/``filled_fields`` and ``dialog_date_normalization``):
+
+    * regular review: the form period clamped to year and employment
+      (``import_periods.normalize``); when that does not lie within the
+      part, the period of the part;
+    * probation review and outlook: the period of the part (the rules ignore
+      the form period there);
+    * conversation date: kept when it is a valid date and, for a review, not
+      before the period; else left empty, and ``confirm_import`` fills in
+      the current date as for a manual takeover. Not conducted: empty.
+
+    A digital form contributes its contents as the old automation takes
+    them. A scan (or a former workbook version) contributes no contents:
+    they are marked unavailable, so that no empty goals or texts replace
+    anything.
+    """
+    scan = decision.source != 'digital'
+    legacy = 'MD-DATENBLOCK' in str(parsed.get('text') or '')
+    data = form_data(parsed, decision, part['employee_pn'])
+    data['ans'] = part['employment_assignment']
+    if scan:
+        data['manager_pn'] = part['manager_pn']
+    else:
+        data['manager_pn'] = data.get('manager_pn') or part['manager_pn']
+    not_conducted = decision.reason == 'accepted_not_conducted'
+    if not_conducted and not scan and parsed.get('unavailable_content'):
+        # As the older automation: a waiver with unclear contents is checked by hand.
+        raise _Stop('precondition_failed')
+    data['conducted'] = 'nein' if not_conducted else ('' if data.get('conducted') == 'nein' else data.get('conducted', ''))
+    kind = data['document_kind']
+    probation = data['probation'] == 'ja'
+    data['rating'] = decision.rating if kind == 'review' and not probation and not not_conducted else ''
+    data['employment_continues'] = decision.employment_decision if probation and not not_conducted else ''
+    reviewed: dict = {'data': data}
+    original_period = parsed.get('period_original', {}) or {}
+    if kind == 'review' and not probation:
+        from .import_periods import normalize
+        employment = db.execute('SELECT * FROM employment_assignments WHERE person_number=? AND assignment_number=?',
+                                (part['employee_pn'], part['employment_assignment'])).fetchone()
+        try:
+            period = normalize(data, employment, int(part['review_year']))
+        except (ValueError, TypeError):
+            period = {'period_start': part['period_start'], 'period_end': part['period_end']}
+            origin = 'part_period'
+        else:
+            origin = 'employment_year'
+        if not part['period_start'] <= period['period_start'] <= period['period_end'] <= part['period_end']:
+            period, origin = {'period_start': part['period_start'], 'period_end': part['period_end']}, 'part_period'
+    else:
+        period, origin = {'period_start': part['period_start'], 'period_end': part['period_end']}, 'part_period'
+    changed = {key: {'original': data.get(key) or original_period.get(key, ''), 'value': value, 'origin': origin}
+               for key, value in period.items() if value != data.get(key)}
+    if changed:
+        reviewed['period_normalization'] = changed
+        reviewed['filled_fields'] = {key: {'value': value['value'], 'origin': value['origin']}
+                                     for key, value in changed.items()}
+    data.update(period)
+    dialog_date = data.get('dialog_date', '')
+    reason = ''
+    if not_conducted:
+        reason = 'not_conducted' if dialog_date else ''
+    elif dialog_date and not _valid_date(dialog_date):
+        reason = 'invalid'
+    elif dialog_date and kind == 'review' and dialog_date < data['period_start']:
+        reason = 'before_period'
+    if reason:
+        reviewed['dialog_date_normalization'] = {'original': dialog_date, 'value': '', 'origin': reason}
+        data['dialog_date'] = ''
+    if scan or legacy:
+        for group in CONTENT_GROUPS:
+            reviewed[group] = {} if group in ('narratives', 'assessments') else []
+        reviewed['unavailable_content'] = list(CONTENT_GROUPS)
+        reviewed['content_warnings'] = ['Inhalte nicht automatisch übernommen (Scan oder frühere Fassung); '
+                                        'massgebend ist das Original.']
+    else:
+        for group in CONTENT_GROUPS:
+            reviewed[group] = deepcopy(parsed.get(group, {} if group in ('narratives', 'assessments') else []))
+        reviewed['content_warnings'] = list(parsed.get('content_warnings', []))
+        reviewed['unavailable_content'] = list(parsed.get('unavailable_content', []))
+        for entry in reviewed['unavailable_content']:
+            group, _, name = entry.partition('.')
+            if name and isinstance(reviewed.get(group), dict):
+                reviewed[group].pop(name, None)
+            elif group in reviewed:
+                reviewed[group] = {} if group in ('narratives', 'assessments') else []
+        for key in ('performance_goals', 'development_goals'):
+            for goal in reviewed[key]:
+                goal.pop('evidence', None)
+        if parsed.get('validation'):
+            reviewed['format_validation'] = {**parsed['validation'], 'sha256': item['sha256']}
+    if parsed.get('form_name_hint'):
+        reviewed['identity_basis'] = parsed['form_name_hint']
+    reviewed.update(scope=part['official_scope'] or part['suggested_scope'],
+                    source_role='scan' if scan else 'digital', scan_required=False)
+    reviewed['_rules'] = {'version': RULES_VERSION, 'reason': decision.reason, 'text_source': text_source,
+                          'source': decision.source}
+    return reviewed
+
+
+# --- Batch and settling ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    counts: dict
+    handoff_counts: dict
+    backup: str = ''
+
+
+def _app_backup(db) -> str:
+    """A backup with the app's existing mechanism; returns the file name."""
+    from flask import current_app
+    from .operations import create_system_backup
+    config = current_app.config
+    result = create_system_backup(db, database_path=Path(config['DATABASE']),
+                                  storage_root=Path(config['STORAGE_ROOT']),
+                                  dossier_root=Path(config['DOSSIER_HANDOFF_ROOT']),
+                                  backup_root=Path(config['BACKUP_ROOT']))
+    return result['filename']
+
+
+def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup=None) -> BatchResult:
+    """Take over all open accepted intakes; counts per result code. Never raises.
+
+    Before the first writing step a backup is made (``backup``: a callable
+    returning a name; by default the app's own backup when an app context
+    exists). When the backup fails or cannot be made, nothing is taken over.
+    """
+    counts: dict[str, int] = {}
+    handoffs: dict[str, int] = {}
+    try:
+        targets = [entry.import_id for entry in resolved_decisions(db) if entry.decision.outcome == rules.ACCEPTED]
+    except Exception:
+        _rollback(db)
+        return BatchResult({'technical_error': 1}, {})
+    if limit is not None:
+        targets = targets[:limit]
+    if not targets:
+        return BatchResult({}, {})
+    backup_name = ''
+    try:
+        if backup is not None:
+            backup_name = backup(db) or ''
+        else:
+            from flask import has_app_context
+            if not has_app_context():
+                # No way to make a backup: nothing is taken over.
+                return BatchResult({'backup_failed': len(targets)}, {}, 'failed')
+            backup_name = _app_backup(db)
+    except Exception:
+        _rollback(db)
+        return BatchResult({'backup_failed': len(targets)}, {}, 'failed')
+    people = candidates_module.PersonDirectory(db)
+    for import_id in targets:
+        result = apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people)
+        counts[result.code] = counts.get(result.code, 0) + 1
+        if result.handoff_code:
+            handoffs[result.handoff_code] = handoffs.get(result.handoff_code, 0) + 1
+    return BatchResult(counts, handoffs, backup_name)
+
+
+def _duplicate_original(db, entry: ResolvedEntry, entries: list[ResolvedEntry]):
+    """The original a duplicate repeats: ``(import id or None, original known)``.
+
+    Same file: the current official document with that file (its intake, if
+    it came as a PDF). Same content: the earlier open intake of the same
+    part and source with the same content; by the rules between returns a
+    copy is a duplicate only while that one is still in the batch.
+    """
+    decision = entry.decision
+    if decision.reason == 'duplicate_file':
+        row = db.execute('''SELECT w.id FROM official_documents d JOIN word_pdf_imports w
+            ON w.official_document_id=d.id WHERE d.sha256=? ORDER BY w.id LIMIT 1''', (decision.sha256,)).fetchone()
+        if row:
+            return row['id'], True
+        exists = db.execute('SELECT 1 FROM official_documents WHERE sha256=?', (decision.sha256,)).fetchone()
+        return None, bool(exists)
+    role = 'digital' if decision.source == 'digital' else 'scan'
+    for other in entries:
+        if other.import_id >= entry.import_id:
+            break
+        raw = other.raw
+        if (raw.case_id, raw.part_kind) == (decision.case_id, decision.part_kind) and \
+                ('digital' if raw.source == 'digital' else 'scan') == role and raw.fingerprint == decision.fingerprint:
+            return other.import_id, True
+    return None, False
+
+
+def settle(db, import_id: int, *, user_id=None) -> ApplyResult:
+    """Close a duplicate or a document without MD form as HR does by hand. Never raises.
+
+    Duplicate: status ``duplicate`` with ``duplicate_of`` the original intake
+    (empty when the original came by another way); the original itself stays
+    as it is, open or taken over. No MD document:
+    classified ``not_md`` and dismissed, like the manual action.
+    """
+    try:
+        return _settle(db, import_id, user_id=user_id)
+    except Exception as error:
+        _rollback(db)
+        logger.error('Automatisches Erledigen technisch fehlgeschlagen (%s)', type(error).__name__)
+        _record_result(db, import_id, 'technical_error')
+        return ApplyResult(import_id, 'technical_error')
+
+
+def _settle(db, import_id, *, user_id) -> ApplyResult:
+    from .hr_workflow import advance_pdf, stamp
+    if not available(db):
+        return ApplyResult(import_id, 'not_available')
+    item = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
+    if not item or item['status'] != 'pending':
+        return ApplyResult(import_id, 'not_pending')
+    entries = resolved_decisions(db)
+    entry = next((value for value in entries if value.import_id == import_id), None)
+    if entry is None:
+        return ApplyResult(import_id, 'no_decision')
+    decision = entry.decision
+    if decision.outcome not in (rules.DUPLICATE, rules.NOT_MD):
+        return ApplyResult(import_id, 'not_settleable')
+    if item['reviewed_json']:
+        _record_result(db, import_id, 'draft')
+        return ApplyResult(import_id, 'draft')
+    timestamp = now()
+    if decision.outcome == rules.DUPLICATE:
+        original, known = _duplicate_original(db, entry, entries)
+        if not known:
+            _record_result(db, import_id, 'original_unknown')
+            return ApplyResult(import_id, 'original_unknown')
+        case_id = decision.case_id or None
+        if case_id and not db.execute('SELECT 1 FROM dialog_cases WHERE case_id=?', (case_id,)).fetchone():
+            case_id = None
+        reviewed = {'_rules': {'version': RULES_VERSION, 'reason': decision.reason}}
+        with db:
+            db.execute("""UPDATE word_pdf_imports SET status='duplicate',duplicate_of=?,reviewed_json=?,case_id=?,
+                review_note=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending'""",
+                       (original, json.dumps(reviewed, ensure_ascii=False), case_id,
+                        'Automatisch als Dublette erkannt (Rücklaufregeln).', user_id, timestamp, import_id))
+            _audit(db, user_id, 'return_rules_settled', 'word_pdf_import', import_id,
+                   {'reason': decision.reason, 'duplicate_of': original}, timestamp)
+        _record_result(db, import_id, 'settled_duplicate')
+        return ApplyResult(import_id, 'settled_duplicate')
+    reviewed = _load_analysis(item['parsed_json']) or {}
+    reviewed['_intake'] = {'classification': 'not_md', 'classified_at': stamp()}
+    reason = 'Automatisch: kein MD-Formular erkannt (Rücklaufregeln).'
+    with db:
+        db.execute('UPDATE word_pdf_imports SET reviewed_json=? WHERE id=?',
+                   (json.dumps(reviewed, ensure_ascii=False), import_id))
+        advance_pdf(db, import_id, dismissed=1, reason=reason)
+        _audit(db, user_id, 'word_pdf_not_md', 'word_pdf_import', import_id, {'reason': reason}, timestamp)
+    _record_result(db, import_id, 'settled_not_md')
+    return ApplyResult(import_id, 'settled_not_md')
+
+
+# --- Intake ----------------------------------------------------------------------------------
+
+
+def _current_user_id():
+    try:
+        from flask import g, has_request_context
+        if has_request_context() and getattr(g, 'user', None):
+            return g.user['id']
+    except Exception:
+        pass
+    return None
+
+
+def on_staged(db, import_id: int, *, setting: str | None = None, handoff_dir=None, ocr=None) -> ApplyResult | None:
+    """Called by ``stage_pdf`` after the intake is committed. Never raises.
+
+    ``propose``: decide and store. ``apply``: additionally take over an
+    accepted intake at once. ``off``: nothing.
+    """
+    try:
+        setting = setting or mode(db)
+        if setting not in ('propose', 'apply') or not available(db):
+            return None
+        row = db.execute("SELECT * FROM word_pdf_imports WHERE id=? AND status='pending'", (import_id,)).fetchone()
+        if not row:
+            return None
+        reader = ocr if ocr is not None else ocr_reader()
+        store_evaluation(db, import_id, evaluate_import(db, row, ocr=reader))
+        if setting != 'apply':
+            return None
+        return apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=_current_user_id())
+    except Exception as error:
+        _rollback(db)
+        logger.error('Rücklaufregeln beim Eingang technisch fehlgeschlagen (%s)', type(error).__name__)
+        return None

@@ -25,7 +25,10 @@ Outcomes:
 Deliberately *not* a reason to stop: missing, implausible or contradictory
 review period; missing or implausible conversation date; unreadable optional
 answers, goals and free text; rating D or E; an unvalidated form layout; a
-misleading file name when the form itself identifies the person.
+misleading file name when the form itself identifies the person; a manager
+other than the one of the stock when the part is unique anyway (the decision
+then carries the notice ``manager_differs``); the year on an outlook form when
+the person has exactly one open outlook part.
 """
 from __future__ import annotations
 
@@ -119,6 +122,12 @@ REASONS = {
     'file_unreadable': (FILE_ERROR, 'Datei ist kein lesbares PDF, verschlüsselt oder beschädigt'),
 }
 
+# Fixed notices: true facts beside the reason that a takeover or a later
+# page must show, without changing the outcome.
+NOTICES = {
+    'manager_differs': 'Eingereicht von einer anderen Führungskraft als im Bestand',
+}
+
 # Fixed sub-codes: reason they refine and fixed German text. The outcome
 # stays the one of the reason.
 DETAILS = {
@@ -149,6 +158,10 @@ PLACEHOLDERS = ('klicken sie', 'klicken oder tippen', 'bitte wählen')
 KIND_PATTERN = r'Mitarbeitenden[-–]Dialog\s*\(MD\)\s*[-–]\s*(Rückblick|Ausblick)'
 NAME_PATTERN = r'(?<!\w)Name:\s*([^\n]+?)\s+(?:PN|Personalnummer)\s*:'
 SCAN_RATING_PATTERN = r'Der Gesamteindruck ist\s*:?\s*(Vorzüglich|Sehr gut|Ungenügend|Genügend|Gut)\b'
+# The placeholder of the selection field («Bitte wählen.»): nothing was selected.
+PLACEHOLDER_WORDS = r'Bitte\s+w(?:ä|a|ae)hlen(?!\w)'
+SCAN_RATING_PLACEHOLDER = r'Der Gesamteindruck ist\s*:?\s*' + PLACEHOLDER_WORDS
+SCAN_DECISION_PLACEHOLDER = r'Wird das Arbeitsverhältnis weitergeführt\s*\??\s*' + PLACEHOLDER_WORDS
 
 
 @dataclass(frozen=True)
@@ -174,6 +187,8 @@ class Decision:
     sha256: str = ''
     feedback_manager_pn: str = ''
     feedback_cycle_id: int | None = None
+    # Key of NOTICES or ''.
+    notice: str = ''
 
     @property
     def outcome_text(self) -> str:
@@ -186,6 +201,10 @@ class Decision:
     @property
     def detail_text(self) -> str:
         return DETAILS[self.detail][1] if self.detail else ''
+
+    @property
+    def notice_text(self) -> str:
+        return NOTICES[self.notice] if self.notice else ''
 
     @property
     def answer(self) -> str:
@@ -333,8 +352,7 @@ def _evaluate_scan(db, parsed: dict, common: dict) -> Decision:
             return decide('identity_conflict', **base)
         return decide('scan_identity_unreadable', detail='scan_name_mismatch', **base)
     answer = _scan_answer(parsed, ocr)
-    readable = answer['value'] or not answer['needed'] or answer['not_conducted']
-    base['source'] = 'scan_readable' if readable else 'scan_unreadable'
+    base['source'] = 'scan_readable' if answer_read(answer) else 'scan_unreadable'
     return _decide_assigned(db, ocr, parsed.get('period_original', {}), answer, base)
 
 
@@ -368,17 +386,32 @@ def _digital_answer(parsed: dict, data: dict) -> dict:
     return answer
 
 
+def answer_read(answer: dict) -> bool:
+    """The scan was read far enough: a value, nothing needed, a waiver or an empty selection."""
+    return bool(answer['value'] or not answer['needed'] or answer['not_conducted'] or answer.get('read_empty'))
+
+
 def _scan_answer(parsed: dict, ocr: dict) -> dict:
+    """Rating or decision of a scan from its text.
+
+    The placeholder of the selection field right after the label, without a
+    value, means that nothing was selected: the value is missing (request),
+    not unreadable (``read_empty``).
+    """
     kind = document_type_of(ocr)
     answer = {'needed': kind in ('review', 'probation_review'), 'value': '', 'missing_reason': 'scan_rating_unreadable',
-              'not_conducted': ocr.get('conducted') == 'nein', 'kind': kind}
+              'not_conducted': ocr.get('conducted') == 'nein', 'kind': kind, 'read_empty': False}
+    text = _flat(parsed.get('text', ''))
     if kind == 'review':
-        found = {RATING_WORDS[word.casefold()] for word in
-                 re.findall(SCAN_RATING_PATTERN, _flat(parsed.get('text', '')), re.I)}
+        found = {RATING_WORDS[word.casefold()] for word in re.findall(SCAN_RATING_PATTERN, text, re.I)}
         answer['value'] = found.pop() if len(found) == 1 else ''
+        if not answer['value'] and not found and re.search(SCAN_RATING_PLACEHOLDER, text, re.I):
+            answer.update(missing_reason='rating_missing', read_empty=True)
     elif kind == 'probation_review':
         value = ocr.get('employment_continues', '')
         answer['value'] = value if value in ('ja', 'nein') else ''
+        if not answer['value'] and re.search(SCAN_DECISION_PLACEHOLDER, text, re.I):
+            answer.update(missing_reason='decision_missing', read_empty=True)
     return answer
 
 
@@ -392,6 +425,8 @@ def _decide_assigned(db, data: dict, period_original: dict, answer: dict, base: 
         return decide(problem, detail=detail, **base)
     kind = answer['kind']
     values = dict(base, case_id=part['case_id'] if part else '', part_kind=data['document_kind'], creates_part=creates)
+    if part and data.get('manager_pn') and data['manager_pn'] != part['manager_pn']:
+        values['notice'] = 'manager_differs'
     if kind == 'review':
         values['rating'] = answer['value']
     elif kind == 'probation_review':
@@ -431,6 +466,13 @@ def find_part(db, data: dict, period_original: dict | None = None):
     period widens the search to all years and is accepted only when exactly
     one open part remains.
 
+    The manager on the form only decides between several parts or
+    employments. With exactly one open part and no further employment in
+    question, that part is taken whoever submitted the form; the decision
+    then carries the notice ``manager_differs``. An outlook that finds no
+    open part in the year read is searched in all years and takes the only
+    open outlook part of the person; the year on an outlook form is minor.
+
     Without an existing part, a regular review may only create one when
     exactly one year is readable.
 
@@ -457,12 +499,23 @@ def find_part(db, data: dict, period_original: dict | None = None):
             narrowed = []
         if narrowed:
             possible = narrowed
+    if not possible and data.get('document_kind') == 'outlook' and years:
+        # The year on an outlook form is minor: the only open outlook part counts.
+        possible = _open_parts(db, data, '')
+        if len(possible) > 1:
+            return None, False, 'multiple_parts', ''
+        years_in_question = []
+    else:
+        years_in_question = years
     manager = data.get('manager_pn')
     exact = [part for part in possible if not manager or part['manager_pn'] == manager]
     if len(exact) == 1:
         return exact[0], False, '', ''
     if len(exact) > 1:
         return None, False, 'multiple_parts', ''
+    if len(possible) == 1 and _employments_in_question(db, data, years_in_question) <= 1:
+        # Unique without the manager: the submitting manager does not decide.
+        return possible[0], False, '', ''
     if possible:
         return None, False, 'manager_mismatch', ''
     any_year = {**data, 'period_end': ''}
@@ -497,6 +550,25 @@ def find_part(db, data: dict, period_original: dict | None = None):
             return None, False, 'no_matching_part', 'part_period_reversed'
         return None, False, 'no_matching_part', 'part_data_missing'
     return None, True, '', ''
+
+
+def _employments_in_question(db, data: dict, years: list[str]) -> int:
+    """Employments of the person a return could belong to, ignoring the manager.
+
+    Restricted to the assignment on the form when there is one. A probation
+    review counts the employments with an end of probation; any other
+    return the employments not outside all years read (a missing entry or
+    exit date never excludes).
+    """
+    rows = db.execute('SELECT * FROM employment_assignments WHERE person_number=?', (data.get('pn', ''),)).fetchall()
+    rows = [row for row in rows if not data.get('ans') or row['assignment_number'] == data['ans']]
+    if data.get('probation') == 'ja' and data.get('document_kind') == 'review':
+        return sum(bool(row['probation_end']) for row in rows)
+    if not years:
+        return len(rows)
+    first, last = min(years) + '-01-01', max(years) + '-12-31'
+    return sum((not row['entry_date'] or row['entry_date'] <= last) and (not row['exit_date'] or row['exit_date'] >= first)
+               for row in rows)
 
 
 def _find_new_probation_part(db, data: dict, parts: list[dict]):

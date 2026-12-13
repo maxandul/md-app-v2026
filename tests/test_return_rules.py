@@ -110,7 +110,28 @@ class ReturnRulesTest(unittest.TestCase):
 
     def test_unknown_person_or_other_manager_need_assignment(self):
         self.assertOutcome(self.decide(pn='999999'), rules.ASSIGN, 'person_unknown')
-        self.assertOutcome(self.decide(manager='999999'), rules.ASSIGN, 'manager_mismatch')
+        # A unique part is taken whoever submitted; the decision notes the other manager.
+        decision = self.decide(manager='999999')
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_rating')
+        self.assertEqual((decision.case_id, decision.notice), ('2025-111116-111113', 'manager_differs'))
+        self.assertEqual(self.decide('own.pdf').notice, '')
+        # With a further employment in question, the manager must decide and fits none.
+        with self.db:
+            self.db.execute("""INSERT INTO employment_assignments(person_number,assignment_number,last_import_id,updated_at)
+                SELECT person_number,'2',last_import_id,updated_at FROM employment_assignments
+                WHERE person_number='111113' AND assignment_number='1'""")
+        self.assertOutcome(self.decide('second.pdf', manager='999999'), rules.ASSIGN, 'manager_mismatch')
+        self.assertOutcome(self.decide('own_second.pdf'), rules.ACCEPTED, 'accepted_rating')
+
+    def test_outlook_year_is_minor_when_one_outlook_part_is_open(self):
+        decision = self.decide('outlook.pdf', kind='outlook', year=2031)
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_outlook')
+        self.assertEqual(decision.case_id, '2025-111116-111113')
+        import_id = self.db.execute('SELECT sap_import_id FROM cycles').fetchone()[0]
+        create_cycle(self.db, review_year=2024, sap_import_id=import_id)
+        decision = self.decide('two.pdf', kind='outlook', year=2031)
+        self.assertOutcome(decision, rules.ASSIGN, 'multiple_parts')
+        self.assertOutcome(self.decide('own_year.pdf', kind='outlook'), rules.ACCEPTED, 'accepted_outlook')
 
     def test_several_open_parts_need_assignment(self):
         import_id = self.db.execute('SELECT sap_import_id FROM cycles').fetchone()[0]
@@ -228,6 +249,10 @@ class ReturnRulesTest(unittest.TestCase):
         decision = self.decide('years.pdf', pn='111114', manager='111118',
                                raw_period_start='01.01.2023', raw_period_end='31.12.2024')
         self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_years_multiple'))
+        # No open outlook part in any year: no new part for an outlook.
+        with self.db:
+            self.db.execute("""UPDATE document_obligations SET required=0 WHERE document_kind='outlook' AND dialog_event_id IN
+                (SELECT id FROM dialog_events WHERE legacy_case_id='2025-111116-111113')""")
         decision = self.decide('outlook.pdf', kind='outlook', year=2031)
         self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_outlook'))
 
@@ -413,7 +438,14 @@ class ReturnRulesTest(unittest.TestCase):
                 self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
                 self.assertFalse(decision.creates_part)
                 self.assertEqual(decision.case_id, case_id)
+        # One employment in question: the part is taken although another manager submitted.
         decision = self.decide('mismatch.pdf', probation=True, pn='111114', manager='111117',
+                               period_start='2023-01-01', period_end='2023-12-31')
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+        self.assertEqual((decision.case_id, decision.notice), (case_id, 'manager_differs'))
+        # With two employments the manager determines the employment and fits none.
+        self.add_second_probation_employment('111117')
+        decision = self.decide('two.pdf', probation=True, pn='111114', manager='111116',
                                period_start='2023-01-01', period_end='2023-12-31')
         self.assertOutcome(decision, rules.ASSIGN, 'manager_mismatch')
 

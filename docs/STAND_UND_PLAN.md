@@ -229,8 +229,29 @@ Durchlauf jetzt eintreffen.
 - [ ] **Trockenlauf am Arbeitsplatz ausführen** und die Zusammenfassung auswerten.
       Das zeigt die tatsächliche Automatikquote und entscheidet die offenen
       Regelfragen unten.
-- [ ] Regeln auf die drei Ausgänge umstellen; Zeitraum und Gesprächsdatum immer normalisieren.
-- [ ] Automatik standardmässig an, in der Einrichtung schaltbar.
+- [x] **Kern ohne Oberfläche:** Der Einlesevorgang berechnet je PDF den Entscheid nach
+      den neuen Regeln (`webapp/services/return_decisions.py`), speichert ihn
+      (`hr_return_rule_outcomes`, Migration 015) und übernimmt «Angenommen» ohne
+      Einzelprüfung über dieselben Wege wie die Prüfung von Hand. Scans ohne lesbaren
+      Text werden einmal mit der Windows-Texterkennung gelesen (zeilenweise, R5 vor R2,
+      Lesung nach Position). Zeitraum und Gesprächsdatum werden normalisiert und die
+      Anpassung im Eingang festgehalten. Dubletten und Dokumente ohne MD-Formular können
+      wie von Hand erledigt werden. Vor einer Sammelübernahme wird eine Datensicherung
+      erstellt.
+- [x] **Einstellung** «Aus / Vorschlag / Automatik» in der Datenbank, mit Protokolleintrag.
+      **Standard: Aus** – bis die Oberfläche steht, bleibt der Einlesevorgang wie bisher.
+      «Vorschlag» berechnet und speichert nur; «Automatik» übernimmt Angenommene sofort
+      und ersetzt dann die bisherige Automatik.
+- [x] Noch nicht automatisch (fester Grund, HR entscheidet wie bisher): PDF und Scan
+      desselben Gesprächsteils (Beurteilung aus dem anderen Dokument), Eingänge mit
+      Prüfentwurf, zurückgestellte Eingänge, Gesprächsteile mit bereits übernommener
+      Fassung. D/E werden übernommen, aber nicht abgelegt, solange die bestehende
+      Unterschriftenprüfung das sperrt.
+- [ ] **Als Nächstes – Oberfläche:** Ergebnistabelle der Entscheide, Knopf «Alle
+      Angenommenen übernehmen», Schalter in der Einrichtung, «Offene Eingänge
+      auswerten» für den Bestand. Danach Nachforderungsliste, PDF/Scan-Paare, D/E ohne
+      Unterschriftenprüfung und die Ablage am Ende des Einlesevorgangs.
+- [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
       als «Alle Angaben anzeigen» erreichbar.
@@ -254,9 +275,7 @@ Trockenlauf denselben Gesprächsteil wählt wie HR und wie oft einen anderen.
 
 **Offene Regelfragen, die der Trockenlauf mit Zahlen beantwortet:**
 
-- *Andere Führungskraft:* Passt der Gesprächsteil, das Formular nennt aber eine andere
-  Führungskraft als der Bestand, gilt das heute als «Zuordnen» (`manager_mismatch`).
-  Bei vielen Führungswechseln wäre das zu streng.
+- *Andere Führungskraft:* entschieden, siehe «Entscheide zum Kern» unten.
 - *Beurteilung nicht erkannt:* Findet das Programm das Beurteilungsfeld in einem
   digitalen PDF nicht, gilt das heute als «Nachfordern» (`rating_not_recognized`).
   Ist die Zahl hoch, liegt es am Formularlayout und nicht an den Führungskräften;
@@ -361,13 +380,36 @@ Scan fällt schlechter aus als vorher.
 - Übrig bleiben 10 Scans: 6 «Zuordnen» (3 Ausblicke ohne passenden offenen
   Gesprächsteil, 2 mit Personalnummer nur im Dateinamen, 1 Rückblick ohne passenden
   Gesprächsteil), 1 «Nachfordern», 3 «Scan nicht lesbar».
-- Offen: Die gelesenen Beurteilungen konnten mit keinem digitalen PDF und keinem
-  Handentscheid verglichen werden (keine Paare in der Stichprobe). Eine Stichprobe von
-  Hand anhand der lokalen Detailliste steht aus.
+- Die gelesenen Beurteilungen konnten mit keinem digitalen PDF und keinem Handentscheid
+  verglichen werden (keine Paare in der Stichprobe). Eine Stichprobe von Hand anhand der
+  lokalen Detailliste bestätigt die nach Position gelesenen Beurteilungen: 5 von 5
+  stimmen.
 
 **Folgerung.** Zeilenweiser Text, R2 und die Lesung nach Position werden zur geltenden
 Regel für Scans und in den Einlesevorgang eingebaut. Der Platzhalter «Bitte wählen.»
-zählt als fehlende Beurteilung («Nachfordern»), nicht als unlesbarer Scan.
+zählt als fehlende Beurteilung («Nachfordern»), nicht als unlesbarer Scan; beim
+Probezeitrückblick ebenso als fehlender Entscheid. Zusätzlich gilt R5: Eine Zeile, die mit
+«Name:» beginnt (nicht «Name VG:»), genau eine Personalnummer aus dem Bestand und den
+Familiennamen dieser Person enthält, bestimmt die Person; R5 gilt vor R2. Nennen R5 und R2
+verschiedene Personen, ist die Person nicht eindeutig.
+
+**Entscheide zum Kern.**
+
+- *Andere Führungskraft:* Hat die Person für die Dokumentart (und, wo lesbar, das Jahr)
+  genau einen offenen Gesprächsteil und kommt keine weitere Anstellung in Frage, wird
+  dieser Teil genommen, gleich wer eingereicht hat. Der Entscheid trägt dann den Hinweis
+  «Eingereicht von einer anderen Führungskraft als im Bestand» (`manager_differs`); die
+  Übernahme vermerkt dazu eine feste Begründung. «Zuordnen» (`manager_mismatch`) bleibt
+  nur, wo die Führungskraft zwischen mehreren Teilen oder Anstellungen entscheiden muss
+  und zu keinem passt. Beim Probezeitrückblick bestimmt sie weiterhin die Anstellung,
+  wenn es mehrere gibt.
+- *Ausblick:* Das Jahr auf dem Formular ist nebensächlich. Findet ein Ausblick im
+  gelesenen Jahr keinen offenen Gesprächsteil, wird in allen Jahren gesucht; gibt es genau
+  einen offenen Ausblick der Person, wird dieser genommen. Einen neuen Gesprächsteil für
+  einen Ausblick legt die Automatik weiterhin nicht an.
+- *Noch nicht umgesetzt:* Rückblick und Ausblick in einer Datei gelten für beide
+  Gesprächsteile (kommt kaum vor; später). In der Prüfliste wird eine Wahl in der Zeile
+  nur vorgemerkt («geklärt») und mit einem Sammelknopf übernommen.
 
 ### Phase 2 – Erinnern und SAP-Datei
 

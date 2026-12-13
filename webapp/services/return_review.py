@@ -68,8 +68,15 @@ def register(db,document_id,*,source_role='digital',user_id=None,reviewed=None,v
         evidence=db.execute('''INSERT INTO hr_return_evidence(document_id,original_filename,stored_path,sha256,created_at,created_by)
             VALUES (?,?,?,?,?,?)''',(document_id,doc['original_filename'],doc['stored_path'],doc['sha256'],stamp(),user_id)).lastrowid
         db.execute("UPDATE hr_return_reviews SET evidence_id=?,signature_status='pending' WHERE document_id=?",(evidence,document_id))
-    decision(db,document_id,'data_automated' if validation_origin=='automatic' else 'data_validated',
-             'Validiertes Formularprofil und eindeutige Gesprächsteilzuordnung' if validation_origin=='automatic' else 'Angaben vollständig am Original geprüft',
+    automatic=validation_origin=='automatic'
+    if automatic and (reviewed or {}).get('_rules'):
+        # Taken over by the return rules: the form layout need not be validated there.
+        basis='Rücklaufregeln: eindeutige Zuordnung, Beurteilung oder Entscheid gelesen'
+    elif automatic:
+        basis='Validiertes Formularprofil und eindeutige Gesprächsteilzuordnung'
+    else:
+        basis='Angaben vollständig am Original geprüft'
+    decision(db,document_id,'data_automated' if automatic else 'data_validated',basis,
              user_id,{'source_role':source_role,'sha256':doc['sha256'],'profile':(reviewed or {}).get('format_validation',{}).get('profile','')})
     sync_case(db,doc['case_id'])
 

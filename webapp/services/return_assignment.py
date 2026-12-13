@@ -6,6 +6,18 @@ own part, but never a dispatch or an additional duty for the other part.
 from datetime import date
 
 
+class EmploymentNotUnique(ValueError):
+    """No or several employments fit a return without an existing part.
+
+    Same message as before; ``count`` only lets a read-only caller tell the
+    two cases apart without inspecting the text.
+    """
+
+    def __init__(self, message: str, count: int):
+        super().__init__(message)
+        self.count = count
+
+
 def candidates(db, data, *, normalize_review=False):
     from .word_pdf_imports import matching_cases
     if normalize_review:
@@ -106,7 +118,8 @@ def received_part_match(db, data, *, normalize_review=False):
         if lines:
             matches.append((a,candidate))
     if len(matches) != 1:
-        raise ValueError('Anstellung und für den Zeitraum gültige Führungskraft sind ohne bestehenden Auftrag nicht eindeutig. Bitte am Original zuordnen.')
+        raise EmploymentNotUnique('Anstellung und für den Zeitraum gültige Führungskraft sind ohne bestehenden Auftrag nicht eindeutig. Bitte am Original zuordnen.',
+                                  len(matches))
     return matches[0]
 
 

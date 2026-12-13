@@ -4,9 +4,10 @@ The rules only read. They never create parts, import data, move files or
 record a decision, so the same functions serve a dry run against real data
 and, later, the live automation.
 
-Every result carries a fixed reason code with a fixed German text. Messages
-of underlying exceptions are never passed on: some of them contain names or
-personnel numbers.
+Every result carries a fixed reason code with a fixed German text, and for
+some reasons a fixed sub-code (``detail``) that says more precisely where the
+rule stopped. Messages of underlying exceptions are never passed on: some of
+them contain names or personnel numbers.
 
 Outcomes:
 
@@ -33,7 +34,7 @@ import hashlib
 import json
 import re
 
-from .return_assignment import candidates, received_part_match
+from .return_assignment import EmploymentNotUnique, candidates, received_part_match
 from .word_pdf_imports import matching_cases
 
 
@@ -103,7 +104,8 @@ REASONS = {
     'feedback_cycle_unclear': (ASSIGN, 'Durchlauf des Feedbacks nicht eindeutig'),
     'evaluation_error': (ASSIGN, 'Automatische Auswertung nicht möglich'),
     # Scan nicht lesbar
-    'scan_no_text': (SCAN_UNREADABLE, 'Bild-PDF ohne auswertbaren Text'),
+    'scan_no_text': (SCAN_UNREADABLE, 'Bild-PDF ohne Textebene (keine auswertbaren Zeichen)'),
+    'scan_no_form': (SCAN_UNREADABLE, 'Scan mit Textebene, aber kein MD-Formular darin erkannt'),
     'scan_identity_unreadable': (SCAN_UNREADABLE, 'Scan: Person nicht sicher lesbar (Personalnummer und Name)'),
     'scan_rating_unreadable': (SCAN_UNREADABLE, 'Scan: Gesamtbeurteilung bzw. Entscheid nicht lesbar'),
     # Dublette
@@ -115,6 +117,25 @@ REASONS = {
     'file_missing': (FILE_ERROR, 'Original fehlt und keine gespeicherte Auswertung vorhanden'),
     'file_changed': (FILE_ERROR, 'Original wurde nach dem Eingang verändert'),
     'file_unreadable': (FILE_ERROR, 'Datei ist kein lesbares PDF, verschlüsselt oder beschädigt'),
+}
+
+# Fixed sub-codes: reason they refine and fixed German text. The outcome
+# stays the one of the reason.
+DETAILS = {
+    # Scan: Person nicht sicher lesbar
+    'scan_pn_missing': ('scan_identity_unreadable', 'Keine Personalnummer im OCR-Text'),
+    'scan_pn_unknown': ('scan_identity_unreadable', 'Personalnummer aus dem OCR-Text nicht im Bestand'),
+    'scan_name_missing': ('scan_identity_unreadable', 'Kein gedruckter Name nach dem Formularmuster gefunden'),
+    'scan_names_multiple': ('scan_identity_unreadable', 'Mehrere gedruckte Namen gefunden'),
+    'scan_name_mismatch': ('scan_identity_unreadable', 'Gedruckter Name passt nicht zur Personalnummer'),
+    # Kein passender Gesprächsteil
+    'part_year_missing': ('no_matching_part', 'Kein Jahr lesbar'),
+    'part_years_multiple': ('no_matching_part', 'Mehrere Jahre im Zeitraum'),
+    'part_no_employment': ('no_matching_part', 'Keine passende Anstellung'),
+    'part_employments_multiple': ('no_matching_part', 'Mehrere passende Anstellungen'),
+    'part_data_missing': ('no_matching_part', 'Pflichtangabe für die Neuanlage fehlt (Führungskraft oder Zeitraum)'),
+    'part_period_reversed': ('no_matching_part', 'Zeitraum endet vor seinem Beginn'),
+    'part_outlook': ('no_matching_part', 'Ausblick ohne bestehenden Gesprächsteil (keine Neuanlage vorgesehen)'),
 }
 
 RATING_WORDS = {
@@ -132,10 +153,15 @@ SCAN_RATING_PATTERN = r'Der Gesamteindruck ist\s*:?\s*(Vorzüglich|Sehr gut|Unge
 
 @dataclass(frozen=True)
 class Decision:
-    """Outcome of one return. Holds no names, numbers or file names."""
+    """Outcome of one return. Holds no names or file names.
+
+    Case, cycle and manager number are kept for internal comparisons only;
+    reports print codes and counts, never these values.
+    """
 
     outcome: str
     reason: str
+    detail: str = ''
     document_type: str = 'unknown'
     source: str = 'none'
     case_id: str = ''
@@ -146,6 +172,8 @@ class Decision:
     creates_part: bool = False
     fingerprint: str = ''
     sha256: str = ''
+    feedback_manager_pn: str = ''
+    feedback_cycle_id: int | None = None
 
     @property
     def outcome_text(self) -> str:
@@ -154,6 +182,10 @@ class Decision:
     @property
     def reason_text(self) -> str:
         return REASONS[self.reason][1]
+
+    @property
+    def detail_text(self) -> str:
+        return DETAILS[self.detail][1] if self.detail else ''
 
     @property
     def answer(self) -> str:
@@ -173,6 +205,9 @@ class ExistingDocument:
 
 
 def decide(reason: str, **values) -> Decision:
+    detail = values.get('detail', '')
+    if detail and DETAILS[detail][0] != reason:
+        raise ValueError('Untercode passt nicht zum Grund.')
     return Decision(outcome=REASONS[reason][0], reason=reason, **values)
 
 
@@ -244,7 +279,8 @@ def evaluate(db, parsed: dict, *, sha256: str = '') -> Decision:
     kinds = {kind.casefold() for kind in re.findall(KIND_PATTERN, text, re.I)}
     if scan and data.get('document_kind') not in ('review', 'outlook'):
         if not kinds:
-            return decide('scan_no_text', source='scan_unreadable', **common)
+            reason = 'scan_no_form' if text else 'scan_no_text'
+            return decide(reason, source='scan_unreadable', **common)
     if not text:
         return decide('scan_no_text', source='scan_unreadable', **common)
     if len(kinds) > 1 and not data.get('document_kind'):
@@ -288,17 +324,31 @@ def _evaluate_scan(db, parsed: dict, common: dict) -> Decision:
         return decide('multiple_people', **base)
     names = _printed_names(parsed.get('text', ''))
     person = _person(db, ocr['pn']) if ocr.get('pn') else None
-    if not person or len(names) != 1:
-        return decide('scan_identity_unreadable', **base)
+    problem = _scan_identity_problem(ocr.get('pn', ''), person, names)
+    if problem:
+        return decide('scan_identity_unreadable', detail=problem, **base)
     name = next(iter(names))
     if name not in _person_names(person):
         if any(number != ocr['pn'] for number in _people_named(db, name)):
             return decide('identity_conflict', **base)
-        return decide('scan_identity_unreadable', **base)
+        return decide('scan_identity_unreadable', detail='scan_name_mismatch', **base)
     answer = _scan_answer(parsed, ocr)
     readable = answer['value'] or not answer['needed'] or answer['not_conducted']
     base['source'] = 'scan_readable' if readable else 'scan_unreadable'
     return _decide_assigned(db, ocr, parsed.get('period_original', {}), answer, base)
+
+
+def _scan_identity_problem(number: str, person, names: set[str]) -> str:
+    """First missing piece of a scan identity, as a fixed sub-code."""
+    if not number:
+        return 'scan_pn_missing'
+    if not person:
+        return 'scan_pn_unknown'
+    if not names:
+        return 'scan_name_missing'
+    if len(names) > 1:
+        return 'scan_names_multiple'
+    return ''
 
 
 def _digital_answer(parsed: dict, data: dict) -> dict:
@@ -334,12 +384,12 @@ def _scan_answer(parsed: dict, ocr: dict) -> dict:
 
 def _decide_assigned(db, data: dict, period_original: dict, answer: dict, base: dict) -> Decision:
     try:
-        part, creates, problem = find_part(db, data, period_original)
+        part, creates, problem, detail = find_part(db, data, period_original)
     except ValueError:
         # E.g. a part without a unique obligation or without its manager.
         return decide('evaluation_error', **base)
     if problem:
-        return decide(problem, **base)
+        return decide(problem, detail=detail, **base)
     kind = answer['kind']
     values = dict(base, case_id=part['case_id'] if part else '', part_kind=data['document_kind'], creates_part=creates)
     if kind == 'review':
@@ -375,11 +425,16 @@ def _open_parts(db, data: dict, year: str) -> list[dict]:
 
 
 def find_part(db, data: dict, period_original: dict | None = None):
-    """Return ``(part, creates_part, problem_code)`` without writing anything.
+    """Return ``(part, creates_part, problem_code, detail_code)``; writes nothing.
 
     The stated period only narrows by year. An unreadable or contradictory
     period widens the search to all years and is accepted only when exactly
     one open part remains.
+
+    Without an existing part, a regular review may only create one when
+    exactly one year is readable. A probation review is matched by its exact
+    dates instead (entry date and end of probation), so a period across the
+    turn of the year is no obstacle there.
     """
     years = sorted(_years(data, period_original or {}))
     parts = {}
@@ -400,32 +455,42 @@ def find_part(db, data: dict, period_original: dict | None = None):
     manager = data.get('manager_pn')
     exact = [part for part in possible if not manager or part['manager_pn'] == manager]
     if len(exact) == 1:
-        return exact[0], False, ''
+        return exact[0], False, '', ''
     if len(exact) > 1:
-        return None, False, 'multiple_parts'
+        return None, False, 'multiple_parts', ''
     if possible:
-        return None, False, 'manager_mismatch'
+        return None, False, 'manager_mismatch', ''
     any_year = {**data, 'period_end': ''}
     probation = data.get('probation') == 'ja'
     known = [part for part in matching_cases(db, any_year)
              if (not years or part['period_end'][:4] in years)
              and (part['event_type'] == 'probation_review') == probation]
     if known:
-        return None, False, 'part_not_open'
-    if data.get('document_kind') == 'review' and len(years) == 1:
-        if regular_review:
-            selection = {**data, 'period_end': data.get('period_end') or f'{years[0]}-12-31'}
-        else:
-            selection = data
-        try:
-            received_part_match(db, selection, normalize_review=regular_review)
-        except ValueError as exc:
-            # Only the fixed message is inspected; it is never passed on.
-            if 'Eintrittsdatum' in str(exc):
-                return None, False, 'entry_date_missing'
-            return None, False, 'no_matching_part'
-        return None, True, ''
-    return None, False, 'no_matching_part'
+        return None, False, 'part_not_open', ''
+    if data.get('document_kind') != 'review':
+        return None, False, 'no_matching_part', 'part_outlook'
+    if not years:
+        return None, False, 'no_matching_part', 'part_year_missing'
+    if regular_review and len(years) > 1:
+        return None, False, 'no_matching_part', 'part_years_multiple'
+    if regular_review:
+        selection = {**data, 'period_end': data.get('period_end') or f'{years[0]}-12-31'}
+    else:
+        selection = data
+    try:
+        received_part_match(db, selection, normalize_review=regular_review)
+    except EmploymentNotUnique as exc:
+        detail = 'part_employments_multiple' if exc.count > 1 else 'part_no_employment'
+        return None, False, 'no_matching_part', detail
+    except ValueError as exc:
+        # Only the fixed message is inspected; it is never passed on.
+        message = str(exc)
+        if 'Eintrittsdatum' in message:
+            return None, False, 'entry_date_missing', ''
+        if 'endet vor' in message:
+            return None, False, 'no_matching_part', 'part_period_reversed'
+        return None, False, 'no_matching_part', 'part_data_missing'
+    return None, True, '', ''
 
 
 def _evaluate_feedback(db, parsed: dict, common: dict) -> Decision:
@@ -443,9 +508,13 @@ def _evaluate_feedback(db, parsed: dict, common: dict) -> Decision:
     if year.isdigit():
         cycles = [cycle for cycle in cycles if str(cycle['review_year']) == year]
     open_cycles = [cycle for cycle in cycles if cycle['status'] != 'abgeschlossen']
-    if len(open_cycles) == 1 or len(cycles) == 1:
-        return decide('accepted_feedback', **base)
-    return decide('feedback_cycle_unclear', **base)
+    if len(open_cycles) == 1:
+        chosen = open_cycles[0]
+    elif len(cycles) == 1:
+        chosen = cycles[0]
+    else:
+        return decide('feedback_cycle_unclear', **base)
+    return decide('accepted_feedback', feedback_manager_pn=manager, feedback_cycle_id=chosen['id'], **base)
 
 
 def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = ()) -> tuple[list[Decision], int]:
@@ -458,7 +527,7 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
     result = list(decisions)
     for index, decision in enumerate(result):
         if decision.sha256 and decision.sha256 in existing_hashes:
-            result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_file')
+            result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_file', detail='')
     groups: dict[tuple[str, str], list] = {}
     for document in existing:
         groups.setdefault((document.case_id, document.part_kind), []).append(document)
@@ -469,7 +538,7 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
     for index, decision in enumerate(result):
         if decision.document_type == 'feedback' and decision.outcome == ACCEPTED:
             if decision.fingerprint in seen_feedback:
-                result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_content')
+                result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
             seen_feedback.add(decision.fingerprint)
     pairs = 0
     for members in groups.values():
@@ -486,13 +555,13 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
                 primaries[role] = (member, decision.answer)
                 continue
             if first != 'existing' and decision.fingerprint == result[first].fingerprint:
-                result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content')
+                result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
                 continue
             if first != 'existing' and result[first].outcome != ACCEPTED:
                 # A later version may complete one that still needed a request.
                 primaries[role] = (member, decision.answer)
                 continue
-            result[member] = replace(decision, outcome=ASSIGN, reason='competing_version')
+            result[member] = replace(decision, outcome=ASSIGN, reason='competing_version', detail='')
         if len(primaries) < 2:
             continue
         pairs += 1
@@ -500,12 +569,12 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
         batch_members = [member for member in (digital, scan) if member != 'existing']
         if digital_answer and scan_answer and digital_answer != scan_answer:
             for member in batch_members:
-                result[member] = replace(result[member], outcome=ASSIGN, reason='rating_conflict')
+                result[member] = replace(result[member], outcome=ASSIGN, reason='rating_conflict', detail='')
             continue
         if scan != 'existing' and result[scan].reason == 'scan_rating_unreadable' and digital_answer:
-            result[scan] = replace(result[scan], outcome=ACCEPTED, reason='accepted_rating_from_pdf')
+            result[scan] = replace(result[scan], outcome=ACCEPTED, reason='accepted_rating_from_pdf', detail='')
         if digital != 'existing' and result[digital].outcome == REQUEST and scan_answer:
-            result[digital] = replace(result[digital], outcome=ACCEPTED, reason='accepted_rating_from_scan')
+            result[digital] = replace(result[digital], outcome=ACCEPTED, reason='accepted_rating_from_scan', detail='')
     return result, pairs
 
 

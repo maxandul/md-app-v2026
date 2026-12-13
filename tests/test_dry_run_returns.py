@@ -1,5 +1,6 @@
 """Dry run on an invented stock: read-only, complete, and free of personal data."""
 import contextlib
+import csv
 import hashlib
 import io
 import json
@@ -13,11 +14,14 @@ from scripts import dry_run_returns as dry_run
 from tests import test_goal_workflow as workflow_fixtures
 from tests.e2_pdf_factory import form_pdf
 from tests.test_return_rules import scan_pdf
+from tests.test_word_feedback import feedback_pdf
 from webapp.db import close_db
 from webapp.services.word_pdf_imports import stage_pdf
 
 FORBIDDEN_IN_SUMMARY = ('Rufname', 'Nachname', 'Testperson', 'Testführung', '1111', '.pdf', 'Rechnung',
-                        'Rueckblick_', 'Ausblick_', 'Unterlagen_', 'NUR_LOKAL')
+                        'Rueckblick_', 'Ausblick_', 'Unterlagen_', 'NUR_LOKAL', 'Scan_', 'Feedback_', 'Briefkopf',
+                        'Geburtsdatum')
+KIND_LINE = 'Mitarbeitenden-Dialog (MD) - Rückblick'
 
 
 def snapshot(root: Path, *, skip: Path) -> dict[str, str]:
@@ -81,6 +85,26 @@ class DryRunReturnsTest(unittest.TestCase):
             self.db.execute("""UPDATE word_pdf_imports SET status='imported',case_id=?,reviewed_json=?,
                 reviewed_at='2026-01-20' WHERE id=?""", (case_id, json.dumps({'data': data}), self.ids[key]))
 
+    def add_scan_and_feedback_cases(self):
+        """Scans that fail for different reasons, and feedback HR has taken over."""
+        self.stage_file('no_form', 'Scan_Briefkopf.pdf',
+                        scan_pdf(self.root / 'no_form.pdf', ['Briefkopf ohne Formular', 'Freundliche Grüsse']))
+        lines = [KIND_LINE, 'Mitarbeiterin Rufname3 Nachname3 PN: 111113']
+        self.stage_file('name_missing', 'Scan_Nachname3_111113.pdf', scan_pdf(self.root / 'name_missing.pdf', lines))
+        lines = [KIND_LINE, 'Name: Rufname2 Nachname2 Geburtsdatum: offen']
+        self.stage_file('pn_missing', 'Scan_002.pdf', scan_pdf(self.root / 'pn_missing.pdf', lines))
+        self.stage_file('textless_named', 'Scan_Nachname7_111117.pdf', scan_pdf(self.root / 'textless.pdf', [' ']))
+        for key, text in (('feedback_same', 'Mehr Austausch'), ('feedback_other', 'Klare Prioritäten')):
+            path = feedback_pdf(self.root / (key + '.pdf'), name='Testperson', pn='111116', text=text)
+            self.stage_file(key, 'Feedback_an_Testführung_111116.pdf', path)
+        cycle = self.db.execute('SELECT id FROM cycles').fetchone()[0]
+        with self.db:
+            for key, manager in (('feedback_same', '111116'), ('feedback_other', '111117')):
+                self.db.execute("UPDATE word_pdf_imports SET status='imported',reviewed_json='{}' WHERE id=?",
+                                (self.ids[key],))
+                self.db.execute('INSERT INTO word_feedback_submissions(import_id,cycle_id,manager_pn) VALUES (?,?,?)',
+                                (self.ids[key], cycle, manager))
+
     def close_app_database(self):
         close_db()
 
@@ -111,6 +135,16 @@ class DryRunReturnsTest(unittest.TestCase):
         self.assertIn('Trefferquote gegenüber Handentscheiden HR:         2 von 3', summary)
         self.assertIn('Anderer Gesprächsteil als HR (Fehlzuordnung):      1', summary)
         self.assertIn('Gesamtbeurteilung (Rückblick): verglichen 2, gleich 1, abweichend 1', summary)
+        self.assertIn('  Formularlayout validiert: verglichen 2, gleich 1, abweichend 1', summary)
+        self.assertIn('  Formularlayout nicht validiert: verglichen 0, gleich 0', summary)
+        self.assertIn('  bei digitalen PDFs:                              4 von 7   57.1 %', summary)
+        self.assertIn('Rückblick                  3       3       0', summary)
+        rows = list(csv.reader(io.StringIO(result.details_path.read_text(encoding='utf-8-sig')), delimiter=';'))
+        header = rows[1]
+        values = {int(row[0]): dict(zip(header, row)) for row in rows[2:]}
+        other_part = values[self.ids['other_part']]
+        self.assertEqual((other_part['Beurteilung/Entscheid Trockenlauf'], other_part['Beurteilung/Entscheid HR']),
+                         ('C', 'B'))
         self.assertIn('Original fehlt, gespeicherte Auswertung', summary)
         self.assertIn('Code-Stand:', summary)
         self.assertIn(f'     1  {broken[0].diagnosis}', summary)
@@ -119,19 +153,80 @@ class DryRunReturnsTest(unittest.TestCase):
         self.assertRegex(result.details_path.name, r'^Trockenlauf_Details_NUR_LOKAL_\d{8}_\d{6}\.csv$')
 
     def test_summary_contains_no_names_numbers_or_file_names(self):
+        self.add_scan_and_feedback_cases()
         filenames = [row[0] for row in self.db.execute('SELECT original_filename FROM word_pdf_imports')]
         self.close_app_database()
         result = self.run_dry()
         summary = result.summary_path.read_text(encoding='utf-8')
+        # The new sections are present, so the check below covers them as well.
+        for heading in ('bei Scans', 'Angenommen nach Formularlayout', 'Verglichene Feedback-Eingänge',
+                        '10. Scans', 'gelockerten Regel', 'Hinweise im Dateinamen', '[scan_name_missing]'):
+            self.assertIn(heading, summary)
         for forbidden in (*FORBIDDEN_IN_SUMMARY, *filenames, str(self.root), self.root.name):
             self.assertNotIn(forbidden, summary)
         raw = result.details_path.read_bytes()
         self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
         details = raw.decode('utf-8-sig')
         self.assertTrue(details.startswith('NUR LOKAL'))
-        self.assertIn('ID;Dateiname;Dokumentart;Ausgang;Grund;Grundcode', details)
+        self.assertIn('ID;Dateiname;Dokumentart;Ausgang;Grund;Grundcode;Untergrund;Untercode', details)
+        self.assertIn('Beurteilung/Entscheid Trockenlauf;Beurteilung/Entscheid HR', details)
         for filename in filenames:
             self.assertIn(filename, details)
+
+    def test_scans_are_broken_down_by_cause_text_amount_and_looser_rules(self):
+        self.add_scan_and_feedback_cases()
+        self.close_app_database()
+        result = self.run_dry()
+        by_id = {entry.import_id: entry for entry in result.entries}
+        reasons = {key: (by_id[self.ids[key]].decision.reason, by_id[self.ids[key]].decision.detail)
+                   for key in ('scan', 'no_form', 'name_missing', 'pn_missing', 'textless_named')}
+        self.assertEqual(reasons, {
+            'scan': ('scan_no_text', ''),
+            'no_form': ('scan_no_form', ''),
+            'name_missing': ('scan_identity_unreadable', 'scan_name_missing'),
+            'pn_missing': ('scan_identity_unreadable', 'scan_pn_missing'),
+            'textless_named': ('scan_no_text', ''),
+        })
+        # Rule (a) and (b) would find the person; the outcome stays unchanged.
+        name_missing = by_id[self.ids['name_missing']].scan
+        self.assertEqual((name_missing.ocr_candidate, name_missing.filename_candidate), ('111113', '111113'))
+        self.assertTrue(name_missing.ocr_candidate_alone)
+        pn_missing = by_id[self.ids['pn_missing']].scan
+        self.assertEqual((pn_missing.ocr_candidate, pn_missing.filename_candidate), ('', ''))
+        # File name hints of textless scans: number known, last name only in one of them.
+        textless = by_id[self.ids['textless_named']].scan
+        self.assertEqual((textless.text_length, textless.filename_number_known, textless.filename_name_matches),
+                         (0, True, True))
+        plain = by_id[self.ids['scan']].scan
+        self.assertEqual((plain.filename_number_known, plain.filename_name_matches), (True, False))
+        self.assertGreater(by_id[self.ids['no_form']].scan.text_length, 0)
+        self.assertIsNone(by_id[self.ids['accepted']].scan)
+        summary = result.summary_path.read_text(encoding='utf-8')
+        self.assertIn('  bei Scans:                                       0 von 5    0.0 %', summary)
+        self.assertIn('        davon    1  Kein gedruckter Name nach dem Formularmuster gefunden [scan_name_missing]',
+                      summary)
+        self.assertIn('0 Zeichen                  2       0       0       0       2', summary)
+        self.assertIn('1–199 Zeichen              0       1       2       0       3', summary)
+        self.assertIn('scan_name_missing                                  1     1     1       1      0', summary)
+        self.assertIn('Total                                              2     1     1       1      0', summary)
+        self.assertIn('Dateiname mit genau einer Personalnummer aus dem Bestand        2', summary)
+        self.assertIn('  davon passender Familienname ebenfalls im Dateinamen          1', summary)
+
+    def test_feedback_is_compared_with_hr_manager_and_cycle(self):
+        self.add_scan_and_feedback_cases()
+        self.close_app_database()
+        result = self.run_dry()
+        by_id = {entry.import_id: entry for entry in result.entries}
+        self.assertEqual(dry_run.feedback_comparison(by_id[self.ids['feedback_same']]), 'same')
+        self.assertEqual(dry_run.feedback_comparison(by_id[self.ids['feedback_other']]), 'other_manager')
+        self.assertEqual(dry_run.feedback_comparison(by_id[self.ids['accepted']]), '')
+        summary = result.summary_path.read_text(encoding='utf-8')
+        self.assertIn('Verglichene Feedback-Eingänge                                   2', summary)
+        self.assertIn('Trockenlauf: gleiche Führungskraft und gleicher Durchlauf       1   50.0 %', summary)
+        self.assertIn('Trockenlauf: andere Führungskraft                               1   50.0 %', summary)
+        self.assertIn('Feedback                   2       0       2', summary)
+        details = result.details_path.read_text(encoding='utf-8-sig')
+        self.assertIn('andere Führungskraft', details)
 
     def test_database_and_files_outside_the_output_folder_stay_unchanged(self):
         self.close_app_database()

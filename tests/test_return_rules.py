@@ -164,6 +164,89 @@ class ReturnRulesTest(unittest.TestCase):
         decision = rules.evaluate(self.db, self.scan('other.pdf', lines))
         self.assertOutcome(decision, rules.ASSIGN, 'identity_conflict')
 
+    def test_scan_without_text_layer_and_scan_without_form_are_told_apart(self):
+        decision = rules.evaluate(self.db, self.scan('empty.pdf', []))
+        self.assertOutcome(decision, rules.SCAN_UNREADABLE, 'scan_no_text')
+        decision = rules.evaluate(self.db, self.scan('letter.pdf', ['Sehr geehrte Damen und Herren', 'Freundliche Grüsse']))
+        self.assertOutcome(decision, rules.SCAN_UNREADABLE, 'scan_no_form')
+        self.assertEqual(decision.detail, '')
+
+    def test_unreadable_scan_identity_names_the_missing_piece(self):
+        kind_line = 'Mitarbeitenden-Dialog (MD) - Rückblick'
+        cases = {
+            'scan_pn_missing': [kind_line, 'Name: Rufname3 Nachname3 Geburtsdatum: offen'],
+            'scan_pn_unknown': [kind_line, 'Name: Rufname3 Nachname3 PN: 999999'],
+            'scan_name_missing': [kind_line, 'Mitarbeiterin Rufname3 Nachname3 PN: 111113'],
+            'scan_names_multiple': [kind_line, 'Name: Rufname3 Nachname3 PN: 111113',
+                                    'Name: Rufname3 Nachnam3 PN: 111113'],
+            'scan_name_mismatch': [kind_line, 'Name: Rufname3 Andersname PN: 111113'],
+        }
+        for index, (detail, lines) in enumerate(cases.items()):
+            with self.subTest(detail=detail):
+                decision = rules.evaluate(self.db, self.scan(f'identity{index}.pdf', lines))
+                self.assertOutcome(decision, rules.SCAN_UNREADABLE, 'scan_identity_unreadable')
+                self.assertEqual(decision.detail, detail)
+                self.assertTrue(decision.detail_text)
+        # The strictness is unchanged: a name of another known person is a conflict.
+        lines = [kind_line, 'Name: Rufname1 Nachname1 PN: 111113']
+        self.assertOutcome(rules.evaluate(self.db, self.scan('other.pdf', lines)), rules.ASSIGN, 'identity_conflict')
+
+    def probation_across_new_year(self):
+        with self.db:
+            self.db.execute("""UPDATE employment_assignments SET entry_date='2025-11-01', probation_end='2026-01-31'
+                WHERE person_number='111114'""")
+        return dict(probation=True, pn='111114', manager='111118', period_start='2025-11-01', period_end='2026-01-31')
+
+    def test_probation_review_across_the_turn_of_the_year_is_assigned(self):
+        values = self.probation_across_new_year()
+        decision = self.decide(**values)
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+        self.assertTrue(decision.creates_part)
+        # The exact dates still decide: one day off finds no employment.
+        decision = self.decide('off.pdf', **{**values, 'period_end': '2026-01-30'})
+        self.assertOutcome(decision, rules.ASSIGN, 'no_matching_part')
+        self.assertEqual(decision.detail, 'part_no_employment')
+
+    def test_probation_review_across_the_turn_of_the_year_stays_unique(self):
+        values = self.probation_across_new_year()
+        employment = self.db.execute("SELECT * FROM employment_assignments WHERE person_number='111114'").fetchone()
+        line = self.db.execute('SELECT * FROM manager_assignments WHERE employment_id=? AND active=1',
+                               (employment['id'],)).fetchone()
+        with self.db:
+            cursor = self.db.execute("""INSERT INTO employment_assignments(person_number,assignment_number,entry_date,
+                probation_end,last_import_id,updated_at) VALUES ('111114','2','2025-11-01','2026-01-31',?,'2026-01-01')""",
+                                     (employment['last_import_id'],))
+            self.db.execute("""INSERT INTO manager_assignments(employment_id,manager_person_number,source,valid_from,
+                created_at,updated_at) VALUES (?,?,'manual',?,'2026-01-01','2026-01-01')""",
+                            (cursor.lastrowid, line['manager_person_number'], line['valid_from']))
+        decision = self.decide(**values)
+        self.assertOutcome(decision, rules.ASSIGN, 'no_matching_part')
+        self.assertEqual(decision.detail, 'part_employments_multiple')
+
+    def test_no_matching_part_names_the_cause(self):
+        self.assertEqual(self.decide(probation=True).detail, 'part_no_employment')
+        decision = self.decide('noyear.pdf', probation=True, pn='111114', raw_period_start='', raw_period_end='')
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_year_missing'))
+        decision = self.decide('nomanager.pdf', probation=True, pn='111114', blank_optional=True,
+                               period_start='2025-09-01', period_end='2025-11-30')
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_data_missing'))
+        decision = self.decide('reversed.pdf', probation=True, pn='111114', manager='111118',
+                               period_start='2025-11-30', period_end='2025-09-01')
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_period_reversed'))
+        decision = self.decide('years.pdf', pn='111114', manager='111118',
+                               raw_period_start='01.01.2023', raw_period_end='31.12.2024')
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_years_multiple'))
+        decision = self.decide('outlook.pdf', kind='outlook', year=2031)
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_outlook'))
+
+    def test_accepted_feedback_carries_manager_and_cycle_internally(self):
+        from tests.test_word_feedback import feedback_pdf
+        path = feedback_pdf(self.root / 'feedback.pdf', name='Testperson', pn='111116')
+        decision = rules.evaluate(self.db, analyse_pdf(self.db, path, filename='Feedback.pdf'))
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_feedback')
+        cycle = self.db.execute('SELECT id FROM cycles').fetchone()[0]
+        self.assertEqual((decision.feedback_manager_pn, decision.feedback_cycle_id), ('111116', cycle))
+
     def test_pdf_supplies_the_rating_of_an_unreadable_scan(self):
         scan = rules.evaluate(self.db, self.scan('scan.pdf', SCAN_HEADER))
         digital = self.decide()
@@ -222,3 +305,9 @@ class ReturnRulesTest(unittest.TestCase):
             self.assertIn(outcome, rules.OUTCOMES)
             self.assertRegex(code, r'^[a-z_]+$')
             self.assertIsNone(re.search(r'\d', text), code)
+        for code, (reason, text) in rules.DETAILS.items():
+            self.assertIn(reason, rules.REASONS)
+            self.assertRegex(code, r'^[a-z_]+$')
+            self.assertIsNone(re.search(r'\d', text), code)
+        with self.assertRaises(ValueError):
+            rules.decide('no_matching_part', detail='scan_pn_missing')

@@ -1,0 +1,10 @@
+<section class="content-card" id="ruecklaeufe-regeln" aria-labelledby="return-rules-title"><h2 id="return-rules-title">Rückläufe automatisch auswerten</h2>
+{% if not return_rules.available %}<p>Die Datenbank kennt diese Einstellung noch nicht. Bitte die App einmal neu starten.</p>
+{% else %}
+{% if return_rules_editable %}<form action="{{ url_for('return_rules.set_mode') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
+<fieldset><legend>Stufe</legend>{% for key,(label,text) in return_rules.modes.items() %}<label><input type="radio" name="mode" value="{{ key }}"{% if return_rules.mode==key %} checked{% endif %}> {{ label }}</label><p class="muted">{{ text }}</p>{% endfor %}</fieldset>
+<p><button class="button button--primary">Speichern</button></p></form>
+{% else %}<p>Eingestellt: <strong>{{ return_rules.modes[return_rules.mode][0] }}</strong>. {{ return_rules.modes[return_rules.mode][1] }}</p><p class="muted">Ändern kann die Systemadministration.</p>{% endif %}
+{% if return_rules.notice %}<p class="message message--info" role="status">{{ return_rules.notice }} <a href="{{ url_for('main.returns_overview',tab='documents',cycle_id='',_anchor='ergebnis') }}">Zu den Eingängen</a></p>{% endif %}
+<h3>Texterkennung für Scans</h3>{% if return_rules.ocr %}<p>Vorhanden. Scans ohne lesbaren Text werden automatisch gelesen.</p>{% else %}<p>Nicht vorhanden. Alles funktioniert weiter; Scans ohne lesbaren Text erscheinen als «Scan nicht lesbar». Zum Einrichten INSTALL_MD.bat erneut ausführen und die App neu starten.</p>{% endif %}
+{% endif %}</section>

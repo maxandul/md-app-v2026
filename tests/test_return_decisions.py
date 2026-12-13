@@ -325,6 +325,20 @@ class ReturnDecisionsTest(Fixture, unittest.TestCase):
         state = self.db.execute('SELECT dismissed FROM workflow_pdf_state WHERE import_id=?', (other,)).fetchone()
         self.assertEqual(state[0], 1)
 
+    def test_copy_sent_again_after_the_takeover_is_a_duplicate(self):
+        decisions.set_mode(self.db, 'propose')
+        first = self.stage('review')
+        self.assertEqual(decisions.apply_accepted(self.db, first).code, 'applied')
+        copy = self.stage_file(resaved(self.root / 'review.pdf', self.root / 'copy.pdf'), 'Kopie.pdf')
+        self.assertEqual(self.resolved(copy).reason, 'duplicate_content')
+        # Another version of the same part is still a competing version.
+        other = self.stage('later', marker='Andere Fassung')
+        self.assertEqual(self.resolved(other).reason, 'competing_version')
+        self.assertEqual(decisions.settle(self.db, other).code, 'not_settleable')
+        self.assertEqual(decisions.settle(self.db, copy).code, 'settled_duplicate')
+        self.assertEqual((self.item(copy)['status'], self.item(copy)['duplicate_of']), ('duplicate', first))
+        self.assertEqual(self.count('official_documents'), 1)
+
     # --- Not taken over automatically in this version --------------------------------------
 
     def test_existing_version_draft_and_pdf_scan_pair_are_not_automatic(self):

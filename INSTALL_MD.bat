@@ -7,7 +7,7 @@ echo =======================================================
 echo   MD-App v2026 - einmalige Installation
 echo =======================================================
 echo.
-echo [1/3] Suche Python ...
+echo [1/4] Suche Python ...
 
 set "PYTHON_EXE="
 set "PYTHON_ARGS="
@@ -37,7 +37,7 @@ if not defined PYTHON_EXE (
 echo Verwende:
 call "%PYTHON_EXE%" %PYTHON_ARGS% --version
 echo.
-echo [2/3] Installiere die Pakete fuer diese Python-Umgebung ...
+echo [2/4] Installiere die Pakete fuer diese Python-Umgebung ...
 set "PIP_SCOPE=--user"
 if exist ".venv\Scripts\python.exe" set "PIP_SCOPE="
 
@@ -57,7 +57,22 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [3/3] Pruefe, ob sich die Pakete laden lassen ...
+echo [3/4] Installiere die Texterkennung fuer Scans (optional) ...
+if defined MD_PIP_PROXY (
+    call "%PYTHON_EXE%" %PYTHON_ARGS% -u -m pip install %PIP_SCOPE% --only-binary=:all: --proxy "%MD_PIP_PROXY%" -r requirements-ocr.txt
+) else (
+    call "%PYTHON_EXE%" %PYTHON_ARGS% -u -m pip install %PIP_SCOPE% --only-binary=:all: -r requirements-ocr.txt
+)
+if errorlevel 1 (
+    echo.
+    echo HINWEIS: Die Texterkennung fuer Scans konnte nicht installiert werden.
+    echo Die App funktioniert trotzdem. Scans ohne lesbaren Text werden dann
+    echo als "Scan nicht lesbar" angezeigt und von Hand geprueft.
+    echo Spaeter INSTALL_MD.bat erneut ausfuehren, um es nochmals zu versuchen.
+    echo.
+)
+
+echo [4/4] Pruefe, ob sich die Pakete laden lassen ...
 call "%PYTHON_EXE%" %PYTHON_ARGS% -u scripts\check_runtime.py
 if errorlevel 1 (
     echo FEHLER: Die Installationspruefung ist fehlgeschlagen.

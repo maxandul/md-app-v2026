@@ -247,10 +247,29 @@ Durchlauf jetzt eintreffen.
       Prüfentwurf, zurückgestellte Eingänge, Gesprächsteile mit bereits übernommener
       Fassung. D/E werden übernommen, aber nicht abgelegt, solange die bestehende
       Unterschriftenprüfung das sperrt.
-- [ ] **Als Nächstes – Oberfläche:** Ergebnistabelle der Entscheide, Knopf «Alle
-      Angenommenen übernehmen», Schalter in der Einrichtung, «Offene Eingänge
-      auswerten» für den Bestand. Danach Nachforderungsliste, PDF/Scan-Paare, D/E ohne
-      Unterschriftenprüfung und die Ablage am Ende des Einlesevorgangs.
+- [x] **Oberfläche (Lieferung 2a):** In der Einrichtung der Abschnitt «Rückläufe
+      automatisch auswerten» mit den Stufen Aus / Vorschlag / Automatik (ändern kann die
+      Systemadministration) und der Prüfpunkt «Texterkennung für Scans».
+      `INSTALL_MD.bat` installiert die Texterkennung mit, ohne bei einem Fehler
+      abzubrechen. Unter «Eingänge» steht bei Vorschlag und Automatik oben das «Ergebnis
+      der Auswertung» mit den Zahlen je Ausgang, dem Knopf «Alle N eindeutigen
+      übernehmen» (mit Bestätigung und genau einer Datensicherung je Lauf), «Dubletten
+      und Dokumente ohne MD-Formular erledigen» und «Jetzt auswerten» für den Bestand.
+      Darunter nur die Ausnahmen, je mit Grund und Link zur bestehenden Prüfung; die
+      eindeutigen auf Wunsch. Lange Läufe arbeiten in Schritten von rund 15 Sekunden
+      und setzen von selbst fort (`webapp/services/return_runs.py`, Migration 016).
+- [x] **Ohne Auswertung keine Übernahme:** Solange offene Eingänge keinen aktuellen
+      Entscheid haben (kein Entscheid, andere Datei oder ältere Regelfassung), übernimmt
+      das Programm nichts (`others_unevaluated`); die Regeln zwischen den Eingängen
+      brauchen alle. Ein Eingang in der Stufe Automatik wertet einen kleinen Rest selbst
+      aus; die Sammelübernahme wertet zuerst aus.
+- [x] **Erneut gesendete Kopie nach der Übernahme:** Ein Eingang mit gleichem Inhalt
+      wie ein bereits übernommenes Dokument desselben Gesprächsteils gilt als Dublette
+      (nicht als «weitere Fassung») und lässt sich mit dem Sammelknopf erledigen.
+      Voraussetzung: Das übernommene Dokument wurde von den Regeln ausgewertet.
+- [ ] **Als Nächstes:** Prüfliste mit Lösung direkt in der Zeile (statt Umweg über die
+      Prüfseite), Nachforderungsliste, PDF/Scan-Paare, D/E ohne Unterschriftenprüfung
+      und die Ablage am Ende des Einlesevorgangs.
 - [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt

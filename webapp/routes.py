@@ -25,7 +25,7 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
-from .auth import audit, login_required, system_admin_required
+from .auth import ROLE_SYSTEM_ADMIN, audit, login_required, system_admin_required
 from .db import close_db, connect_database, get_db
 from .services import hr_workflow as workflow
 from .services.mail_schedule import run_scan, schedule_state
@@ -558,6 +558,9 @@ def returns_overview():
             else:
                 data=intake_views.returns(get_db(),q=request.args.get('q',''),state=request.args.get('state','open'),page=request.args.get('page',1,type=int))
         except ValueError as exc:abort(400,str(exc))
+        if tab=='documents':
+            from .return_rule_routes import page_state
+            data.update(page_state(get_db()))
         return render_template('intake/index.html',active_nav='returns',tab=tab,counts=intake_views.counts(get_db()),
             pdf_states=intake_views.PDF_STATES,date_label=intake_views.date_label,mail_schedule=schedule_state(get_db()),**data)
     connection = get_db()
@@ -1876,7 +1879,10 @@ def worklist():
 
 @bp.get('/einrichtung')
 def setup_guide():
-    return render_template('setup_guide.html',active_nav='help',checks=workflow.setup_checks(current_app.config,get_db()))
+    from .services import return_decisions, return_overview
+    return render_template('setup_guide.html',active_nav='help',checks=workflow.setup_checks(current_app.config,get_db()),
+        return_rules=return_overview.setup_state(get_db(),return_decisions.ocr_reader()),
+        return_rules_editable=bool(current_app.config.get('AUTH_DISABLED') or (g.user and g.user['role']==ROLE_SYSTEM_ADMIN)))
 
 
 @bp.get('/hilfe')

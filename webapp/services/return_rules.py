@@ -438,7 +438,7 @@ def find_part(db, data: dict, period_original: dict | None = None):
     enter anything there. Person and manager decide, both for an existing
     part (searched in all years) and for a new one (see
     ``_probation_employment``); the period of a new part comes from the
-    stock (entry date to end of probation).
+    stock (see ``probation_period``).
     """
     probation = data.get('probation') == 'ja'
     years = [] if probation else sorted(_years(data, period_original or {}))
@@ -511,6 +511,21 @@ def _find_new_probation_part(db, data: dict, parts: list[dict]):
     return None, True, '', ''
 
 
+def probation_period(employment) -> tuple[str, str]:
+    """Period of a new probation part, taken from the stock only.
+
+    Entry date to end of probation, cut at the exit date when the person
+    leaves earlier. An exit during probation is the very case «continued
+    employment: no», so the review is accepted; the writing path must use
+    this period, as it rejects one that ends after the exit.
+    """
+    end = employment['probation_end']
+    exit_date = employment['exit_date']
+    if exit_date and exit_date < end:
+        end = exit_date
+    return employment['entry_date'], end
+
+
 def _probation_employment(db, data: dict):
     """The single employment a probation review belongs to; the form period is ignored.
 
@@ -519,7 +534,8 @@ def _probation_employment(db, data: dict):
     on the form, it must have a reporting line for that employment during
     probation (the same source ``received_part_match`` uses); a manager that
     fits none is a contradiction. Without a manager, the person must have
-    exactly one employment in question.
+    exactly one employment in question. An exit date before the entry date
+    leaves no period to create a part for.
     """
     rows = db.execute('SELECT * FROM employment_assignments WHERE person_number=? ORDER BY id',
                       (data['pn'],)).fetchall()
@@ -534,14 +550,18 @@ def _probation_employment(db, data: dict):
         return None, 'no_matching_part', 'part_employments_multiple'
     if not possible[0]['entry_date']:
         return None, 'entry_date_missing', ''
+    start, end = probation_period(possible[0])
+    if end < start:
+        return None, 'no_matching_part', 'part_period_reversed'
     return possible[0], '', ''
 
 
 def _manager_line_during_probation(db, employment, manager: str) -> bool:
+    start, end = probation_period(employment)
     line = db.execute('''SELECT 1 FROM manager_assignments WHERE employment_id=?
         AND manager_person_number=? AND (valid_from='' OR valid_from<=?)
         AND (valid_to='' OR valid_to>=?)''',
-                      (employment['id'], manager, employment['probation_end'], employment['entry_date'])).fetchone()
+                      (employment['id'], manager, end, start)).fetchone()
     return line is not None
 
 

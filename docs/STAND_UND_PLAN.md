@@ -312,7 +312,11 @@ Die Dateinamen der Scans nennen dagegen fast immer genau eine Person aus dem Bes
   Massgebend sind Personalnummer und Name; die Anstellung bestimmt die vorgesetzte
   Person. Fehlt sie, muss die Person genau eine in Frage kommende Anstellung haben;
   passt sie zu keiner Anstellung, ist es ein Widerspruch («Zuordnen»). Der Zeitraum
-  eines neu anzulegenden Gesprächsteils kommt aus dem Bestand.
+  eines neu anzulegenden Gesprächsteils kommt aus dem Bestand: Eintritt bis Ende der
+  Probezeit, bei einem früheren Austritt bis zum Austrittsdatum (das ist der Fall
+  «Weiterbeschäftigung nein»). Die Regel steht in `return_rules.probation_period`;
+  der schreibende Pfad in Phase 1 muss denselben Zeitraum verwenden, sonst weist das
+  Anlegen des Gesprächsteils den Eingang ab.
 - *Feedback:* Zwei Feedback-Eingänge gelten nur als Dublette, wenn es dieselbe Datei
   ist. Mehrere Mitarbeitende geben derselben Führungskraft Feedback, auch mit gleichen
   Antworten.

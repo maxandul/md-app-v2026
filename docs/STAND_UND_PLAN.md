@@ -111,6 +111,27 @@ geprüft und angepasst werden kann.
   und hält nichts auf.
 - Annahme für Ausblick und Feedback: Die eindeutige Zuordnung genügt.
 
+**PDF und Scan desselben Rückblicks.** Die Reihenfolge des Eingangs spielt keine Rolle.
+Ein lesbarer Scan erfüllt den Rücklauf allein, auch bei A bis C.
+
+| Eingang | Rücklauf | Übergabe an den Roboter |
+|---|---|---|
+| Nur PDF | erfüllt | PDF |
+| Nur Scan, lesbar | erfüllt | Scan |
+| Nur Scan, nicht lesbar | HR liest A–E am Original ab (ein Feld) | Scan, nach der Eingabe |
+| Zuerst PDF, später Scan | erfüllt mit dem PDF | PDF, danach der Scan zusätzlich |
+| Zuerst Scan, später PDF | erfüllt mit dem Scan | nur der Scan; das PDF wird nicht übergeben |
+| Beides im selben Einlesevorgang | erfüllt | nur der Scan |
+
+- Über die Übergabe wird am Ende des Einlesevorgangs entschieden, nicht je Datei. So
+  geht bei gleichzeitigem Eingang nur der Scan an den Roboter.
+- Ist der Scan nicht lesbar und liegt ein PDF vor oder trifft es noch ein, liefert das PDF die Daten.
+- Bei D oder E wird «Scan erforderlich» vermerkt, bis ein Scan vorliegt. Fehlt er nach
+  der Frist, wird er mit der Erinnerung nachgefordert. Eine Sichtprüfung der
+  Unterschriften durch HR entfällt.
+- Weichen PDF und Scan in der Gesamtbeurteilung voneinander ab, ist das ein Widerspruch
+  und damit eine Ausnahme.
+
 **Stammdaten und Versand.** Gleiche Regel: Alles Eindeutige wird ohne Einzelprüfung
 übernommen bzw. versendet. Angehalten wird nur, was nicht zuordenbar oder widersprüchlich
 ist, zum Beispiel eine Führungskraft ohne Mailadresse oder ein Wechsel, der bereits
@@ -200,7 +221,15 @@ Durchlauf jetzt eintreffen.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
       als «Alle Angaben anzeigen» erreichbar.
 - [ ] Nachforderungsliste mit einer Sammelmail je Führungskraft.
-- [ ] Ablage im Personaldossier direkt nach der Annahme, ohne Button je Dokument.
+- [ ] PDF und Scan nach der Tabelle in 3.0 behandeln; bei D/E «Scan erforderlich»
+      vermerken statt Unterschriften prüfen.
+- [ ] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument.
+
+**Trockenlauf im Detail.** Ein Skript mit Startdatei für Windows liest die vorhandene
+Datenbank und die gespeicherten Originale nur lesend. Es ordnet jeden bisherigen Eingang
+nach den neuen Regeln einem Ausgang zu und schreibt eine Zusammenfassung: Anzahl je
+Dokumentart, je Ausgang und je Grund, dazu den Anteil lesbarer und nicht lesbarer Scans.
+Die Zusammenfassung enthält keine Namen, Personalnummern oder Dateinamen.
 
 ### Phase 2 – Erinnern und SAP-Datei
 
@@ -216,7 +245,8 @@ Durchlauf jetzt eintreffen.
 
 ### Phase 4 – Versand ohne Einzelprüfung
 
-- [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe.
+- [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe,
+      danach Direktversand. Der Versand gilt damit als dokumentiert.
 - [ ] Angehalten werden nur Empfänger ohne Mailadresse oder ohne zuständige Führungskraft.
 
 ### Phase 5 – Oberfläche ordnen
@@ -253,14 +283,19 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
 | B – Nur aufräumen (Texte kürzen, Navigation straffen) | In wenigen Tagen sichtbar | Doppelte Seiten bleiben; «ohne Hilfe bedienbar» wird nicht erreicht |
 | C – Neu schreiben | Sauberer Start | Fachregeln und Tests gehen verloren; hohes Risiko, nicht empfohlen |
 
-## 7. Offene Entscheide
+## 7. Entscheide
 
-1. **Unterschriften bei D/E.** Die Fachgrundlage verlangt bei «genügend» und
-   «ungenügend» eine Sichtprüfung beider Unterschriften vor der Ablage. Bleibt das als
-   einzige inhaltliche Prüfung bestehen, oder entfällt es?
-2. **Gescannte Rückblicke ohne lesbaren Text.** Die Beurteilung steht im Bild, lässt
-   sich aber nicht auslesen. Vorschlag: HR liest A–E am Original ab (ein Feld), statt
-   bei der Führungskraft nachzufordern.
-3. **Versand direkt aus der App.** Heute entstehen Outlook-Entwürfe, die einzeln
-   versendet und danach in der App bestätigt werden. Vorschlag: Direktversand je Etappe
-   mit einer Bestätigung; der Versand gilt damit als dokumentiert.
+Entschieden am 13.12.:
+
+1. Variante A, Funktionsstopp und Kernumfang.
+2. Die Sichtprüfung der Unterschriften bei D/E entfällt. Es genügt der Vermerk
+   «Scan erforderlich» und die Nachforderung nach der Frist.
+3. Bei einem nicht lesbaren Scan ohne PDF liest HR die Beurteilung am Original ab.
+4. Direktversand je Etappe mit einer Bestätigung.
+
+Annahmen, bis sie korrigiert werden:
+
+- Für Ausblick und Feedback genügt die eindeutige Zuordnung.
+- «Scan erforderlich» bei D/E gilt wie in der Fachgrundlage für Rückblick und Ausblick
+  derselben Person.
+- Ein PDF wird sofort bei Eingang übergeben, auch bei D/E. Der Scan folgt zusätzlich.

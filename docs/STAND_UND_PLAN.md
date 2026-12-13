@@ -40,10 +40,9 @@ als Standanzeige, sobald Phase 0 erledigt ist. Die Fachregeln bleiben in
   Ursache: PR #43 verlangt vollständige SAP-Spalten; die synthetische Übungs-App
   (`tests/hr_sandbox.py`) liefert sie nicht. Zwei Tests schlagen fehl, und die
   Übungs-App lässt sich nicht mehr starten.
-- **Die Abnahme am Arbeitsplatz ist offen.** Die Punkte A1–A3 aus dem bisherigen
-  Releaseplan (Bedienung, Outlook/S-MIME/SAP/RPA, echter Altbestand) sind nie
-  durchgeführt worden. Die letzten vier PRs sind Einzelkorrekturen aus genau solchen
-  Praxistests. Dort liegen die noch unbekannten Fehler.
+- **Rückmeldung des Auftraggebers (13.12.):** Am Arbeitsplatz funktioniert alles.
+  Das Problem ist der Handaufwand: Jeder Schritt verlangt heute eine Einzelprüfung
+  und Bestätigung. Bei über 2'000 eingehenden Dokumenten je Durchlauf ist das nicht leistbar.
 
 ### 2.3 Warum der Überblick verloren ging
 
@@ -93,6 +92,44 @@ Textmenge und Dichte.
 
 Eine HR-Person, die bei der Entwicklung nicht dabei war, erledigt jede Aufgabe ohne Hilfe.
 
+### 3.0 Leitprinzip: Die App arbeitet, HR entscheidet nur Ausnahmen
+
+Alles läuft ohne Einzelprüfung durch. HR sieht nur, was nicht zuordenbar oder
+widersprüchlich ist. Der Rest steht in einer Ergebnistabelle, die bei Bedarf
+geprüft und angepasst werden kann.
+
+**Rückläufe.** Für jedes eingehende Dokument gibt es genau drei Ausgänge:
+
+| Ausgang | Bedingung | Was passiert |
+|---|---|---|
+| **Angenommen** | Eindeutig zuordenbar. Beim Rückblick liegt die Gesamtbeurteilung vor, beim Probezeitrückblick der Entscheid zur Weiterbeschäftigung, oder es wurde ausdrücklich verzichtet. | Daten übernehmen, Ablage im Personaldossier, für die SAP-Datei vormerken. Keine Handlung von HR. |
+| **Nachfordern** | Eindeutig zuordenbar, aber Gesamtbeurteilung bzw. Entscheid fehlt | Kommt auf die Nachforderungsliste. Je Führungskraft eine gemeinsame Mail, als Stapel versendbar. |
+| **Zuordnen** | Nicht eindeutig zuordenbar oder widersprüchlich | Ausnahme für HR mit den möglichen Personen zur Auswahl |
+
+- Beurteilungszeitraum und Gesprächsdatum werden ohne Rückfrage auf gültige Werte gesetzt.
+- Alle übrigen Formularangaben sind Zusatz. Was sich nicht auslesen lässt, bleibt leer
+  und hält nichts auf.
+- Annahme für Ausblick und Feedback: Die eindeutige Zuordnung genügt.
+
+**Stammdaten und Versand.** Gleiche Regel: Alles Eindeutige wird ohne Einzelprüfung
+übernommen bzw. versendet. Angehalten wird nur, was nicht zuordenbar oder widersprüchlich
+ist, zum Beispiel eine Führungskraft ohne Mailadresse oder ein Wechsel, der bereits
+versendete Unterlagen betrifft.
+
+**Darstellung.** Jede Seite hat höchstens drei Zonen in fester Reihenfolge:
+
+1. **Zu tun** – nur sichtbar, wenn etwas zu tun ist. Ein Satz zum Problem, das Dokument,
+   höchstens drei Buttons.
+2. **Stand** – Zahlen und Tabelle.
+3. **Mehr dazu** – Erklärungen, standardmässig zugeklappt.
+
+**Abstand zum heutigen Code.** Die Automatik für Rückläufe besteht
+(`webapp/services/return_automation.py`), ist aber ausgeschaltet und hält deutlich mehr
+an als verlangt: nicht validiertes Formularlayout, nicht eindeutig lesbares
+Beurteilungsjahr, Gesprächsdatum vor dem Zeitraum, unklare Zusatzinhalte, D/E wegen
+Unterschriftenprüfung. Fehlende Pflichtangaben gehen heute an HR zur Prüfung statt in
+eine Nachforderung. 28 Templates verlangen ein Bestätigungs-Häkchen.
+
 ### 3.1 Navigation nach Aufgaben
 
 | Bereich | Inhalt | Ersetzt |
@@ -130,59 +167,72 @@ In der Kopfzeile jeder Seite: Suche nach Person oder Führungskraft.
 |---|---|---|
 | Seiten (GET) | 87 | rund 40 |
 | Fester Oberflächentext | rund 16'000 Wörter | höchstens 6'000 |
-| Felder für einen eindeutigen PDF-Rücklauf | 132 sichtbar | 0 (automatisch) bzw. eine Bestätigung |
+| Handlungen für einen eindeutigen Rücklauf | Prüfen, Häkchen, Übernehmen, Bereitstellen | keine |
+| Anteil Rückläufe ohne Handlung von HR | 0 % (Automatik aus) | nach Trockenlauf festlegen |
 | Aufgaben auf «Heute» nach Versand an 1'100 Personen | über 2'000 | nur echte Entscheide |
 | Bedientest: Aufgaben ohne Hilfe gelöst | nicht gemessen | 8 von 8 |
 
 ## 4. Plan
 
 Grundsatz: **Fachlogik, Datenbank und Tests bleiben. Erneuert wird die Oberfläche,
-Bereich für Bereich.** Bis Phase 3 abgeschlossen ist, kommen keine neuen Fachfunktionen dazu.
+Bereich für Bereich.** Bis Phase 5 abgeschlossen ist, kommen keine neuen Fachfunktionen
+dazu. Variante A und der Kernumfang sind am 13.12. bestätigt.
+
+Die Reihenfolge folgt dem Handaufwand: zuerst die Rückläufe, weil sie im laufenden
+Durchlauf jetzt eintreffen.
 
 ### Phase 0 – Stabilisieren
 
 - [ ] Die zwei roten Tests beheben (Übungs-App mit vollständigen SAP-Spalten).
 - [ ] Branch-Schutz: Merge nach `main` nur bei grüner CI.
 - [ ] Den A-bis-Z-Durchgang als automatischen Browsertest in die CI aufnehmen.
-- [ ] Startdatei für die Übungs-App mit erfundenen Daten bereitstellen.
 - [ ] Dokumentation bereinigen: dieses Dokument als Einstieg, `STATUS.md` und README
       richtigstellen, Paket- und Etappenberichte nach `docs/historisch/` verschieben.
-- [ ] Erledigte Remote-Branches nach Prüfung löschen.
 
-### Phase 1 – Praxistest am Arbeitsplatz
+### Phase 1 – Rückläufe ohne Einzelprüfung
 
-- [ ] Kurzes Prüfprotokoll mit zwölf Schritten durchführen (Windows, Outlook, S/MIME,
-      echte Vorlagen, echte PDFs, SAP-Export, Roboterordner). Je Schritt: geht oder
-      geht nicht, mit Meldung.
-- [ ] Ergebnis als Fehlerliste (GitHub-Issues) festhalten.
+- [ ] **Trockenlauf:** Die bereits eingegangenen Dokumente nach den neuen Regeln
+      auswerten, ohne etwas zu ändern. Ergebnis: Anzahl je Ausgang und je Grund,
+      ohne Personendaten. Das zeigt die tatsächliche Automatikquote am Arbeitsplatz.
+- [ ] Regeln auf die drei Ausgänge umstellen; Zeitraum und Gesprächsdatum immer normalisieren.
+- [ ] Automatik standardmässig an, in der Einrichtung schaltbar.
+- [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
+- [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
+      als «Alle Angaben anzeigen» erreichbar.
+- [ ] Nachforderungsliste mit einer Sammelmail je Führungskraft.
+- [ ] Ablage im Personaldossier direkt nach der Annahme, ohne Button je Dokument.
 
-Diese Phase kann nur am Arbeitsplatz erfolgen. Sie läuft parallel zu Phase 0.
+### Phase 2 – Erinnern und SAP-Datei
 
-### Phase 2 – Funktionsfehler beheben
+- [ ] Seite «Heute»: «Zu entscheiden» getrennt von «Wir warten auf Führungskräfte».
+- [ ] Erinnerungen als Stapel für alle Ausstehenden, eine Mail je Führungskraft.
+- [ ] SAP-Datei aus allen bereiten Rückblicken mit einer Bestätigung für die ganze Datei.
 
-- [ ] Fehler aus Phase 1 nach Schwere beheben, je Fehler ein Test.
-- [ ] Befunde aus 2.4: Datumsformat, berechnete Durchlauf-Phase, falsche Links,
-      Mailvorschau ohne Absender, Erstimport ohne Einzel-Folgeprüfung.
+### Phase 3 – Stammdaten ohne Einzelprüfung
 
-### Phase 3 – Oberfläche nach Aufgaben neu ordnen
+- [ ] Upload übernimmt alles Eindeutige sofort. Erstimport ohne Folgeprüfung je Person.
+- [ ] Angehalten werden nur Widersprüche und Änderungen mit Wirkung auf offene oder
+      versendete Unterlagen, je mit Standardvorschlag.
 
-Fünf Scheiben. Jede ist für sich lauffähig, entfernt die abgelösten Seiten im
-selben PR (alte Adressen leiten um) und erweitert den Browsertest.
+### Phase 4 – Versand ohne Einzelprüfung
 
-- [ ] **S1 Gerüst:** Navigation, Seite «Heute», Suche in der Kopfzeile, Datums- und
-      Begriffsgrundlage, Seitenregeln als gemeinsame Bausteine.
-- [ ] **S2 Durchlauf:** Schritte mit berechnetem Stand, Stammdaten, ein einziger Versandweg.
-- [ ] **S3 Eingänge:** Automatik für eindeutige Rückläufe einschaltbar, Ausnahmeliste,
-      kompakte Prüfung mit aufklappbaren Details.
-- [ ] **S4 Personen:** eine Akte je Person, eine Gesprächsliste mit gespeicherten Sichten.
-- [ ] **S5 Abschluss:** SAP-Datei, Feedbacks, Auswertung, Einrichtung in der Oberfläche.
+- [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe.
+- [ ] Angehalten werden nur Empfänger ohne Mailadresse oder ohne zuständige Führungskraft.
 
-### Phase 4 – Bedientest
+### Phase 5 – Oberfläche ordnen
+
+- [ ] Navigation nach 3.1, Suche in der Kopfzeile, eine Akte je Person.
+- [ ] Abgelöste Seiten entfernen (alte Adressen leiten um), Begriffe und Datumsformat vereinheitlichen.
+- [ ] Einrichtung in der Oberfläche statt in JSON-Dateien.
+
+Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browsertest.
+
+### Phase 6 – Bedientest
 
 - [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
 - [ ] Die häufigsten Hürden beheben, Test wiederholen.
 
-### Phase 5 – Betrieb
+### Phase 7 – Betrieb
 
 - [ ] Kurzanleitung: eine Seite je Aufgabe.
 - [ ] Sicherung, Update und Rückfall als feste Abläufe.
@@ -192,24 +242,25 @@ selben PR (alte Adressen leiten um) und erweitert den Browsertest.
 
 - Dieses Dokument ist der einzige Stand. Jeder PR hakt hier ab. Keine weiteren Paketberichte.
 - Kein Merge bei roter CI.
-- Während Phase 3 entfernt jeder PR mindestens so viele Seiten und Wörter, wie er hinzufügt.
-- Praxisfehler kommen auf die Fehlerliste und werden gebündelt behoben. Sofort
-  korrigiert wird nur, was die Arbeit blockiert.
+- Jeder PR entfernt mindestens so viele Seiten und Wörter, wie er hinzufügt.
+- Jede Phase wird am Arbeitsplatz mit echten Daten abgenommen, bevor die nächste beginnt.
 
 ## 6. Alternativen
 
 | Variante | Vorteil | Nachteil |
 |---|---|---|
-| **A – Oberfläche in Scheiben erneuern (empfohlen)** | Fachlogik und 700 Tests bleiben; nach jeder Scheibe benutzbar | Mehrere Wochen Disziplin ohne neue Funktionen |
+| **A – Oberfläche in Scheiben erneuern (gewählt)** | Fachlogik und Tests bleiben; nach jeder Phase benutzbar | Mehrere Wochen ohne neue Funktionen |
 | B – Nur aufräumen (Texte kürzen, Navigation straffen) | In wenigen Tagen sichtbar | Doppelte Seiten bleiben; «ohne Hilfe bedienbar» wird nicht erreicht |
 | C – Neu schreiben | Sauberer Start | Fachregeln und Tests gehen verloren; hohes Risiko, nicht empfohlen |
 
 ## 7. Offene Entscheide
 
-1. Welche konkreten Fehler sind in den eigenen Tests aufgetreten, vor allem unter
-   Windows mit Outlook und echten Daten?
-2. Funktionsstopp und Variante A bestätigen?
-3. Kernumfang festlegen. Vorschlag für den Kern: Durchlauf mit Stammdaten und Versand,
-   Rückläufe, Erinnern, SAP-Datei, Person bearbeiten. Vorschlag für «später, vorerst
-   unter Weitere Funktionen»: Auswertungen, Feedback-Bündelung, Postfach-Automatik,
-   Sonderwege der Vorjahresziele.
+1. **Unterschriften bei D/E.** Die Fachgrundlage verlangt bei «genügend» und
+   «ungenügend» eine Sichtprüfung beider Unterschriften vor der Ablage. Bleibt das als
+   einzige inhaltliche Prüfung bestehen, oder entfällt es?
+2. **Gescannte Rückblicke ohne lesbaren Text.** Die Beurteilung steht im Bild, lässt
+   sich aber nicht auslesen. Vorschlag: HR liest A–E am Original ab (ein Feld), statt
+   bei der Führungskraft nachzufordern.
+3. **Versand direkt aus der App.** Heute entstehen Outlook-Entwürfe, die einzeln
+   versendet und danach in der App bestätigt werden. Vorschlag: Direktversand je Etappe
+   mit einer Bestätigung; der Versand gilt damit als dokumentiert.

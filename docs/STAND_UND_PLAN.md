@@ -296,6 +296,33 @@ Feedback).**
       ergänzend einen maschinenlesbaren Code je Person und Gesprächsteil auf das
       Formular drucken. Handschriftliche Angaben liest keine der beiden Lösungen.
 
+**Ergebnis der OCR-Messung (13. Dezember 2026).** Die Windows-Texterkennung arbeitet am
+Arbeitsplatz ohne Abbruch und liest jeden Scan (0,6 Sekunden je Seite). Angenommen werden
+trotzdem kaum mehr Scans, weil die Auswertung des erkannten Texts nicht greift: Die
+Personalnummer wird im Text nicht gefunden, oder der Formulartitel wird nicht erkannt.
+Die Dateinamen der Scans nennen dagegen fast immer genau eine Person aus dem Bestand.
+
+**Entscheide dazu.**
+
+- *Zuordnung von Scans:* Vertretbar ist die Regel «Der Dateiname nennt genau eine Person
+  aus dem Bestand, und Vor- und Familienname dieser Person stehen im erkannten Text».
+  Sie ist in `webapp/services/return_candidates.py` als R2 übernahmebereit angelegt und
+  wird vorerst nur gemessen.
+- *Probezeitrückblick:* Der Zeitraum auf dem Formular wird für die Zuordnung ignoriert.
+  Massgebend sind Personalnummer und Name; die Anstellung bestimmt die vorgesetzte
+  Person. Fehlt sie, muss die Person genau eine in Frage kommende Anstellung haben;
+  passt sie zu keiner Anstellung, ist es ein Widerspruch («Zuordnen»). Der Zeitraum
+  eines neu anzulegenden Gesprächsteils kommt aus dem Bestand.
+- *Feedback:* Zwei Feedback-Eingänge gelten nur als Dublette, wenn es dieselbe Datei
+  ist. Mehrere Mitarbeitende geben derselben Führungskraft Feedback, auch mit gleichen
+  Antworten.
+- [ ] **Dritte Messung am Arbeitsplatz** (`MD-Trockenlauf-OCR.bat`): zeigt in den
+      Abschnitten 12 bis 15, wie viele Scans mit R2 angenommen wären, woran die übrigen
+      scheitern und wie die Texterkennung die Zeilen anordnet (maskiertes Textgerüst
+      ohne Inhalte).
+- [ ] Danach die Muster für Personalnummer, Name, Formulartitel und Beurteilung an die
+      Anordnung der Texterkennung anpassen und R2 zur geltenden Regel machen.
+
 ### Phase 2 – Erinnern und SAP-Datei
 
 - [ ] Seite «Heute»: «Zu entscheiden» getrennt von «Wir warten auf Führungskräfte».

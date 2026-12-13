@@ -202,10 +202,10 @@ class ReturnRulesTest(unittest.TestCase):
         decision = self.decide(**values)
         self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
         self.assertTrue(decision.creates_part)
-        # The exact dates still decide: one day off finds no employment.
+        # The period on the form plays no part any more: one day off is fine.
         decision = self.decide('off.pdf', **{**values, 'period_end': '2026-01-30'})
-        self.assertOutcome(decision, rules.ASSIGN, 'no_matching_part')
-        self.assertEqual(decision.detail, 'part_no_employment')
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+        self.assertTrue(decision.creates_part)
 
     def test_probation_review_across_the_turn_of_the_year_stays_unique(self):
         values = self.probation_across_new_year()
@@ -225,14 +225,6 @@ class ReturnRulesTest(unittest.TestCase):
 
     def test_no_matching_part_names_the_cause(self):
         self.assertEqual(self.decide(probation=True).detail, 'part_no_employment')
-        decision = self.decide('noyear.pdf', probation=True, pn='111114', raw_period_start='', raw_period_end='')
-        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_year_missing'))
-        decision = self.decide('nomanager.pdf', probation=True, pn='111114', blank_optional=True,
-                               period_start='2025-09-01', period_end='2025-11-30')
-        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_data_missing'))
-        decision = self.decide('reversed.pdf', probation=True, pn='111114', manager='111118',
-                               period_start='2025-11-30', period_end='2025-09-01')
-        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_period_reversed'))
         decision = self.decide('years.pdf', pn='111114', manager='111118',
                                raw_period_start='01.01.2023', raw_period_end='31.12.2024')
         self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_years_multiple'))
@@ -246,6 +238,37 @@ class ReturnRulesTest(unittest.TestCase):
         self.assertOutcome(decision, rules.ACCEPTED, 'accepted_feedback')
         cycle = self.db.execute('SELECT id FROM cycles').fetchone()[0]
         self.assertEqual((decision.feedback_manager_pn, decision.feedback_cycle_id), ('111116', cycle))
+
+    def feedback_scan(self, name: str, recognised_text: str):
+        """An image-only feedback scan whose text comes from an OCR stand-in."""
+        path = scan_pdf(self.root / name, [])
+        filename = 'Scan_Feedback_an_Nachname6_Rufname6_111116.pdf'
+        parsed = analyse_pdf(self.db, path, filename=filename, recognised_text=recognised_text)
+        return rules.evaluate(self.db, parsed, sha256=name)
+
+    def test_different_feedback_scans_for_one_manager_are_no_duplicates(self):
+        # Without readable fields the content fingerprint of a feedback held
+        # only manager and year: every further scan for the same manager
+        # counted as a duplicate.
+        first = self.feedback_scan('first.pdf', 'Mitarbeitenden-Dialog (MD) - Feedback\nMehr Austausch')
+        second = self.feedback_scan('second.pdf', 'Mitarbeitenden-Dialog (MD) - Feedback\nKlare Prioritäten')
+        third = self.feedback_scan('third.pdf', 'Feedback\nPersonalnummer Vorgesetzte/r:\n111116\nRuhig bleiben')
+        resolved, _ = rules.resolve_batch([first, second, third])
+        self.assertEqual([d.reason for d in resolved], ['accepted_feedback'] * 3)
+
+    def test_feedback_with_equal_answers_is_a_duplicate_only_as_the_same_file(self):
+        from tests.test_word_feedback import feedback_pdf
+        decisions = []
+        for name in ('Rufname1 Nachname1', 'Rufname2 Nachname2'):
+            path = feedback_pdf(self.root / (name + '.pdf'), name=name, pn='111116', text='Mehr Austausch')
+            parsed = analyse_pdf(self.db, path, filename='Feedback.pdf')
+            decisions.append(rules.evaluate(self.db, parsed, sha256=name))
+        self.assertEqual(decisions[0].fingerprint, decisions[1].fingerprint)
+        resolved, _ = rules.resolve_batch(decisions)
+        self.assertEqual([d.reason for d in resolved], ['accepted_feedback'] * 2)
+        resolved, _ = rules.resolve_batch([decisions[0], decisions[0]])
+        self.assertEqual([d.reason for d in resolved], ['accepted_feedback', 'duplicate_file'])
+        self.assertEqual(resolved[1].outcome, rules.DUPLICATE)
 
     def test_pdf_supplies_the_rating_of_an_unreadable_scan(self):
         scan = rules.evaluate(self.db, self.scan('scan.pdf', SCAN_HEADER))
@@ -284,6 +307,71 @@ class ReturnRulesTest(unittest.TestCase):
         page.save()
         decision = rules.evaluate(self.db, analyse_pdf(self.db, path, filename=path.name))
         self.assertOutcome(decision, rules.NOT_MD, 'not_md_document')
+
+    def test_probation_review_ignores_the_period_on_the_form(self):
+        nonsense = dict(probation=True, pn='111114', manager='111118')
+        cases = {
+            'missing.pdf': dict(raw_period_start='', raw_period_end=''),
+            'wrong_year.pdf': dict(period_start='2019-01-01', period_end='2019-12-31'),
+            'reversed.pdf': dict(period_start='2025-11-30', period_end='2025-09-01'),
+            'text.pdf': dict(raw_period_start='irgendwann', raw_period_end='später'),
+        }
+        for name, period in cases.items():
+            with self.subTest(period=name):
+                decision = self.decide(name, **nonsense, **period)
+                self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+                self.assertTrue(decision.creates_part)
+        # Without a manager on the form: unique, as the person has one employment in question.
+        decision = self.decide('nomanager.pdf', probation=True, pn='111114', blank_optional=True,
+                               period_start='2019-01-01', period_end='2019-12-31')
+        self.assertOutcome(decision, rules.REQUEST, 'decision_missing')
+        self.assertTrue(decision.creates_part)
+        # A manager who fits no employment of the person is a contradiction.
+        decision = self.decide('other_manager.pdf', probation=True, pn='111114', manager='111116',
+                               period_start='2025-09-01', period_end='2025-11-30')
+        self.assertEqual((decision.outcome, decision.reason, decision.detail),
+                         (rules.ASSIGN, 'no_matching_part', 'part_no_employment'))
+
+    def add_second_probation_employment(self, manager: str) -> None:
+        employment = self.db.execute("SELECT * FROM employment_assignments WHERE person_number='111114'").fetchone()
+        with self.db:
+            cursor = self.db.execute("""INSERT INTO employment_assignments(person_number,assignment_number,entry_date,
+                probation_end,last_import_id,updated_at) VALUES ('111114','2','2025-10-01','2026-03-31',?,'2026-01-01')""",
+                                     (employment['last_import_id'],))
+            self.db.execute("""INSERT INTO manager_assignments(employment_id,manager_person_number,source,valid_from,
+                created_at,updated_at) VALUES (?,?,'manual','2025-10-01','2026-01-01','2026-01-01')""",
+                            (cursor.lastrowid, manager))
+
+    def test_with_two_employments_the_manager_decides(self):
+        self.add_second_probation_employment('111117')
+        for manager in ('111118', '111117'):
+            with self.subTest(manager=manager):
+                decision = self.decide(f'{manager}.pdf', probation=True, pn='111114', manager=manager,
+                                       period_start='2019-01-01', period_end='2019-12-31')
+                self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+                self.assertTrue(decision.creates_part)
+        decision = self.decide('nomanager.pdf', probation=True, pn='111114', blank_optional=True)
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_employments_multiple'))
+        decision = self.decide('third.pdf', probation=True, pn='111114', manager='111116')
+        self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_no_employment'))
+
+    def test_existing_probation_part_is_found_despite_a_wrong_year(self):
+        from webapp.services.return_assignment import create_received_part
+        with self.db:
+            part = create_received_part(self.db, {'document_kind': 'review', 'probation': 'ja', 'pn': '111114',
+                                                  'manager_pn': '111118', 'period_start': '2025-09-01',
+                                                  'period_end': '2025-11-30'})
+        case_id = part['case_id'] if isinstance(part, dict) else part
+        for name, period in (('right.pdf', dict(period_start='2025-09-01', period_end='2025-11-30')),
+                             ('wrong.pdf', dict(period_start='2023-01-01', period_end='2023-12-31'))):
+            with self.subTest(period=name):
+                decision = self.decide(name, probation=True, pn='111114', manager='111118', **period)
+                self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+                self.assertFalse(decision.creates_part)
+                self.assertEqual(decision.case_id, case_id)
+        decision = self.decide('mismatch.pdf', probation=True, pn='111114', manager='111117',
+                               period_start='2023-01-01', period_end='2023-12-31')
+        self.assertOutcome(decision, rules.ASSIGN, 'manager_mismatch')
 
     def test_rules_work_on_a_read_only_connection(self):
         self.db.commit()

@@ -207,7 +207,14 @@ class PartConsumersTest(unittest.TestCase):
 
     def test_regular_word_path_cannot_bypass_goal_return_guard(self):
         source=self.stage();self.confirm(source);self.pending_return()
+        fixtures.GoalWorkflowTest.recorded_return(self)
         with self.assertRaisesRegex(ValueError,'Korrekturbedarf'):self.word('111116',case_id=self.case_id,document_kinds=['review'])
+
+    def test_unreviewed_pdf_does_not_block_regular_word_goal_followup(self):
+        source=self.stage();self.confirm(source);self.pending_return()
+        path,manifest=self.word('111116',case_id=self.case_id,document_kinds=['review'])
+        self.assertTrue(path.is_file())
+        self.assertTrue(manifest['documents'])
 
     def test_new_migration_preserves_assignments_and_existing_reminder_history(self):
         import webapp.migrations as migrations

@@ -1,0 +1,2 @@
+{% if row.category=='missing' %}<p>Im neuen Export nicht enthalten. Bisherige Daten bleiben erhalten.</p>{% elif row.field_changes %}<ul>{% for change in row.field_changes %}<li><strong>{{ change.label }}:</strong> {{ change.before }} → {{ change.after }}</li>{% endfor %}</ul>{% else %}<p>Keine abweichenden Einzelangaben.</p>{% endif %}
+{% if row.structural_change and row.category not in ['missing','unchanged'] %}<p><strong>Gesprächsbedarf / Zuständigkeit gesondert prüfen.</strong></p>{% endif %}

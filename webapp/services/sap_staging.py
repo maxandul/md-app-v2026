@@ -207,6 +207,8 @@ def stage(db,path,*,original_filename,user_id=None):
             else:
                 change=db.execute('''INSERT INTO hr_sap_changes(batch_id,person_number,first_name,last_name,before_json,after_json,issues_json,category)
                     VALUES (?,?,?,?,?,?,?,?)''',(batch,pn,who['first_name'],who['last_name'],encode(before),encode(after),encode(alerts),category)).lastrowid
+            if category=='missing' and not before.get('active'):
+                db.execute("UPDATE hr_sap_changes SET data_status='retained' WHERE id=?",(change,))
             # Only pending proposals are superseded. Already applied decisions
             # and open MD consequences remain until an actual newer application.
             db.execute("UPDATE hr_sap_changes SET superseded_by=? WHERE person_number=? AND id<>? AND superseded_by IS NULL AND data_status='pending'",(change,pn,change))
@@ -309,7 +311,7 @@ def write_person(db,pn,value,import_id,now):
 
 
 @serialized_goal_delivery
-def apply(db,selection,*,reason,user_id=None,allow_missing_columns=False):
+def apply(db,selection,*,reason,user_id=None,allow_missing_columns=False,keep_dialogs=False,review_contexts=None):
     """One transaction for selected person groups; reject stale/conflicting rows."""
     if not selection:raise ValueError('Bitte Personen auswählen.')
     db.execute('BEGIN IMMEDIATE')
@@ -321,6 +323,10 @@ def apply(db,selection,*,reason,user_id=None,allow_missing_columns=False):
             if row['data_status']=='applied':continue
             if row['data_status']!='pending' or row['category'] not in ('new','changed','unchanged'):raise ValueError('Die Auswahl enthält einen fehlenden oder widersprüchlichen Datensatz. Zulässige Personen separat auswählen.')
             if encode(snapshot(db,row['person_number']))!=row['before_json']:raise ValueError('Der Vergleichsstand ist veraltet. Bitte die betroffene Person erneut vergleichen.')
+            from .sap_views import structural_change
+            if keep_dialogs and row['category']=='changed' and not structural_change(json.loads(row['before_json']),json.loads(row['after_json'])):
+                if (review_contexts or {}).get(change_id)!=context_token(db,row['person_number']):
+                    raise ValueError('Der Gesprächsstand für die Sammelbestätigung wurde inzwischen geändert oder noch nicht geprüft. Bitte die Auswahl erneut prüfen.')
             rows.append(row)
         if not rows:db.rollback();return None
         if len({r['batch_id'] for r in rows})!=1:raise ValueError('Bitte nur Personen desselben Exports gemeinsam übernehmen.')
@@ -355,13 +361,54 @@ def apply(db,selection,*,reason,user_id=None,allow_missing_columns=False):
                 preserve_parts(db,pn,user_id)
             write_person(db,pn,value,import_id,now)
             db.execute('INSERT INTO hr_sap_observations(sap_import_id,person_number,snapshot_json,created_at) VALUES (?,?,?,?) ON CONFLICT(sap_import_id,person_number) DO UPDATE SET snapshot_json=excluded.snapshot_json',(import_id,pn,encode(snapshot(db,pn)),now))
-            followup='none' if row['category']=='unchanged' else 'open'
+            from .sap_views import structural_change
+            reviewed=bool(keep_dialogs and not structural_change(before,json.loads(row['after_json'])))
+            followup='none' if row['category']=='unchanged' else 'done' if reviewed else 'open'
             db.execute("UPDATE hr_sap_changes SET data_status='applied',applied_import_id=?,followup_status=?,revision=revision+1 WHERE id=?",(import_id,followup,row['id']))
             if followup=='open':
                 db.execute("UPDATE hr_sap_changes SET superseded_by=? WHERE person_number=? AND id<>? AND superseded_by IS NULL AND followup_status='open'",(row['id'],pn,row['id']))
             decision(db,row,'apply',reason,user_id,{'before':before,'applied':value,'import_id':import_id,'missing_columns':missing,'allow_missing_columns':bool(allow_missing_columns)})
+            if reviewed and row['category']!='unchanged':
+                decision(db,row,'followup_done','Sammelprüfung: bestehende Gespräche und Formulare bleiben passend; keine weitere Folgearbeit.',user_id,
+                    {'before':before,'applied':value,'import_id':import_id,'explicit_batch_review':True})
         db.execute('UPDATE sap_imports SET employee_count=(SELECT COUNT(*) FROM employees),reporting_line_count=(SELECT COUNT(*) FROM reporting_lines WHERE sap_import_id=?) WHERE id=?',(import_id,import_id))
         db.commit();return import_id
+    except Exception:db.rollback();raise
+
+
+@serialized_goal_delivery
+def deactivate_missing(db,selection,*,contexts,checked,reason,user_id=None):
+    """Explicit selected absence decisions; never infer an exit date or remove history."""
+    if not selection or not checked or not reason.strip():
+        raise ValueError('Bitte Personen auswählen, den Exportumfang und die Inaktivsetzung bestätigen und eine Begründung angeben.')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        rows=[]
+        for key,revision in selection.items():
+            row=db.execute('SELECT * FROM hr_sap_changes WHERE id=?',(key,)).fetchone()
+            if not row or row['revision']!=revision or row['superseded_by'] or row['data_status']!='pending' or row['category']!='missing':
+                raise ValueError('Die Auswahl enthält inzwischen geänderte oder nicht fehlende Personen. Bitte neu prüfen.')
+            before=snapshot(db,row['person_number'])
+            if not before or not before['active'] or encode(before)!=row['before_json'] or contexts.get(key)!=context_token(db,row['person_number']):
+                raise ValueError('Stammdaten oder Gesprächsstand wurden inzwischen geändert. Bitte neu prüfen.')
+            rows.append(row)
+        if len({r['batch_id'] for r in rows})!=1:raise ValueError('Bitte Personen eines einzelnen Exports auswählen.')
+        batch=db.execute('SELECT * FROM hr_sap_batches WHERE id=?',(rows[0]['batch_id'],)).fetchone()
+        path=Path(batch['stored_path'])
+        if not path.is_file() or legacy.file_sha256(path)!=batch['sha256']:
+            raise ValueError('Der Originalexport fehlt oder wurde verändert. Bitte die Quelle klären.')
+        now=stamp()
+        for row in rows:
+            pn=row['person_number'];before=snapshot(db,pn)
+            preserve_parts(db,pn,user_id)
+            db.execute('UPDATE employees SET active=0,updated_at=? WHERE pn=?',(now,pn))
+            db.execute('UPDATE persons SET active=0,updated_at=? WHERE person_number=?',(now,pn))
+            db.execute('UPDATE employment_assignments SET active=0,updated_at=? WHERE person_number=?',(now,pn))
+            followup='open' if impacts(db,pn) else 'none'
+            db.execute("UPDATE hr_sap_changes SET data_status='applied',followup_status=?,revision=revision+1 WHERE id=?",(followup,row['id']))
+            decision(db,row,'deactivate_missing',reason,user_id,{'before':before,'after':snapshot(db,pn),
+                'batch_id':batch['id'],'absence_confirmed_at':now,'exit_date_inferred':False})
+        db.commit();return len(rows)
     except Exception:db.rollback();raise
 
 

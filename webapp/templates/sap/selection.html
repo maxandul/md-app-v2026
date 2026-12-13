@@ -12,12 +12,13 @@
   <div class="table-wrap"><table data-bulk-selection="selected">
     <thead><tr><th>Auswahl</th><th>Person</th><th>Anstellungen</th><th>Änderung</th></tr></thead>
     <tbody>{% for row in rows %}<tr>
-      <td><input type="checkbox" name="selected" value="{{ row.id }}:{{ row.revision }}" aria-label="{{ row.first_name }} {{ row.last_name }} auswählen" checked></td>
+      <td><input type="checkbox" name="selected" value="{{ row.id }}:{{ row.revision }}" aria-label="{{ row.first_name }} {{ row.last_name }} auswählen" checked>{% if row.review_context %}<input type="hidden" name="review_context_{{ row.id }}" value="{{ row.review_context }}">{% endif %}</td>
       <td><strong>{{ row.first_name }} {{ row.last_name }}</strong><details><summary>Zuordnungsdetails</summary>Personalnummer {{ row.person_number }}</details></td>
-      <td>{% for e in row.after.employments %}<p>{{ e.org_unit }} · {{ e.position }}<br>Direkt vorgesetzt: {{ e.manager_names|join(', ') or 'Zuordnung offen' }}<details><summary>Anstellung</summary>{{ e.assignment_number }}</details></p>{% endfor %}</td><td>{{ category_labels[row.category] }}</td>
+      <td>{% for e in row.after.employments %}<p>{{ e.org_unit }} · {{ e.position }}<br>Direkt vorgesetzt: {{ e.manager_names|join(', ') or 'Zuordnung offen' }}<details><summary>Anstellung</summary>{{ e.assignment_number }}</details></p>{% endfor %}</td><td><strong>{{ category_labels[row.category] }}</strong>{% include 'sap/_changes.html' %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
   {% if missing_columns %}<label><input type="checkbox" name="allow_missing_columns" value="yes" required>Ich möchte trotz der fehlenden Spalten übernehmen. Bestehende Werte dieser Angaben bleiben erhalten; bei neuen Personen und Anstellungen bleiben sie leer.</label>{% endif %}
+  <label><input type="checkbox" name="keep_dialogs" value="yes">Bei den ausgewählten Personen mit ausschliesslichen Änderungen an Anrede, Namen, Kontaktdaten, BG, Funktion, Bewilligungen oder OE-Bezeichnung sind keine weiteren Gesprächs- oder Formulararbeiten nötig. Bestehende Aufträge und Unterlagen bleiben passend.</label><p>Diese Sammelbestätigung schliesst deren Folgeprüfung ab. Neue Personen, neue oder fehlende Anstellungen sowie Änderungen an Führungskraft, Eintritt, Austritt oder Probezeitende bleiben zur gesonderten Prüfung offen.</p>
   <label>Prüfvermerk<textarea name="reason"></textarea></label>
   <label><input type="checkbox" name="checked" value="yes" required>Ich habe die ausgewählten Personen und den Umfang geprüft.</label>
   <button class="button button--primary">Ausgewählte Stammdaten übernehmen</button>

@@ -657,3 +657,40 @@ wenn die zugehörigen Spalten fehlen. Die Datumsprüfung berücksichtigt diese
 aktualisiert werden. Offene Einträge werden dabei neu verglichen und erhalten
 eine neue Revision; bereits übernommene oder abgelöste Einträge bleiben erhalten.
 Bereits erfolgte Stammdatenübernahmen werden nicht rückwirkend verändert.
+
+## SAP-Momentaufnahmen: Änderungen und fehlende Personen gesammelt prüfen (10.12.2026)
+
+Die Vergleichs- und Sammelkontrolltabellen zeigen konkrete Feldänderungen direkt
+als «vorher → neu», mit lesbaren Datumswerten, BG-Prozenten und Führungskräften.
+Personalnummern werden beim Führungsvergleich mitgeprüft; auch gleichnamige
+Führungskräfte bleiben unterscheidbar. Fehlende Personen und Anstellungen werden
+nicht als geleerte Einzelwerte dargestellt. Prüfgruppen für geänderte, neue,
+fehlende und widersprüchliche Einträge sowie Gesprächsfolgen sind direkt verlinkt.
+Die Einzelansicht dient der vertieften Prüfung und ist für Routineänderungen nicht
+mehr erforderlich.
+
+In der Sammelkontrolle kann HR ausdrücklich bestätigen, dass bei reinen
+Änderungen von Namen, Anrede, Kontaktdaten, BG, Funktion, Bewilligungen oder einer
+OE-Bezeichnung keine weitere Gesprächs- und Formulararbeit nötig ist. Nur diese
+Folgeprüfungen werden mit Audit abgeschlossen. Neue oder fehlende Anstellungen,
+neue Personen, Statuswechsel sowie Änderungen der Führungskraft oder von
+Eintritt, Austritt und Probezeitende bleiben zur gesonderten Prüfung offen. Ohne
+die Sammelbestätigung bleibt das bisherige Verfahren bestehen. Bestehende
+Gesprächsaufträge und Formularzuordnungen werden dabei nicht geändert.
+
+Fehlende Personen sind separat auswählbar. Nach Prüfung des Exportumfangs, einer
+Kontrollansicht, Begründung und ausdrücklicher Bestätigung kann HR die gewählte
+Teilmenge als nicht mehr im aktuellen Bestand bestätigen. Die App setzt nur diese
+Personen und deren Anstellungen inaktiv. Sie setzt kein Austrittsdatum und löscht
+keine Personen, Gespräche, Pflichten, Unterlagen oder Rückläufe. Datum und Quelle
+der Bestätigung werden protokolliert; das letzte Übernahmedatum wird als solches
+gezeigt und nicht als SAP-Austrittsdatum interpretiert. Bestehende Gesprächsfolgen
+bleiben offen; eine neue Jahresplanung lässt bestätigte inaktive Personen aus.
+
+Die Aktion prüft Auswahl, Revision, Quellenintegrität sowie den aktuellen
+Stammdaten- und Gesprächskontext gemeinsam in einer Transaktion. Ein geänderter
+oder durch neuere Vorschauen abgelöster Eintrag blockiert die gesamte betreffende
+Auswahl. Bereits inaktive Personen werden beim nächsten Export nicht wieder als
+offene Datenentscheidung vorgelegt; sie bleiben in der Fehlenden-Ansicht sichtbar.
+Eine spätere vollständige SAP-Momentaufnahme mit erneut enthaltener Person kann
+nach Prüfung wieder regulär übernommen werden.

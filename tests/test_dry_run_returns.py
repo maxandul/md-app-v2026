@@ -1,4 +1,5 @@
 """Dry run on an invented stock: read-only, complete, and free of personal data."""
+from collections import Counter
 import contextlib
 import csv
 import hashlib
@@ -7,14 +8,16 @@ import json
 import sqlite3
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from reportlab.pdfgen import canvas
 
 from scripts import dry_run_returns as dry_run
 from tests import test_goal_workflow as workflow_fixtures
 from tests.e2_pdf_factory import form_pdf
-from tests.test_return_rules import scan_pdf
+from tests.test_return_rules import SCAN_HEADER, scan_pdf
 from tests.test_word_feedback import feedback_pdf
+from webapp.adapters import windows_ocr
 from webapp.db import close_db
 from webapp.services.word_pdf_imports import stage_pdf
 
@@ -22,6 +25,56 @@ FORBIDDEN_IN_SUMMARY = ('Rufname', 'Nachname', 'Testperson', 'Testführung', '11
                         'Rueckblick_', 'Ausblick_', 'Unterlagen_', 'NUR_LOKAL', 'Scan_', 'Feedback_', 'Briefkopf',
                         'Geburtsdatum')
 KIND_LINE = 'Mitarbeitenden-Dialog (MD) - Rückblick'
+
+
+class StandInWindowsError(OSError):
+    winerror = -2147024891  # E_ACCESSDENIED
+
+
+def failing_windows_call():
+    raise StandInWindowsError('Zugriff verweigert für Rufname9 Nachname9')
+
+
+class StandInOcr:
+    """Answers like ``WindowsOcr`` with given text per file content; reads no image."""
+
+    max_pages = 10
+
+    def __init__(self, texts: dict[str, str], *, failing=(), available=True):
+        self.texts = texts
+        self.failing = set(failing)
+        self.available = available
+        self.read = []
+
+    def availability(self):
+        if not self.available:
+            return windows_ocr.Availability(windows_ocr.NOT_WINDOWS)
+        return windows_ocr.Availability(windows_ocr.AVAILABLE, language_tag='de-CH',
+                                        installed_languages=('de-CH', 'en-US'), max_image_dimension=10000)
+
+    def long_side(self):
+        return 3508
+
+    def self_test(self, checks):
+        text = windows_ocr.self_test_text()
+        return windows_ocr.SelfTestResult(True, 20, 20, {name: check(text) for name, check in checks.items()}, 0.4)
+
+    def read_pdf(self, path):
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        self.read.append(digest)
+        if digest in self.failing:
+            try:
+                failing_windows_call()
+            except OSError as error:
+                page = windows_ocr.PageReading(0, seconds=0.1, error=error, stage='recognize')
+                return windows_ocr.DocumentReading(1, (page,), 0.1)
+        page = windows_ocr.PageReading(0, self.texts.get(digest, ''), 0.3)
+        return windows_ocr.DocumentReading(2, (page,), 0.3)
+
+
+def without_run_details(summary: str) -> str:
+    """The summary without creation time and duration, which differ between runs."""
+    return '\n'.join(line for line in summary.splitlines() if not line.startswith(('Erstellt am:', 'Laufzeit:')))
 
 
 def snapshot(root: Path, *, skip: Path) -> dict[str, str]:
@@ -227,6 +280,168 @@ class DryRunReturnsTest(unittest.TestCase):
         self.assertIn('Feedback                   2       0       2', summary)
         details = result.details_path.read_text(encoding='utf-8-sig')
         self.assertIn('andere Führungskraft', details)
+
+    def ocr_stand_in(self, *, available=True):
+        """OCR texts for the scans of ``add_scan_and_feedback_cases``."""
+        texts = {
+            # Textless scan: complete form head with rating -> accepted.
+            'scan': SCAN_HEADER + ['Der Gesamteindruck ist: Gut'],
+            # Textless scan: number readable, printed name not in form pattern.
+            'textless_named': [KIND_LINE, 'Mitarbeiterin Rufname3 Nachname3 PN: 111113'],
+            # Scan whose person was unreadable: OCR finds an unknown number.
+            'name_missing': [KIND_LINE, 'Name: Rufname3 Nachname3 PN: 999999'],
+            # 'pn_missing' gets no text at all.
+        }
+        by_digest = {self.item(key)['sha256']: '\n'.join(lines) for key, lines in texts.items()}
+        failing = [self.item('no_form')['sha256']]
+        return StandInOcr(by_digest, failing=failing, available=available)
+
+    def run_with_ocr(self, reader):
+        return dry_run.run(self.database, self.storage, self.output, progress=lambda text: None, ocr=reader)
+
+    def test_ocr_text_is_evaluated_like_a_scanner_text_layer(self):
+        self.add_scan_and_feedback_cases()
+        self.hr_import('scan', '2025-111116-111113', {'document_kind': 'review', 'pn': '111113', 'rating': 'C'})
+        reader = self.ocr_stand_in()
+        self.close_app_database()
+        result = self.run_with_ocr(reader)
+        by_id = {entry.import_id: entry for entry in result.entries}
+        # Outcomes without OCR stay as they were.
+        self.assertEqual(by_id[self.ids['scan']].decision.reason, 'scan_no_text')
+        after = {key: by_id[self.ids[key]].ocr for key in ('scan', 'textless_named', 'no_form', 'name_missing',
+                                                           'pn_missing')}
+        self.assertEqual({key: (value.group, value.status) for key, value in after.items()}, {
+            'scan': ('textless', 'read'),
+            'textless_named': ('textless', 'read'),
+            'no_form': ('textless', 'failed'),
+            'name_missing': ('identity', 'read'),
+            'pn_missing': ('identity', 'read'),
+        })
+        decisions = {key: (value.decision.outcome, value.decision.reason, value.decision.detail)
+                     for key, value in after.items() if value.decision}
+        self.assertEqual(decisions, {
+            'scan': ('accepted', 'accepted_rating', ''),
+            'textless_named': ('scan_unreadable', 'scan_identity_unreadable', 'scan_name_missing'),
+            'name_missing': ('scan_unreadable', 'scan_identity_unreadable', 'scan_pn_unknown'),
+            'pn_missing': ('scan_unreadable', 'scan_no_text', ''),
+        })
+        self.assertEqual((after['scan'].decision.source, after['scan'].decision.rating), ('scan_readable', 'C'))
+        self.assertEqual(after['scan'].decision.case_id, '2025-111116-111113')
+        self.assertIsNone(after['no_form'].decision)
+        self.assertRegex(after['no_form'].diagnoses[0],
+                         r'^Seite \[recognize\]: StandInWindowsError in \w+\.py:\w+:\d+ HRESULT 0x80070005$')
+        # Only scans of the two groups are read; digital PDFs and other scans are not.
+        self.assertEqual(len(reader.read), 5)
+        self.assertIsNone(by_id[self.ids['accepted']].ocr)
+        summary = result.summary_path.read_text(encoding='utf-8')
+        section = summary[summary.index('11. Messung'):]
+        self.assertIn('OCR verfügbar                      ja [available]', section)
+        self.assertIn('OCR-Sprache                        de-CH', section)
+        self.assertIn('Selbsttest                         bestanden (Wörter erkannt 20 von 20, 0.4 s)', section)
+        self.assertIn('Dokumentart ja, Personalnummer ja, Name ja, Zeitraum ja, Beurteilung ja', section)
+        self.assertIn('Scans in der Messung                                      3          2       5', section)
+        self.assertIn('  technischer Abbruch (kein Text gelesen)                 1          0       1', section)
+        self.assertIn('Seiten nicht gelesen (Obergrenze)                         2          2       4', section)
+        self.assertIn('scan_no_text                       1       0       0       1       0       0       0       2',
+                      section)
+        self.assertIn('Angen. [accepted_rating]                                  1          0       1', section)
+        self.assertIn('  davon [scan_pn_unknown]                                 0          1       1', section)
+        self.assertIn('Durch OCR «Angenommen»                                    1          0       1', section)
+        self.assertIn('Scans angenommen ohne OCR                             0 von 5    0.0 %', section)
+        self.assertIn('Scans angenommen mit OCR                              1 von 5   20.0 %', section)
+        self.assertIn('OCR wählt gleichen Gesprächsteil                      1  100.0 %', section)
+        self.assertIn('Gesamtbeurteilung (Rückblick): verglichen 1, gleich 1, abweichend 0', section)
+        # Rule (a) finds the person in the OCR text; the file name names someone else.
+        self.assertIn('scan_name_missing                                  1     1     0       1      0', section)
+        self.assertIn('     1  Seite [recognize]: StandInWindowsError in ', section)
+        rows = list(csv.reader(io.StringIO(result.details_path.read_text(encoding='utf-8-sig')), delimiter=';'))
+        values = {int(row[0]): dict(zip(rows[1], row)) for row in rows[2:]}
+        scan_row = values[self.ids['scan']]
+        self.assertEqual((scan_row['Ausgang'], scan_row['Ausgang nach OCR'], scan_row['Grundcode nach OCR'],
+                          scan_row['Beurteilung/Entscheid nach OCR']),
+                         ('Scan nicht lesbar', 'Angenommen', 'accepted_rating', 'C'))
+        self.assertEqual(values[self.ids['textless_named']]['Untercode nach OCR'], 'scan_name_missing')
+        self.assertEqual(values[self.ids['accepted']]['Ausgang nach OCR'], '')
+
+    def test_ocr_section_contains_no_names_numbers_file_names_or_recognised_text(self):
+        self.add_scan_and_feedback_cases()
+        filenames = [row[0] for row in self.db.execute('SELECT original_filename FROM word_pdf_imports')]
+        reader = self.ocr_stand_in()
+        self.close_app_database()
+        result = self.run_with_ocr(reader)
+        summary = result.summary_path.read_text(encoding='utf-8')
+        details = result.details_path.read_text(encoding='utf-8-sig')
+        self.assertIn('11. Messung', summary)
+        recognised = [*SCAN_HEADER, 'Gesamteindruck', 'Mitarbeiterin', '999999', 'Zugriff verweigert', 'Rufname9',
+                      'Erika', 'Beispiel', '4711']
+        for forbidden in (*FORBIDDEN_IN_SUMMARY, *filenames, *recognised, str(self.root), self.root.name):
+            self.assertNotIn(forbidden, summary)
+        # The local list names files, but never holds recognised text either.
+        for text in recognised:
+            self.assertNotIn(text, details)
+
+    def test_without_ocr_option_the_summary_is_unchanged_and_with_it_only_extended(self):
+        self.add_scan_and_feedback_cases()
+        reader = self.ocr_stand_in()
+        self.close_app_database()
+        plain = self.run_dry()
+        # A separate folder: both runs may fall into the same second (same file names).
+        measured = dry_run.run(self.database, self.storage, self.root / 'trockenlauf_ocr',
+                               progress=lambda text: None, ocr=reader)
+        plain_summary = without_run_details(plain.summary_path.read_text(encoding='utf-8'))
+        ocr_summary = without_run_details(measured.summary_path.read_text(encoding='utf-8'))
+        self.assertNotIn('11. Messung', plain_summary)
+        self.assertNotIn('OCR', plain.details_path.read_text(encoding='utf-8-sig').splitlines()[1])
+        before, _section = ocr_summary.split('\n\n11. Messung', 1)
+        self.assertEqual(before, plain_summary.removesuffix('\n\nEnde der Zusammenfassung.'))
+        self.assertEqual([entry.decision for entry in measured.entries], [entry.decision for entry in plain.entries])
+
+    def test_unavailable_ocr_is_reported_and_reads_nothing(self):
+        self.add_scan_and_feedback_cases()
+        reader = self.ocr_stand_in(available=False)
+        self.close_app_database()
+        before = snapshot(self.root, skip=self.output)
+        result = self.run_with_ocr(reader)
+        self.assertEqual(reader.read, [])
+        self.assertEqual(snapshot(self.root, skip=self.output), before)
+        summary = result.summary_path.read_text(encoding='utf-8')
+        self.assertIn('OCR verfügbar                      nein [not_windows]', summary)
+        self.assertIn('Selbsttest                         nicht ausgeführt', summary)
+        self.assertIn('  nicht versucht: OCR nicht verfügbar                     3          2       5', summary)
+
+    def test_ocr_measurement_stays_read_only(self):
+        self.add_scan_and_feedback_cases()
+        reader = self.ocr_stand_in()
+        self.close_app_database()
+        before = snapshot(self.root, skip=self.output)
+        self.run_with_ocr(reader)
+        self.assertEqual(snapshot(self.root, skip=self.output), before)
+        self.assertEqual(len(list(self.output.iterdir())), 2)
+
+    def test_repeated_technical_failures_end_the_measurement_early(self):
+        self.add_scan_and_feedback_cases()
+        reader = self.ocr_stand_in()
+        reader.failing = {self.item(key)['sha256'] for key in self.ids}
+        self.close_app_database()
+        with mock.patch.object(dry_run, 'MAX_OCR_FAILURES_IN_ROW', 2):
+            result = self.run_with_ocr(reader)
+        self.assertEqual(len(reader.read), 2)
+        states = Counter(entry.ocr.status for entry in result.entries if entry.ocr)
+        self.assertEqual(states, Counter({'failed': 2, 'stopped': 3}))
+        self.assertIn('ACHTUNG: Messung nach 2 technischen Abbrüchen in Folge beendet.',
+                      result.summary_path.read_text(encoding='utf-8'))
+
+    def test_command_line_ocr_option_uses_the_windows_adapter(self):
+        self.close_app_database()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = dry_run.main(['--database', str(self.database), '--storage', str(self.storage),
+                                 '--output', str(self.output), '--ocr'])
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertIn('OCR-Messung: eingeschaltet', output.getvalue())
+        summary = next(self.output.glob('Trockenlauf_Zusammenfassung_*.txt')).read_text(encoding='utf-8')
+        # This test runs on Linux: the real adapter reports itself as not available.
+        self.assertIn('OCR verfügbar                      nein [not_windows]', summary)
 
     def test_database_and_files_outside_the_output_folder_stay_unchanged(self):
         self.close_app_database()

@@ -29,10 +29,10 @@ def is_feedback(text, filename=''):
                 or 'feedback' in filename.casefold())
 
 
-def inspect_feedback(path, filename=''):
+def inspect_feedback(path, filename='', *, recognised_text=None):
     from .pdf_cells import read_cells
     from .word_pdf import _field_text
-    inspection = inspect_pdf(path)
+    inspection = inspect_pdf(path, recognised_text=recognised_text)
     flat = re.sub(r'\s+', ' ', inspection.text)
     candidates = set(re.findall(r'(?:Personalnummer\s+Vorgesetzte/r|PN\s+VG)\s*:\s*(\d+)\b', flat, re.I))
     if inspection.data.get('document','').upper() == 'FEEDBACK':

@@ -1,0 +1,14 @@
+# Optional: Windows-OCR fuer die Messung im Trockenlauf (MD-Trockenlauf-OCR.bat).
+# Nur unter Windows; die App selbst braucht diese Pakete nicht.
+# PyWinRT 4.x: winrt-runtime plus je ein Paket pro WinRT-Namensraum.
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Data.Pdf==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Media.Ocr==4!10.0.28000.3231; sys_platform == "win32"
+# Abhaengigkeit von winrt-runtime; nicht exakt fixiert, damit eine bereits
+# installierte neuere Fassung nicht zurueckgestuft wird.
+typing_extensions>=4.13,<5; sys_platform == "win32"

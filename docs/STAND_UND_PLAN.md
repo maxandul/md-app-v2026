@@ -267,6 +267,35 @@ Trockenlauf denselben Gesprächsteil wählt wie HR und wie oft einen anderen.
 - *Gesprächsteil neu anlegen:* Ein Rückblick ohne bestehenden Gesprächsteil gilt als
   angenommen, wenn genau eine Anstellung passt.
 
+**Ergebnis des ersten Trockenlaufs (13. Dezember 2026, kleine Stichprobe, zur Hälfte
+Feedback).**
+
+- Digitale PDFs: 96 % ohne Handlung angenommen. Keine Nachforderung wegen nicht
+  erkannter Beurteilung, kein Fall «andere Führungskraft». Die beiden als möglicherweise
+  zu streng markierten Regeln kosten in der Stichprobe nichts.
+- Vergleich mit den Handentscheiden: gleicher Gesprächsteil und gleiche Beurteilung in
+  allen verglichenen Fällen, keine Fehlzuordnung. Die Vergleichsbasis ist mit sechs
+  Fällen zu klein für eine belastbare Aussage.
+- Scans: praktisch nie angenommen (2 %). Vier von fünf Scans haben gar keine Textebene.
+- Probezeitrückblicke über den Jahreswechsel fielen wegen einer Lücke in der Regel
+  immer auf «Zuordnen»; das ist behoben.
+
+**Folgerung.** Phase 1 startet für digitale PDFs wie geplant. Für Scans gilt:
+
+- Die Führungskräfte scannen an beliebigen Geräten; eine Umstellung der Scanner ist
+  nicht möglich. Im echten Durchlauf wird ein deutlich kleinerer Scan-Anteil erwartet
+  als in der Stichprobe.
+- Gewählter Weg: lokale Texterkennung mit der in Windows eingebauten OCR
+  (`webapp/adapters/windows_ocr.py`, Pakete in `requirements-ocr.txt`). Sie läuft
+  offline. Die App braucht die Pakete nicht, solange die Texterkennung nur gemessen wird.
+- [ ] **OCR-Messung am Arbeitsplatz:** `MD-Trockenlauf-OCR.bat` liest die Scans ohne
+      verwertbaren Text mit Windows-OCR, wendet dieselben Regeln an und berichtet in
+      Abschnitt 11 der Zusammenfassung nur Zahlen. Der Code ist unter Windows noch nie
+      gelaufen; ein eingebauter Selbsttest zeigt, ob die Erkennung überhaupt arbeitet.
+- [ ] Nach der Messung entscheiden: Texterkennung in den Einlesevorgang einbauen, oder
+      ergänzend einen maschinenlesbaren Code je Person und Gesprächsteil auf das
+      Formular drucken. Handschriftliche Angaben liest keine der beiden Lösungen.
+
 ### Phase 2 – Erinnern und SAP-Datei
 
 - [ ] Seite «Heute»: «Zu entscheiden» getrennt von «Wir warten auf Führungskräfte».

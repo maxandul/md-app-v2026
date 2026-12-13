@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from webapp.adapters.windows_ocr import Availability, SelfTestResult  # noqa: E402
 from webapp.services import return_rules as rules  # noqa: E402
+from webapp.services.word_pdf import parse_word_pdf_text  # noqa: E402
 from webapp.services.word_pdf_imports import analyse_pdf  # noqa: E402
 
 OUTPUT_FOLDER = 'trockenlauf'
@@ -78,6 +80,23 @@ SCAN_REASON_COLUMNS = (
     ('', 'Übrige'),
 )
 NAME_SPELLING = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue'})
+# OCR measurement: groups of scans read again with Windows-OCR (reason codes).
+OCR_GROUPS = {
+    'textless': ('scan_no_text', 'scan_no_form'),
+    'identity': ('scan_identity_unreadable',),
+}
+OCR_GROUP_COLUMNS = {'textless': 'OhneTxt+MD', 'identity': 'Person'}
+OCR_STATES = {
+    'read': 'gelesen',
+    'failed': 'technischer Abbruch (kein Text gelesen)',
+    'original_missing': 'nicht versucht: Original fehlt',
+    'file_changed': 'nicht versucht: Original verändert',
+    'unavailable': 'nicht versucht: OCR nicht verfügbar',
+    'stopped': 'nicht versucht: Messung vorzeitig beendet',
+}
+# The OCR phase stops after this many scans in a row without any read page.
+MAX_OCR_FAILURES_IN_ROW = 5
+SKEW_DEGREES = 1.0
 
 
 class DryRunError(Exception):
@@ -103,6 +122,42 @@ class ScanInsight:
     filename_name_matches: bool = False
 
 
+@dataclass(frozen=True)
+class OcrMeasurement:
+    """What Windows-OCR changed for one scan. Holds no recognised text."""
+
+    group: str
+    status: str
+    page_count: int = 0
+    pages_read: int = 0
+    pages_failed: int = 0
+    pages_skipped: int = 0
+    page_seconds: tuple[float, ...] = ()
+    skewed_pages: int = 0
+    seconds: float = 0.0
+    text_length: int = 0
+    # Decision of the OCR text alone, before the rules between returns.
+    raw_decision: rules.Decision | None = None
+    # Decision after the rules between returns (set once all scans are read).
+    decision: rules.Decision | None = None
+    insight: ScanInsight | None = None
+    diagnoses: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class OcrRun:
+    """Overall facts of the OCR measurement, for the summary."""
+
+    availability: Availability
+    self_test: SelfTestResult | None
+    max_pages: int
+    long_side: int
+    seconds: float
+    stopped_early: bool
+    changed_others: int
+    scans_accepted_after: int
+
+
 @dataclass
 class Entry:
     import_id: int
@@ -117,6 +172,7 @@ class Entry:
     scan: ScanInsight | None = None
     hr_feedback_manager_pn: str = ''
     hr_feedback_cycle_id: int | None = None
+    ocr: OcrMeasurement | None = None
 
 
 @dataclass
@@ -425,7 +481,8 @@ def percent(part: int, total: int) -> str:
     return f'{part / total * 100:5.1f} %' if total else '    – '
 
 
-def build_summary(entries: list[Entry], *, pairs: int, extra_counts: dict, header: dict) -> str:
+def build_summary(entries: list[Entry], *, pairs: int, extra_counts: dict, header: dict,
+                  ocr_run: OcrRun | None = None) -> str:
     total = len(entries)
     decisions = [entry.decision for entry in entries]
     outcome_counts = Counter(decision.outcome for decision in decisions)
@@ -557,6 +614,8 @@ def build_summary(entries: list[Entry], *, pairs: int, extra_counts: dict, heade
     if not diagnosis_counts:
         lines.append('     –  keine')
     lines += scan_section(entries)
+    if ocr_run is not None:
+        lines += ocr_section(entries, ocr_run)
     lines += ['', 'Ende der Zusammenfassung.', '']
     return '\n'.join(lines)
 
@@ -632,13 +691,334 @@ def scan_section(entries: list[Entry]) -> list[str]:
     return lines
 
 
+# --- OCR measurement -------------------------------------------------------
+
+
+def ocr_group(decision: rules.Decision) -> str:
+    """The OCR group of a scan, or '' when it is not read again."""
+    for group, reasons in OCR_GROUPS.items():
+        if decision.reason in reasons:
+            return group
+    return ''
+
+
+def ocr_diagnosis(error: BaseException) -> str:
+    """Like ``diagnosis_of``, plus fixed codes: the HRESULT of a Windows error
+    and the name of a missing module."""
+    diagnosis = diagnosis_of(error)
+    code = getattr(error, 'winerror', None)
+    if isinstance(error, OSError) and isinstance(code, int) and code:
+        diagnosis += f' HRESULT 0x{code & 0xFFFFFFFF:08X}'
+    if isinstance(error, ImportError) and error.name:
+        diagnosis += f' Modul {error.name}'
+    return diagnosis
+
+
+def _self_test_names(text: str) -> set[str]:
+    return {' '.join(re.findall(r'\w+', name.casefold())) for name in re.findall(rules.NAME_PATTERN, text, re.I)}
+
+
+def _self_test_ratings(text: str) -> list[str]:
+    return re.findall(rules.SCAN_RATING_PATTERN, ' '.join(text.split()), re.I)
+
+
+def _self_test_data(text: str) -> dict:
+    return parse_word_pdf_text(text)['data']
+
+
+# Checks of the self test: the same patterns the rules use, on the invented
+# probe text of the adapter. Only "ja"/"nein" is reported.
+SELF_TEST_CHECKS = {
+    'Dokumentart': lambda text: _self_test_data(text).get('document_kind') == 'review',
+    'Personalnummer': lambda text: _self_test_data(text).get('pn') == '4711',
+    'Name': lambda text: _self_test_names(text) == {'erika beispiel'},
+    'Zeitraum': lambda text: (_self_test_data(text).get('period_start'),
+                              _self_test_data(text).get('period_end')) == ('2025-01-01', '2025-12-31'),
+    'Beurteilung': lambda text: [rating.casefold() for rating in _self_test_ratings(text)] == ['sehr gut'],
+}
+
+
+def read_scan_with_ocr(db, reader, row, group: str, finder: OriginalFinder, people: PersonIndex) -> OcrMeasurement:
+    """Read one stored scan with OCR and evaluate the text like a scanner text layer."""
+    path = finder.find(row['stored_path'] or '')
+    if path is None:
+        return OcrMeasurement(group, 'original_missing')
+    try:
+        if file_digest(path) != row['sha256']:
+            return OcrMeasurement(group, 'file_changed')
+        reading = reader.read_pdf(path)
+    except Exception as error:
+        return OcrMeasurement(group, 'failed', diagnoses=('Dokument lesen: ' + ocr_diagnosis(error),))
+    if reading.error is not None:
+        return OcrMeasurement(group, 'failed', seconds=reading.seconds,
+                              diagnoses=(f'Dokument [{reading.stage}]: {ocr_diagnosis(reading.error)}',))
+    diagnoses = [f'Seite [{page.stage}]: {ocr_diagnosis(page.error)}'
+                 for page in reading.pages if page.error is not None]
+    facts = {
+        'page_count': reading.page_count,
+        'pages_read': reading.pages_read,
+        'pages_failed': reading.pages_failed,
+        'pages_skipped': reading.pages_skipped,
+        'page_seconds': tuple(page.seconds for page in reading.pages),
+        'skewed_pages': sum(1 for page in reading.pages
+                            if page.text_angle is not None and abs(page.text_angle) > SKEW_DEGREES),
+        'seconds': reading.seconds,
+        'text_length': len(' '.join(reading.text.replace('\u00ad', '').split())),
+    }
+    if reading.pages and not reading.pages_read:
+        return OcrMeasurement(group, 'failed', diagnoses=tuple(diagnoses), **facts)
+    filename = row['original_filename'] or ''
+    parsed = None
+    try:
+        parsed = analyse_pdf(db, path, filename=filename, recognised_text=reading.text)
+        decision = rules.evaluate(db, parsed, sha256=row['sha256'])
+    except Exception as error:
+        decision = rules.decide('evaluation_error', document_type=_document_type_of(parsed), sha256=row['sha256'])
+        diagnoses.append('Auswertung: ' + ocr_diagnosis(error))
+    insight = scan_insight(people, parsed, filename)
+    return OcrMeasurement(group, 'read', raw_decision=decision, insight=insight, diagnoses=tuple(diagnoses), **facts)
+
+
+def measure_ocr(db, reader, rows, entries: list[Entry], raw_decisions: list[rules.Decision], existing,
+                finder: OriginalFinder, people: PersonIndex, *, progress) -> tuple[list[Entry], OcrRun]:
+    """Read the selected scans with OCR and decide again; outcomes without OCR stay as they are."""
+    started = time.monotonic()
+    availability = reader.availability()
+    self_test = None
+    if availability.available:
+        progress(f'Windows-OCR verfügbar (Sprache {availability.language_tag}). Selbsttest läuft ...')
+        self_test = reader.self_test(SELF_TEST_CHECKS)
+        progress('Selbsttest ' + ('bestanden.' if self_test.passed else 'NICHT bestanden.'))
+    else:
+        progress(f'Windows-OCR nicht verfügbar [{availability.code}].')
+    targets = [(index, group) for index, entry in enumerate(entries) if (group := ocr_group(entry.decision))]
+    measurements: dict[int, OcrMeasurement] = {}
+    after_raw = list(raw_decisions)
+    failures_in_row = 0
+    stopped = False
+    if availability.available:
+        progress(f'{len(targets)} Scans werden mit OCR gelesen ...')
+    for number, (index, group) in enumerate(targets, 1):
+        if not availability.available:
+            measurement = OcrMeasurement(group, 'unavailable')
+        elif stopped:
+            measurement = OcrMeasurement(group, 'stopped')
+        else:
+            measurement = read_scan_with_ocr(db, reader, rows[index], group, finder, people)
+            failures_in_row = failures_in_row + 1 if measurement.status == 'failed' else 0
+            stopped = failures_in_row >= MAX_OCR_FAILURES_IN_ROW
+            progress(f'  OCR {number:4d} / {len(targets)}: {measurement.pages_read} Seiten gelesen, '
+                     f'{measurement.seconds:.1f} s')
+            if stopped:
+                progress(f'  OCR-Messung nach {MAX_OCR_FAILURES_IN_ROW} technischen Abbrüchen in Folge beendet.')
+        if measurement.raw_decision is not None:
+            after_raw[index] = measurement.raw_decision
+        measurements[index] = measurement
+    after, _pairs = rules.resolve_batch(after_raw, existing)
+    updated = list(entries)
+    for index, measurement in measurements.items():
+        decision = after[index] if measurement.raw_decision is not None else None
+        updated[index] = replace(entries[index], ocr=replace(measurement, decision=decision))
+    changed_others = sum(1 for index, entry in enumerate(entries)
+                         if index not in measurements and _outcome_key(entry.decision) != _outcome_key(after[index]))
+    scans_accepted_after = sum(1 for index, entry in enumerate(entries)
+                               if entry.decision.source in SCAN_SOURCES and after[index].outcome == rules.ACCEPTED)
+    run_facts = OcrRun(availability=availability, self_test=self_test, max_pages=getattr(reader, 'max_pages', 0),
+                       long_side=reader.long_side() if availability.available else 0,
+                       seconds=time.monotonic() - started, stopped_early=stopped,
+                       changed_others=changed_others, scans_accepted_after=scans_accepted_after)
+    return updated, run_facts
+
+
+def _outcome_key(decision: rules.Decision) -> tuple[str, str, str]:
+    return decision.outcome, decision.reason, decision.detail
+
+
+def _ocr_after_entry(entry: Entry) -> Entry:
+    """The entry as it would be with the OCR decision and the OCR text insight."""
+    return replace(entry, decision=entry.ocr.decision, scan=entry.ocr.insight)
+
+
+def _group_row(label: str, groups: dict[str, list], value) -> str:
+    counts = [value(groups[group]) for group in OCR_GROUPS]
+    return f'{label:<48}' + ''.join(f'{count:>11d}' for count in counts) + f'{sum(counts):>8d}'
+
+
+def _seconds(value: float) -> str:
+    return f'{value:.1f} s'
+
+
+def ocr_section(entries: list[Entry], run_facts: OcrRun) -> list[str]:
+    """Counts only: availability, self test, effort and outcomes after OCR."""
+    availability = run_facts.availability
+    self_test = run_facts.self_test
+    measured = [entry for entry in entries if entry.ocr is not None]
+    groups = {group: [entry for entry in measured if entry.ocr.group == group] for group in OCR_GROUPS}
+    read = {group: [entry for entry in members if entry.ocr.status == 'read'] for group, members in groups.items()}
+    lines = ['', '11. Messung: Texterkennung mit Windows-OCR', '-' * 42,
+             'Nur zur Information: Die Abschnitte 1 bis 10 gelten ohne OCR. Hier steht, was',
+             'die in Windows eingebaute Texterkennung bei Scans ohne verwertbaren Text',
+             '(OhneTxt, OhneMD) und bei Scans mit nicht sicher lesbarer Person (Person)',
+             'ergeben würde, nach denselben Regeln. Erkannter Text wird nicht gespeichert.',
+             '',
+             f"{'OCR verfügbar':<34} {'ja' if availability.available else 'nein'} [{availability.code}]"]
+    if availability.error is not None:
+        lines.append(f"{'  Ursache':<34} {ocr_diagnosis(availability.error)}")
+    lines += [f"{'OCR-Sprache':<34} {availability.language_tag or '–'}",
+              f"{'Installierte OCR-Sprachen':<34} {', '.join(availability.installed_languages) or '–'}",
+              f"{'Grösste Bildkante der OCR':<34} {availability.max_image_dimension or '–'} Pixel",
+              f"{'Gerenderte Bildkante (lange Seite)':<34} {run_facts.long_side or '–'} Pixel",
+              f"{'Obergrenze Seiten je Dokument':<34} {run_facts.max_pages}"]
+    if self_test is None:
+        lines.append(f"{'Selbsttest':<34} nicht ausgeführt")
+    else:
+        verdict = 'bestanden' if self_test.passed else 'NICHT bestanden'
+        lines.append(f"{'Selbsttest':<34} {verdict} (Wörter erkannt {self_test.found_words} von "
+                     f"{self_test.expected_words}, {_seconds(self_test.seconds)})")
+        if self_test.checks:
+            checks = ', '.join(f"{name} {'ja' if passed else 'nein'}" for name, passed in self_test.checks.items())
+            lines.append(f'  Formularmuster im Testtext erkannt: {checks}')
+        if self_test.error is not None:
+            lines.append(f'  Abbruch im Selbsttest [{self_test.stage}]: {ocr_diagnosis(self_test.error)}')
+
+    header = f"{'':<48}" + ''.join(f'{OCR_GROUP_COLUMNS[group]:>11}' for group in OCR_GROUPS) + f"{'Total':>8}"
+    lines += ['', 'Umfang und Dauer', header,
+              _group_row('Scans in der Messung', groups, len)]
+    for status, label in OCR_STATES.items():
+        lines.append(_group_row('  ' + label, groups,
+                                lambda members, status=status: sum(entry.ocr.status == status for entry in members)))
+    lines += [_group_row('Seiten gelesen', groups, lambda members: sum(entry.ocr.pages_read for entry in members)),
+              _group_row('Seiten mit technischem Abbruch', groups,
+                         lambda members: sum(entry.ocr.pages_failed for entry in members)),
+              _group_row('Seiten nicht gelesen (Obergrenze)', groups,
+                         lambda members: sum(entry.ocr.pages_skipped for entry in members)),
+              _group_row(f'Seiten schräg erkannt (über {SKEW_DEGREES:.0f} Grad)', groups,
+                         lambda members: sum(entry.ocr.skewed_pages for entry in members))]
+    page_seconds = [seconds for entry in measured for seconds in entry.ocr.page_seconds]
+    ocr_seconds = sum(entry.ocr.seconds for entry in measured)
+    mean = sum(page_seconds) / len(page_seconds) if page_seconds else 0.0
+    longest = max(page_seconds, default=0.0)
+    lines += [f"{'Dauer der Messung gesamt':<48} {_seconds(run_facts.seconds):>10}",
+              f"{'  davon Lesen der Scans':<48} {_seconds(ocr_seconds):>10}",
+              f"{'Dauer je Seite (Mittel / Maximum)':<48} {_seconds(mean):>10} / {_seconds(longest)}"]
+    if run_facts.stopped_early:
+        lines.append(f'ACHTUNG: Messung nach {MAX_OCR_FAILURES_IN_ROW} technischen Abbrüchen in Folge beendet.')
+
+    lines += ['', 'Erkannter Text der gelesenen Scans (Zeichen, Leerraum zusammengefasst)', header]
+    for label, smallest, largest in TEXT_CLASSES:
+        lines.append(_group_row(label, read, lambda members, label=label: sum(
+            classify(entry.ocr.text_length, TEXT_CLASSES) == label for entry in members)))
+
+    columns = list(rules.OUTCOMES)
+    short = {rules.ACCEPTED: 'Angen.', rules.REQUEST: 'Nachf.', rules.ASSIGN: 'Zuord.',
+             rules.SCAN_UNREADABLE: 'ScanNL', rules.DUPLICATE: 'Dubl.', rules.NOT_MD: 'KeinMD',
+             rules.FILE_ERROR: 'Datei'}
+    all_read = [entry for members in read.values() for entry in members]
+    lines += ['', 'Ausgang vorher (ohne OCR) und nachher (mit OCR), gelesene Scans',
+              f"{'Grund vorher':<28}" + ''.join(f'{short[c]:>8}' for c in columns) + f"{'Total':>8}"]
+    for reasons in OCR_GROUPS.values():
+        for reason in reasons:
+            row = Counter(entry.ocr.decision.outcome for entry in all_read if entry.decision.reason == reason)
+            lines.append(f'{reason:<28}' + ''.join(f'{row[c]:>8d}' for c in columns) + f'{sum(row.values()):>8d}')
+    total_row = Counter(entry.ocr.decision.outcome for entry in all_read)
+    lines.append(f"{'Total':<28}" + ''.join(f'{total_row[c]:>8d}' for c in columns) + f'{sum(total_row.values()):>8d}')
+    lines.append('Abkürzungen wie in Abschnitt 3; Spalten OhneTxt+MD und Person wie in Abschnitt 10.')
+
+    lines += ['', 'Grund nach OCR, gelesene Scans', header]
+    after_reasons = Counter(entry.ocr.decision.reason for entry in all_read)
+    after_details = Counter(entry.ocr.decision.detail for entry in all_read if entry.ocr.decision.detail)
+    for reason, (outcome, _text) in rules.REASONS.items():
+        if not after_reasons[reason]:
+            continue
+        lines.append(_group_row(f'{short[outcome]:<7}[{reason}]', read, lambda members, reason=reason: sum(
+            entry.ocr.decision.reason == reason for entry in members)))
+        for detail, (parent, _detail_text) in rules.DETAILS.items():
+            if parent == reason and after_details[detail]:
+                lines.append(_group_row(f'  davon [{detail}]', read, lambda members, detail=detail: sum(
+                    entry.ocr.decision.detail == detail for entry in members)))
+    if not all_read:
+        lines.append('     –  keine gelesenen Scans')
+
+    scans = [entry for entry in entries if entry.decision.source in SCAN_SOURCES]
+    scans_before = sum(entry.decision.outcome == rules.ACCEPTED for entry in scans)
+    lines += ['', 'Wirkung',
+              _group_row('Durch OCR «Angenommen»', read, lambda members: sum(
+                  entry.ocr.decision.outcome == rules.ACCEPTED for entry in members)),
+              f"{'Scans angenommen ohne OCR':<48} {scans_before:6d} von {len(scans)}  "
+              f"{percent(scans_before, len(scans))}",
+              f"{'Scans angenommen mit OCR':<48} {run_facts.scans_accepted_after:6d} von {len(scans)}  "
+              f"{percent(run_facts.scans_accepted_after, len(scans))}",
+              f"{'Andere Eingänge mit anderem Ausgang (Paare usw.)':<48} {run_facts.changed_others:6d}"]
+
+    after_entries = [_ocr_after_entry(entry) for entry in all_read]
+    compared = [entry for entry in after_entries if comparison(entry)]
+    compare_counts = Counter(comparison(entry) for entry in compared)
+    lines += ['', 'Vergleich mit den Handentscheiden von HR (gelesene Scans, von HR übernommen)',
+              f"{'Verglichene Scans':<48} {len(compared):6d}"]
+    choices = {'same': 'gleichen Gesprächsteil', 'other': 'anderen Gesprächsteil', 'none': 'keinen Gesprächsteil'}
+    for key, label in choices.items():
+        share = percent(compare_counts[key], len(compared))
+        lines.append(f'{"OCR wählt " + label:<48} {compare_counts[key]:6d}  {share}')
+    for document_type, title in (('review', 'Gesamtbeurteilung (Rückblick)'),
+                                 ('probation_review', 'Entscheid (Probezeitrückblick)')):
+        rated = [entry for entry in compared if entry.hr_answer and entry.hr_document_type == document_type]
+        lines.append(f'{title}: {answer_comparison(rated)}')
+    feedback_compared = [entry for entry in after_entries if feedback_comparison(entry)]
+    feedback_same = sum(feedback_comparison(entry) == 'same' for entry in feedback_compared)
+    feedback_label = 'Feedback wie HR (Führungskraft und Durchlauf)'
+    lines.append(f'{feedback_label:<48} {feedback_same:6d} von {len(feedback_compared)}')
+
+    unreadable = [entry for entry in after_entries if entry.decision.reason == 'scan_identity_unreadable']
+    lines += ['', 'Nach OCR weiterhin «Person nicht sicher lesbar»: wäre die Person mit einer',
+              'gelockerten Regel eindeutig? Regeln (a) und (b) wie in Abschnitt 10, auf den OCR-Text.',
+              f"{'Untercode':<44}{'Anzahl':>8}{'(a)':>6}{'(b)':>6}{'a o. b':>8}{'a ≠ b':>7}"]
+    details = [detail for detail, (parent, _text) in rules.DETAILS.items() if parent == 'scan_identity_unreadable']
+    for detail in details:
+        lines.append(_rule_row(detail, [entry for entry in unreadable if entry.decision.detail == detail]))
+    alone = sum(entry.scan.ocr_candidate_alone for entry in unreadable)
+    lines += [_rule_row('Total', unreadable),
+              f"{'(a) ohne weitere Personalnummer aus dem Bestand im Text':<58} {alone:6d}"]
+
+    lines += ['', 'Technische Abbrüche der OCR (Schritt, Fehlertyp und Stelle im Programm,',
+              'ohne Meldungstext). Schritte: copy/load = PDF laden, page = Seite öffnen,',
+              'render = Seite als Bild, decode = Bild decodieren, recognize = Texterkennung,',
+              'result = Ergebnis übernehmen.']
+    diagnosis_counts = Counter(diagnosis for entry in measured for diagnosis in entry.ocr.diagnoses)
+    for diagnosis, count in diagnosis_counts.most_common():
+        lines.append(f'{count:6d}  {diagnosis}')
+    if not diagnosis_counts:
+        lines.append('     –  keine')
+    return lines
+
+
 def _csv_cell(value) -> str:
     text = str(value)
     # Keep Excel from interpreting a file name as a formula.
     return "'" + text if text[:1] in ('=', '+', '-', '@') else text
 
 
-def write_details(path: Path, entries: list[Entry]) -> None:
+OCR_DETAIL_COLUMNS = ['OCR: Gruppe', 'OCR: Stand', 'OCR: Seiten gelesen', 'OCR: Zeichen', 'Ausgang nach OCR',
+                      'Grund nach OCR', 'Grundcode nach OCR', 'Untercode nach OCR',
+                      'Beurteilung/Entscheid nach OCR', 'OCR: Technischer Abbruch']
+
+
+def _ocr_details(entry: Entry) -> list:
+    measurement = entry.ocr
+    if measurement is None:
+        return [''] * len(OCR_DETAIL_COLUMNS)
+    decision = measurement.decision
+    values = [OCR_GROUP_COLUMNS[measurement.group], OCR_STATES[measurement.status],
+              measurement.pages_read if measurement.status == 'read' else '',
+              measurement.text_length if measurement.status == 'read' else '']
+    if decision is None:
+        values += ['', '', '', '', '']
+    else:
+        values += [decision.outcome_text, decision.reason_text, decision.reason, decision.detail, decision.answer]
+    values.append(' | '.join(measurement.diagnoses))
+    return values
+
+
+def write_details(path: Path, entries: list[Entry], *, with_ocr: bool = False) -> None:
     with path.open('w', encoding='utf-8-sig', newline='') as stream:
         writer = csv.writer(stream, delimiter=';')
         writer.writerow(['NUR LOKAL - enthält Personendaten (Dateinamen). Nicht weitergeben, nicht per Mail versenden.'])
@@ -647,10 +1027,11 @@ def write_details(path: Path, entries: list[Entry]) -> None:
                          'Beurteilung/Entscheid Trockenlauf', 'Beurteilung/Entscheid HR', 'Vergleich Feedback mit HR',
                          'Scan: Zeichen', 'Scan: Seiten', 'Scan: Regel (a) eindeutig', 'Scan: Regel (b) eindeutig',
                          'Scan: Personalnummer im Dateinamen', 'Scan: Familienname im Dateinamen', 'Hinweis',
-                         'Technischer Abbruch'])
+                         'Technischer Abbruch'] + (OCR_DETAIL_COLUMNS if with_ocr else []))
         for entry in entries:
             decision = entry.decision
             scan = entry.scan
+            ocr_values = _ocr_details(entry) if with_ocr else []
             writer.writerow([_csv_cell(value) for value in (
                 entry.import_id, entry.filename, rules.DOCUMENT_TYPES[decision.document_type],
                 decision.outcome_text, decision.reason_text, decision.reason, decision.detail_text, decision.detail,
@@ -663,7 +1044,7 @@ def write_details(path: Path, entries: list[Entry]) -> None:
                 _yes_no(scan, scan and scan.ocr_candidate), _yes_no(scan, scan and scan.filename_candidate),
                 _yes_no(scan, scan and scan.filename_number_known), _yes_no(scan, scan and scan.filename_name_matches),
                 'Original fehlt; gespeicherte Auswertung verwendet' if entry.stored_analysis_used else '',
-                entry.diagnosis)])
+                entry.diagnosis, *ocr_values)])
 
 
 def _yes_no(present, value) -> str:
@@ -677,7 +1058,12 @@ def _file_state(path: Path) -> tuple[int, int]:
     return status.st_size, status.st_mtime_ns
 
 
-def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print) -> RunResult:
+def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print, ocr=None) -> RunResult:
+    """Evaluate every stored PDF return; with ``ocr`` also measure Windows-OCR on scans.
+
+    ``ocr`` is an object like ``webapp.adapters.windows_ocr.WindowsOcr``
+    (``availability``, ``self_test``, ``read_pdf``, ``long_side``).
+    """
     started = time.monotonic()
     before = _file_state(database)
     db = open_read_only(database)
@@ -706,8 +1092,13 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print)
                 progress(f'  {number:5d} / {total} ausgewertet')
         own_documents = [row['official_document_id'] for row in rows if row['official_document_id']]
         existing = rules.existing_documents(db, exclude_ids=own_documents)
-        resolved, pairs = rules.resolve_batch([entry.decision for entry in entries], existing)
+        raw_decisions = [entry.decision for entry in entries]
+        resolved, pairs = rules.resolve_batch(raw_decisions, existing)
         entries = [replace(entry, decision=decision) for entry, decision in zip(entries, resolved)]
+        ocr_run = None
+        if ocr is not None:
+            entries, ocr_run = measure_ocr(db, ocr, rows, entries, raw_decisions, existing, finder, people,
+                                           progress=progress)
         extra_counts = {
             'Word-Rückläufe (Word-Dateien)': count_table(db, 'hr_word_returns'),
             'Feedback-Importe (Datenblock)': count_table(db, 'feedback_submissions'),
@@ -727,9 +1118,9 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print)
     stamp = now.strftime('%Y%m%d_%H%M%S')
     summary_path = output_dir / f'Trockenlauf_Zusammenfassung_{stamp}.txt'
     details_path = output_dir / f'Trockenlauf_Details_NUR_LOKAL_{stamp}.csv'
-    summary_path.write_text(build_summary(entries, pairs=pairs, extra_counts=extra_counts, header=header),
-                            encoding='utf-8')
-    write_details(details_path, entries)
+    summary = build_summary(entries, pairs=pairs, extra_counts=extra_counts, header=header, ocr_run=ocr_run)
+    summary_path.write_text(summary, encoding='utf-8')
+    write_details(details_path, entries, with_ocr=ocr_run is not None)
     if warning:
         progress('ACHTUNG: ' + warning)
     return RunResult(summary_path, details_path, entries)
@@ -742,6 +1133,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument('--database', type=Path, default=None, help='Datenbankdatei (Standard: <Instanz>/md.sqlite3).')
     parser.add_argument('--storage', type=Path, default=None, help='Ablage der Originale (Standard: <Instanz>/data).')
     parser.add_argument('--output', type=Path, default=None, help='Ausgabeordner (Standard: <Instanz>/trockenlauf).')
+    parser.add_argument('--ocr', action='store_true',
+                        help='Scans ohne verwertbaren Text zusätzlich mit der Windows-OCR lesen (Messung).')
+    parser.add_argument('--ocr-max-pages', type=int, default=10,
+                        help='Höchstens so viele Seiten je Scan mit OCR lesen (Standard: 10).')
     return parser.parse_args(argv)
 
 
@@ -754,8 +1149,13 @@ def main(argv=None) -> int:
     print('MD-App Trockenlauf (nur lesend)', flush=True)
     print(f'Datenbank: {database}', flush=True)
     print(f'Ablage:    {storage}', flush=True)
+    reader = None
+    if args.ocr:
+        from webapp.adapters.windows_ocr import WindowsOcr
+        reader = WindowsOcr(max_pages=max(1, args.ocr_max_pages))
+        print('OCR-Messung: eingeschaltet', flush=True)
     try:
-        result = run(database, storage, output, progress=lambda text: print(text, flush=True))
+        result = run(database, storage, output, progress=lambda text: print(text, flush=True), ocr=reader)
     except DryRunError as exc:
         print(f'ABBRUCH: {exc}', flush=True)
         return 2

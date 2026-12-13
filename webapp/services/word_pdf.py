@@ -80,8 +80,9 @@ def merge_goal_continuations(goals):
     return merged
 
 
-def inspect_word_pdf(path: Path) -> dict:
-    inspection = inspect_pdf(path)
+def inspect_word_pdf(path: Path, *, recognised_text: str | None = None) -> dict:
+    """``recognised_text``: see ``documents.inspect_pdf``; None keeps the PDF's own text."""
+    inspection = inspect_pdf(path, recognised_text=recognised_text)
     result = parse_word_pdf_text(inspection.text, page_count=inspection.page_count)
     result.update(extract_form_content(path, result['data'].get('document_kind', ''), probation=result['data'].get('probation')=='ja'))
     for key in ('performance_goals', 'development_goals'):

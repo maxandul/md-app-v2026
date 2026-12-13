@@ -76,7 +76,14 @@ def _object(value: Any) -> Any:
     return value.get_object() if hasattr(value, "get_object") else value
 
 
-def inspect_pdf(path: Path) -> PdfInspection:
+def inspect_pdf(path: Path, *, recognised_text: str | None = None) -> PdfInspection:
+    """Read text, data block and Fill & Sign marks of a PDF.
+
+    ``recognised_text`` replaces the PDF's own text layer, e.g. with the text
+    a separate OCR recognised on an image-only scan. The data block is then
+    read from that text; page count and Fill & Sign marks stay those of the
+    file. Without it, nothing changes.
+    """
     try:
         reader = PdfReader(path)
     except Exception as exc:
@@ -99,7 +106,7 @@ def inspect_pdf(path: Path) -> PdfInspection:
 
     root = reader.trailer["/Root"]
     fill_sign_detected = bool(root.get("/ADBE_FillSignInfo")) or fill_sign_count > 0
-    text = "\n".join(texts)
+    text = "\n".join(texts) if recognised_text is None else recognised_text
     return PdfInspection(
         text=text,
         data=extract_data_block(text),

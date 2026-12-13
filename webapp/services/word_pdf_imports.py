@@ -51,11 +51,18 @@ def stage_pdf(connection, path: Path, *, filename: str, directory: Path, auto_ha
     return import_id, False
 
 
-def analyse_pdf(connection, path: Path, *, filename: str) -> dict:
-    """Read-only intake analysis of one PDF; reads master data, writes nothing."""
+def analyse_pdf(connection, path: Path, *, filename: str, recognised_text: str | None = None) -> dict:
+    """Read-only intake analysis of one PDF; reads master data, writes nothing.
+
+    ``recognised_text`` evaluates a separately recognised text (OCR of an
+    image-only scan) exactly like a text layer the scanner supplied; the file
+    itself still decides scan or digital. None keeps the PDF's own text.
+    """
     from .word_feedback import is_feedback, inspect_feedback
-    inspection = inspect_pdf(path)
-    parsed = inspect_feedback(path, filename) if inspection.data.get('document','').upper()=='FEEDBACK' or is_feedback(inspection.text, filename) else inspect_word_pdf(path)
+    inspection = inspect_pdf(path, recognised_text=recognised_text)
+    parsed = (inspect_feedback(path, filename, recognised_text=recognised_text)
+              if inspection.data.get('document','').upper()=='FEEDBACK' or is_feedback(inspection.text, filename)
+              else inspect_word_pdf(path, recognised_text=recognised_text))
     from .return_review import available as return_model
     if return_model(connection) and inspection.data.get('document','').upper() in ('RUECKBLICK','AUSBLICK'):
         # Retain the legacy intake via the same explicit review; a data block

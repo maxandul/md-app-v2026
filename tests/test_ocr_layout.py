@@ -173,9 +173,38 @@ class PositionalReadingTest(unittest.TestCase):
         # Without the label nothing is read and no place is given.
         found = self.readings([(1, 60, 'Gut')])
         self.assertEqual((found.rating_place, found.rating), ('', ''))
-        # Two labels with different values: not unique.
-        found = self.readings([label, (5, 1600, 'Gut'), (8, 60, 'Der Gesamteindruck ist:'), (8, 1600, 'Genügend')])
-        self.assertEqual((found.rating_place, found.rating), ('right_one', ''))
+        # Two labels with different values: not unique, and marked as ambiguous
+        # so that the text pattern cannot fill the gap with one of them.
+        second = (8, 60, 'Der Gesamtelndruck ist:')
+        found = self.readings([label, (5, 1600, 'Gut'), second, (8, 1600, 'Genügend')])
+        self.assertEqual((found.rating_place, found.rating), ('labels_differ', ''))
+        self.assertEqual(candidates_module.combined_answer('review', 'C', found), '')
+        # The same value twice, or a second label without a value, stays readable.
+        found = self.readings([label, (5, 1600, 'Gut'), second, (8, 1600, 'Gut')])
+        self.assertEqual((found.rating_place, found.rating), ('right_one', 'C'))
+        found = self.readings([label, second, (8, 1600, 'Gut')])
+        self.assertEqual((found.rating_place, found.rating), ('right_one', 'C'))
+        # An ambiguous place at any label leaves the rating unread.
+        found = self.readings([label, (5, 1600, 'Gut'), second, (8, 1400, 'Gut'), (8, 1700, 'Sehr gut')])
+        self.assertEqual((found.rating_place, found.rating), ('near_several', ''))
+
+    def test_a_list_of_options_that_starts_beside_the_label_is_not_a_value(self):
+        label = (5, 60, 'Der Gesamteindruck ist:')
+        options = ['Vorzüglich', 'Sehr gut', 'Gut', 'Genügend', 'Ungenügend']
+        vertical = [label, *((5 + index, 900, option) for index, option in enumerate(options))]
+        found = self.readings(vertical)
+        self.assertEqual((found.rating_place, found.rating, found.ratings_on_page), ('all_five', '', 5))
+        self.assertEqual(candidates_module.combined_answer('review', 'A', found), '')
+        # Two options only: several near the label.
+        found = self.readings([label, (5, 900, 'Gut'), (6, 900, 'Genügend')])
+        self.assertEqual((found.rating_place, found.rating), ('near_several', ''))
+        # The same word again in the row below does not make the value ambiguous.
+        found = self.readings([label, (5, 900, 'Gut'), (6, 60, 'Die Arbeit war gut')])
+        self.assertEqual((found.rating_place, found.rating), ('right_one', 'C'))
+        # All five words elsewhere on the page (a legend) leave a single value at the label readable.
+        legend = [(12 + index, 60, option) for index, option in enumerate(options)]
+        found = self.readings([label, (5, 900, 'Gut'), (6, 60, 'Bemerkungen'), *legend])
+        self.assertEqual((found.rating_place, found.rating, found.ratings_on_page), ('right_one', 'C', 5))
 
     def test_probation_decision_places(self):
         label = (3, 60, 'Wird das Arbeitsverhältnis weitergeführt?')
@@ -183,12 +212,18 @@ class PositionalReadingTest(unittest.TestCase):
             'right_one': ([label, (3, 1600, 'Ja')], 'ja'),
             'below_one': ([label, (4, 900, 'Nein')], 'nein'),
             'both': ([label, (3, 1500, 'Ja'), (3, 1700, 'Nein')], ''),
+            # «Ja» beside the question, «Nein» in the row below.
+            'both ': ([label, (3, 1500, 'Ja'), (4, 1500, 'Nein')], ''),
             'none': ([label, (4, 60, '1. Bestätigung')], ''),
         }
         for place, (cells, value) in cases.items():
             with self.subTest(place=place):
                 found = self.readings(cells)
-                self.assertEqual((found.decision_place, found.decision), (place, value))
+                self.assertEqual((found.decision_place, found.decision), (place.strip(), value))
+        second = (7, 60, 'Wird das Arbeitsverhältnis weitergeführt?')
+        found = self.readings([label, (3, 1600, 'Ja'), second, (7, 1600, 'Nein')])
+        self.assertEqual((found.decision_place, found.decision), ('labels_differ', ''))
+        self.assertEqual(candidates_module.combined_answer('probation_review', 'ja', found), '')
 
     def test_template_type_from_the_file_name_template(self):
         texts = {

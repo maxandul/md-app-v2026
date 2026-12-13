@@ -134,6 +134,24 @@ class RowTextRulesTest(unittest.TestCase):
         # Without positions R2 keeps the strict outcome, as before.
         self.assertEqual(candidates_module.evaluate_scan_with_r2(self.db, rows, self.filename, people), strict)
 
+    def test_a_template_that_contradicts_the_title_stops_a_strictly_read_scan_too(self):
+        people = candidates_module.PersonDirectory(self.db)
+        other = (12, 60, 'Ausblick 26MD Name_Vorname_Personalnummer')
+        cells = [TITLE, *head('111117', 'Rufname7', 'Nachname7'), *rated((8, 1600, 'Gut')), other]
+        _lines, rows, positions = self.versions(cells)
+        # Person, title and rating are read strictly; the template names another type.
+        self.assertEqual(rules.evaluate(self.db, rows).reason, 'accepted_rating')
+        self.assertEqual(positions.template_type, 'outlook')
+        self.assertEqual(candidates_module.resolved_document_type(rows, self.filename,
+                                                                  template_type=positions.template_type),
+                         ('unknown', 'conflict'))
+        decision = candidates_module.evaluate_scan_with_r2(self.db, rows, self.filename, people, positions=positions)
+        self.assertEqual((decision.outcome, decision.reason, decision.source),
+                         (rules.SCAN_UNREADABLE, 'scan_no_form', 'scan_unreadable'))
+        # Without positions the strict outcome stays, as before.
+        self.assertEqual(candidates_module.evaluate_scan_with_r2(self.db, rows, self.filename, people).reason,
+                         'accepted_rating')
+
     def test_template_decides_the_document_type_when_the_title_is_unreadable(self):
         people = candidates_module.PersonDirectory(self.db)
         title = (0, 60, 'Mitarbeitenden—Dialog (MO) unleserlich')

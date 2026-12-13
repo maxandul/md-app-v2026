@@ -513,6 +513,9 @@ def rating_place_section(entries: list) -> list[str]:
             smallest <= entry.ocr.layout.positions.ratings_on_page <= largest for entry in members)))
     lines.append(_group_row('  Beurteilung nach Position gelesen (genau eine)', reviews, lambda members: sum(
         bool(entry.ocr.layout.positions.rating) for entry in members)))
+    lines.append(_group_row('    davon alle fünf Wörter auf dieser Seite', reviews, lambda members: sum(
+        bool(entry.ocr.layout.positions.rating) and entry.ocr.layout.positions.ratings_on_page >= 5
+        for entry in members)))
     all_reviews = [entry for members in reviews.values() for entry in members]
     lines += [_comparison_line('Gegen das PDF desselben Gesprächsteils', all_reviews, 'pdf_answer'),
               _comparison_line('Gegen den Handentscheid von HR', all_reviews, 'hr_answer')]

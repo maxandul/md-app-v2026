@@ -387,11 +387,17 @@ def evaluate_scan_with_r2(db, parsed: dict, filename: str, people: PersonDirecto
     (``combined_answer``), also for a scan whose person the strict rules
     read: a value the patterns miss may come from the position, and a value
     the position shows to be ambiguous (e.g. an unmarked check list) is not
-    read.
+    read. A form title that contradicts the template leaves the document
+    type undetermined here too, whoever read the person.
     """
     strict = rules.evaluate(db, parsed, sha256=sha256)
-    if positions is not None and strict.source in SCAN_DECISION_SOURCES and strict.reason in ANSWER_REASONS:
-        return _with_positional_answer(db, parsed, strict, positions)
+    if positions is not None and strict.source in SCAN_DECISION_SOURCES:
+        if _template_contradicts(strict, positions):
+            # As in ``what_if``: title and template of the form name different types.
+            return rules.decide('scan_no_form', source='scan_unreadable', fingerprint=strict.fingerprint,
+                                sha256=strict.sha256)
+        if strict.reason in ANSWER_REASONS:
+            return _with_positional_answer(db, parsed, strict, positions)
     if strict.reason not in R2_TAKES_OVER:
         return strict
     found = candidates(people, str(parsed.get('text') or ''), filename)
@@ -403,6 +409,12 @@ def evaluate_scan_with_r2(db, parsed: dict, filename: str, people: PersonDirecto
 # Strict scan decisions that depend on the rating or decision read from the text.
 ANSWER_REASONS = ('scan_rating_unreadable', 'accepted_rating', 'accepted_decision', 'not_conducted_contradiction')
 SCAN_DECISION_SOURCES = ('scan_readable', 'scan_unreadable')
+
+
+def _template_contradicts(strict: rules.Decision, positions: PositionalReadings) -> bool:
+    """The strictly read form title and the file name template name different types."""
+    return (strict.document_type in ('review', 'probation_review', 'outlook')
+            and bool(positions.template_type) and positions.template_type != strict.document_type)
 
 
 def _with_positional_answer(db, parsed: dict, strict: rules.Decision,
@@ -428,7 +440,7 @@ def scan_answer(parsed: dict, data: dict, positions: PositionalReadings | None =
 
 
 # Places where the position shows that the label has no single value.
-AMBIGUOUS_PLACES = ('near_several', 'all_five', 'both')
+AMBIGUOUS_PLACES = ('near_several', 'all_five', 'both', 'labels_differ')
 
 
 def combined_answer(kind: str, text_value: str, positions: PositionalReadings | None) -> str:
@@ -475,12 +487,14 @@ RATING_PLACES = {
     'elsewhere_one': 'keines in der Nähe, genau eines anderswo auf der Seite',
     'elsewhere_several': 'keines in der Nähe, mehrere verschiedene anderswo',
     'none_on_page': 'kein Beurteilungswort auf der Seite',
+    'labels_differ': 'mehrere Fundstellen mit verschiedenen Werten',
 }
 DECISION_PLACES = {
     'right_one': 'genau eines rechts in derselben Zeile',
     'below_one': 'genau eines in der Zeile darunter',
     'both': 'Ja und Nein',
     'none': 'keines in Zeile oder Folgezeile',
+    'labels_differ': 'mehrere Fundstellen mit verschiedenen Werten',
 }
 
 
@@ -497,8 +511,11 @@ class PositionalReadings:
     """Rating, decision and template type read by position. Holds codes only.
 
     ``rating_place``/``decision_place``: key of ``RATING_PLACES`` or
-    ``DECISION_PLACES`` at the first label found, '' when the label is not
-    found. ``ratings_on_page``: distinct rating words, as printed, on that page.
+    ``DECISION_PLACES``, '' when the label is not found. With several labels
+    it is the place of the value they agree on, an ambiguous place of any of
+    them, or ``labels_differ`` when they give different values.
+    ``ratings_on_page``: distinct rating words, as printed, on the page of
+    the first label.
     """
 
     rating: str = ''
@@ -512,10 +529,12 @@ class PositionalReadings:
 def rating_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) -> tuple[str, str]:
     """Place class and value ('' unless exactly one) of the rating at one label."""
     right = _ratings(NEAR_RATING, ocr_layout.words_text(ocr_layout.right_of(layout, match)))
-    if len(right) == 1:
+    below = _ratings(NEAR_RATING, ocr_layout.words_text(ocr_layout.below(layout, match)))
+    # A single value right of the label counts only when the row below names
+    # no other one: a list of options may start beside the label and go on below.
+    if len(right) == 1 and below <= right:
         return 'right_one', next(iter(right))
-    below = _ratings(NEAR_RATING, ocr_layout.words_text(ocr_layout.below(layout, match))) if not right else set()
-    if len(below) == 1:
+    if not right and len(below) == 1:
         return 'below_one', next(iter(below))
     on_page = _ratings(PRINTED_RATING, layout.text)
     if len(on_page) == len(rules.RATING_WORDS):
@@ -529,38 +548,54 @@ def rating_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) ->
 
 def decision_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) -> tuple[str, str]:
     right = _decisions(ocr_layout.right_of(layout, match))
-    if len(right) == 1:
-        return 'right_one', next(iter(right))
-    if len(right) > 1:
-        return 'both', ''
     below = _decisions(ocr_layout.below(layout, match))
-    if len(below) == 1:
+    # As for the rating: «Ja» beside the question and «Nein» below it are both.
+    if len(right) == 1 and below <= right:
+        return 'right_one', next(iter(right))
+    if not right and len(below) == 1:
         return 'below_one', next(iter(below))
-    return ('both' if below else 'none'), ''
+    return ('both' if right or below else 'none'), ''
+
+
+def _agreed(found: list[tuple[str, str]]) -> tuple[str, str]:
+    """Value and place of all labels of one kind together.
+
+    ``found`` holds ``(place, value)`` per label. Different values, or an
+    ambiguous place at any label, leave the value unread and say so in the
+    place, so that no other reading fills the gap. Labels without a value
+    beside one clear value do not count against it.
+    """
+    if not found:
+        return '', ''
+    values = {value for _place, value in found if value}
+    if len(values) > 1:
+        return '', 'labels_differ'
+    ambiguous = next((place for place, _value in found if place in AMBIGUOUS_PLACES), '')
+    if ambiguous:
+        return '', ambiguous
+    if values:
+        value = next(iter(values))
+        return value, next(place for place, found_value in found if found_value == value)
+    return '', found[0][0]
 
 
 def positional_readings(layouts: Sequence[ocr_layout.PageLayout], lines_text: str = '') -> PositionalReadings:
     """Read rating, decision and template type from the rows of all pages.
 
-    A value counts only when every label found gives the same single value.
-    ``lines_text`` (the OCR lines as delivered) is searched for the template
-    as well: there the template stands on a line of its own.
+    Several labels of one kind must agree (``_agreed``). ``lines_text`` (the
+    OCR lines as delivered) is searched for the template as well: there the
+    template stands on a line of its own.
     """
-    rating_values, first_rating_place, on_page = [], '', 0
-    decision_values, first_decision_place = [], ''
+    ratings, decisions, on_page = [], [], 0
     for layout in layouts:
         for match in ocr_layout.find_label(layout, RATING_LABEL):
-            place, value = rating_place(layout, match)
-            if not first_rating_place:
-                first_rating_place, on_page = place, len(_ratings(PRINTED_RATING, layout.text))
-            rating_values.append(value)
+            if not ratings:
+                on_page = len(_ratings(PRINTED_RATING, layout.text))
+            ratings.append(rating_place(layout, match))
         for match in ocr_layout.find_label(layout, DECISION_LABEL):
-            place, value = decision_place(layout, match)
-            first_decision_place = first_decision_place or place
-            decision_values.append(value)
-    rating = rating_values[0] if rating_values and all(rating_values[0] == value for value in rating_values) else ''
-    decision = (decision_values[0] if decision_values and all(decision_values[0] == value
-                                                              for value in decision_values) else '')
+            decisions.append(decision_place(layout, match))
+    rating, first_rating_place = _agreed(ratings)
+    decision, first_decision_place = _agreed(decisions)
     rows = '\n'.join(layout.text for layout in layouts)
     return PositionalReadings(rating=rating, rating_place=first_rating_place, ratings_on_page=on_page,
                               decision=decision, decision_place=first_decision_place,

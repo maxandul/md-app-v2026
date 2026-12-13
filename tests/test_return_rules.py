@@ -355,6 +355,50 @@ class ReturnRulesTest(unittest.TestCase):
         decision = self.decide('third.pdf', probation=True, pn='111114', manager='111116')
         self.assertEqual((decision.reason, decision.detail), ('no_matching_part', 'part_no_employment'))
 
+    def probation_employment(self, **changes):
+        with self.db:
+            for column, value in changes.items():
+                self.db.execute(f"UPDATE employment_assignments SET {column}=? WHERE person_number='111114'", (value,))
+        return self.db.execute("SELECT * FROM employment_assignments WHERE person_number='111114'").fetchone()
+
+    def test_new_probation_part_ends_at_the_exit_during_probation(self):
+        from webapp.services.dialog_events import _create_manual_event
+        stock = self.probation_employment()
+        self.assertEqual(rules.probation_period(stock), (stock['entry_date'], stock['probation_end']))
+        self.assertEqual(rules.probation_period(self.probation_employment(exit_date='2026-06-30')),
+                         (stock['entry_date'], stock['probation_end']))
+        left = self.probation_employment(exit_date='2025-10-15')
+        self.assertEqual(rules.probation_period(left), (stock['entry_date'], '2025-10-15'))
+        decision = self.decide(probation=True, pn='111114', manager='111118', employment_continues='nein',
+                               period_start='2025-09-01', period_end='2025-11-30')
+        self.assertOutcome(decision, rules.ACCEPTED, 'accepted_decision')
+        self.assertEqual(decision.employment_decision, 'nein')
+        self.assertTrue(decision.creates_part)
+        # The writing path rejects the stored end of probation, but takes the period of the rule.
+        event = dict(employee_pn='111114', assignment_number=left['assignment_number'], manager_pn='111118',
+                     event_type='probation_review', required_scope='review_only', review_year=2025,
+                     reason='Test', commit=False)
+        with self.assertRaisesRegex(ValueError, 'nach dem Austritt'):
+            _create_manual_event(self.db, period_start=left['entry_date'], period_end=left['probation_end'], **event)
+        start, end = rules.probation_period(left)
+        self.assertTrue(_create_manual_event(self.db, period_start=start, period_end=end, **event))
+
+    def test_probation_manager_must_have_led_before_the_exit(self):
+        employment = self.probation_employment(exit_date='2025-10-15')
+        with self.db:
+            self.db.execute("""INSERT INTO manager_assignments(employment_id,manager_person_number,source,valid_from,
+                created_at,updated_at) VALUES (?,'111117','manual','2025-11-01','2026-01-01','2026-01-01')""",
+                            (employment['id'],))
+        decision = self.decide(probation=True, pn='111114', manager='111117')
+        self.assertEqual((decision.outcome, decision.reason, decision.detail),
+                         (rules.ASSIGN, 'no_matching_part', 'part_no_employment'))
+
+    def test_probation_exit_before_entry_is_a_contradiction(self):
+        self.probation_employment(exit_date='2025-08-15')
+        decision = self.decide(probation=True, pn='111114', blank_optional=True)
+        self.assertEqual((decision.outcome, decision.reason, decision.detail),
+                         (rules.ASSIGN, 'no_matching_part', 'part_period_reversed'))
+
     def test_existing_probation_part_is_found_despite_a_wrong_year(self):
         from webapp.services.return_assignment import create_received_part
         with self.db:

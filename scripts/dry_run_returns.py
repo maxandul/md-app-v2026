@@ -29,8 +29,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts import dry_run_layout as layouting  # noqa: E402
 from scripts import dry_run_probe as probing  # noqa: E402
 from webapp.adapters.windows_ocr import Availability, SelfTestResult  # noqa: E402
+from webapp.services import ocr_layout  # noqa: E402
 from webapp.services import return_candidates as candidates_rule  # noqa: E402
 from webapp.services import return_rules as rules  # noqa: E402
 from webapp.services.word_pdf import parse_word_pdf_text  # noqa: E402
@@ -146,6 +148,8 @@ class OcrMeasurement:
     diagnoses: tuple[str, ...] = ()
     # Structure of the OCR text and candidate rules (no recognised text).
     probe: probing.TextProbe | None = None
+    # Row text version of the same reading (no recognised text).
+    layout: layouting.LayoutProbe | None = None
 
 
 @dataclass(frozen=True)
@@ -178,6 +182,10 @@ class Entry:
     hr_feedback_cycle_id: int | None = None
     ocr: OcrMeasurement | None = None
     probe: probing.ProbeRow | None = None
+    # Decisions with the row text version of the OCR scans, after the rules
+    # between returns (set only with the OCR measurement).
+    rows_strict: rules.Decision | None = None
+    rows_r2: rules.Decision | None = None
 
 
 @dataclass
@@ -622,6 +630,7 @@ def build_summary(entries: list[Entry], *, pairs: int, extra_counts: dict, heade
     if ocr_run is not None:
         lines += ocr_section(entries, ocr_run)
         lines += probing.probe_sections([entry.probe for entry in entries if entry.probe is not None])
+        lines += layouting.layout_sections(entries, ocr_run.scans_accepted_after)
     lines += ['', 'Ende der Zusammenfassung.', '']
     return '\n'.join(lines)
 
@@ -744,8 +753,30 @@ SELF_TEST_CHECKS = {
 }
 
 
+def _self_test_rows(page) -> list[str]:
+    return [' '.join(row.split()) for row in ocr_layout.layout_of(page).text.splitlines()]
+
+
+def _self_test_rating(page) -> bool:
+    layout = ocr_layout.layout_of(page)
+    places = [candidates_rule.rating_place(layout, match)
+              for match in ocr_layout.find_label(layout, candidates_rule.RATING_LABEL)]
+    return places == [('right_one', 'C')]
+
+
+# Checks on page 2 of the self test (word positions and rows). Only "ja"/"nein"
+# is reported.
+SELF_TEST_LAYOUT_CHECKS = {
+    'Wortgeometrie vorhanden': lambda page: page is not None and page.geometry == 'words' and bool(page.words),
+    'Kopf zeilenweise gelesen': lambda page: {'Name VG: Max Muster PN VG: 4712',
+                                              'Ort: Musterstadt Datum: 20.01.2026'} <= set(_self_test_rows(page)),
+    'Beurteilung rechts gelesen': _self_test_rating,
+}
+
+
 def read_scan_with_ocr(db, reader, row, group: str, finder: OriginalFinder, people: PersonIndex,
-                       prober: probing.Prober | None = None) -> OcrMeasurement:
+                       prober: probing.Prober | None = None,
+                       layout_prober: layouting.LayoutProber | None = None) -> OcrMeasurement:
     """Read one stored scan with OCR and evaluate the text like a scanner text layer."""
     path = finder.find(row['stored_path'] or '')
     if path is None:
@@ -786,20 +817,25 @@ def read_scan_with_ocr(db, reader, row, group: str, finder: OriginalFinder, peop
     probe = None
     if prober is not None:
         probe = prober.probe(parsed, filename, row['sha256']) if parsed is not None else probing.TextProbe('error')
+    layout = None
+    if layout_prober is not None:
+        # Second text version from the same reading: no second OCR pass.
+        layout = layout_prober.probe(reading, path, filename, row['sha256'], parsed)
     return OcrMeasurement(group, 'read', raw_decision=decision, insight=insight, diagnoses=tuple(diagnoses),
-                          probe=probe, **facts)
+                          probe=probe, layout=layout, **facts)
 
 
 def measure_ocr(db, reader, rows, entries: list[Entry], raw_decisions: list[rules.Decision], existing,
                 finder: OriginalFinder, people: PersonIndex, *, progress,
-                prober: probing.Prober | None = None) -> tuple[list[Entry], OcrRun]:
+                prober: probing.Prober | None = None,
+                layout_prober: layouting.LayoutProber | None = None) -> tuple[list[Entry], OcrRun]:
     """Read the selected scans with OCR and decide again; outcomes without OCR stay as they are."""
     started = time.monotonic()
     availability = reader.availability()
     self_test = None
     if availability.available:
         progress(f'Windows-OCR verfügbar (Sprache {availability.language_tag}). Selbsttest läuft ...')
-        self_test = reader.self_test(SELF_TEST_CHECKS)
+        self_test = reader.self_test(SELF_TEST_CHECKS, layout_checks=SELF_TEST_LAYOUT_CHECKS)
         progress('Selbsttest ' + ('bestanden.' if self_test.passed else 'NICHT bestanden.'))
     else:
         progress(f'Windows-OCR nicht verfügbar [{availability.code}].')
@@ -816,7 +852,7 @@ def measure_ocr(db, reader, rows, entries: list[Entry], raw_decisions: list[rule
         elif stopped:
             measurement = OcrMeasurement(group, 'stopped')
         else:
-            measurement = read_scan_with_ocr(db, reader, rows[index], group, finder, people, prober)
+            measurement = read_scan_with_ocr(db, reader, rows[index], group, finder, people, prober, layout_prober)
             failures_in_row = failures_in_row + 1 if measurement.status == 'failed' else 0
             stopped = failures_in_row >= MAX_OCR_FAILURES_IN_ROW
             progress(f'  OCR {number:4d} / {len(targets)}: {measurement.pages_read} Seiten gelesen, '
@@ -868,7 +904,7 @@ def attach_probes(entries: list[Entry], raw_decisions: list[rules.Decision],
     resolved, _pairs = rules.resolve_batch(r2_raw, existing)
     updated = list(entries)
     for index, row in rows.items():
-        row = replace(row, with_r2=resolved[index])
+        row = replace(row, with_r2=resolved[index], raw_with_r2=r2_raw[index])
         if row.probe is not None and row.probe.what_if is not None:
             hr_part, hr_answer = _hr_comparison(entries[index], resolved[index])
             row = replace(row, what_if=resolved[index], hr_part=hr_part, hr_answer=hr_answer)
@@ -934,6 +970,10 @@ def ocr_section(entries: list[Entry], run_facts: OcrRun) -> list[str]:
         if self_test.checks:
             checks = ', '.join(f"{name} {'ja' if passed else 'nein'}" for name, passed in self_test.checks.items())
             lines.append(f'  Formularmuster im Testtext erkannt: {checks}')
+        if self_test.layout_checks:
+            checks = ', '.join(f"{name} {'ja' if passed else 'nein'}"
+                               for name, passed in self_test.layout_checks.items())
+            lines.append(f'  Zeilen nach Position (Testseite 2): {checks}')
         if self_test.error is not None:
             lines.append(f'  Abbruch im Selbsttest [{self_test.stage}]: {ocr_diagnosis(self_test.error)}')
 
@@ -1084,11 +1124,13 @@ def write_details(path: Path, entries: list[Entry], *, with_ocr: bool = False) -
                          'Scan: Zeichen', 'Scan: Seiten', 'Scan: Regel (a) eindeutig', 'Scan: Regel (b) eindeutig',
                          'Scan: Personalnummer im Dateinamen', 'Scan: Familienname im Dateinamen', 'Hinweis',
                          'Technischer Abbruch']
-                        + (OCR_DETAIL_COLUMNS + probing.DETAIL_COLUMNS if with_ocr else []))
+                        + (OCR_DETAIL_COLUMNS + probing.DETAIL_COLUMNS + layouting.DETAIL_COLUMNS
+                           if with_ocr else []))
         for entry in entries:
             decision = entry.decision
             scan = entry.scan
-            ocr_values = _ocr_details(entry) + probing.detail_values(entry.probe) if with_ocr else []
+            ocr_values = (_ocr_details(entry) + probing.detail_values(entry.probe) + layouting.detail_values(entry)
+                          if with_ocr else [])
             writer.writerow([_csv_cell(value) for value in (
                 entry.import_id, entry.filename, rules.DOCUMENT_TYPES[decision.document_type],
                 decision.outcome_text, decision.reason_text, decision.reason, decision.detail_text, decision.detail,
@@ -1134,6 +1176,7 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print,
         feedback_choices = hr_feedback_choices(db)
         entries = []
         prober = probing.Prober(db) if ocr is not None else None
+        layout_prober = layouting.LayoutProber(db, prober.people, prober.masker) if prober is not None else None
         layer_probes: dict[int, probing.TextProbe] = {}
         total = len(rows)
         progress(f'{total} PDF-Eingänge gefunden. Auswertung läuft ...')
@@ -1159,8 +1202,9 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print,
         ocr_run = None
         if ocr is not None:
             entries, ocr_run = measure_ocr(db, ocr, rows, entries, raw_decisions, existing, finder, people,
-                                           progress=progress, prober=prober)
+                                           progress=progress, prober=prober, layout_prober=layout_prober)
             entries = attach_probes(entries, raw_decisions, layer_probes, existing)
+            entries = layouting.attach_layout(entries, raw_decisions, existing)
         extra_counts = {
             'Word-Rückläufe (Word-Dateien)': count_table(db, 'hr_word_returns'),
             'Feedback-Importe (Datenblock)': count_table(db, 'feedback_submissions'),

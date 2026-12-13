@@ -22,12 +22,23 @@ person or the form. Adopting it means calling that function instead of
 ``return_rules.evaluate`` (and the rules between returns as before);
 today only the dry run calls it, as a measurement. Every result holds codes and personnel
 numbers for internal comparison; reports print counts only.
+
+Reading by position (``PositionalReadings``): with the word positions of the
+OCR (``ocr_layout``), the rating is the rating word right of «Der
+Gesamteindruck ist» in the same row, else in the row directly below; the
+probation decision likewise Ja or Nein at «Wird das Arbeitsverhältnis
+weitergeführt?». Both count only when exactly one value is found. The file
+name template printed on every form («Rückblick …_Personalnummer») is a
+further source of the document type. ``evaluate_scan_with_r2`` uses all of
+this when it is given ``positions``; without them it behaves as before.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+from typing import Sequence
 
+from . import ocr_layout
 from . import return_rules as rules
 
 
@@ -53,6 +64,16 @@ KIND_SOURCES = {
     'text': 'Formulartitel im Text',
     'title_tolerant': 'toleranter Titelabgleich im Text',
     'filename': 'Dateiname',
+    'none': 'nicht bestimmbar',
+}
+# Sources with the file name template of the form (``resolved_document_type``
+# with ``template_type``), in the order they are tried.
+KIND_SOURCES_WITH_TEMPLATE = {
+    'text': 'Formulartitel im Text',
+    'title_tolerant': 'toleranter Titelabgleich im Text',
+    'template': 'Dateinamen-Vorgabe im Formular',
+    'filename': 'Dateiname',
+    'conflict': 'Widerspruch: Formulartitel und Dateinamen-Vorgabe verschieden',
     'none': 'nicht bestimmbar',
 }
 
@@ -245,13 +266,60 @@ def text_document_type(parsed: dict) -> str:
     return rules.document_type_of(parsed.get('data', {}))
 
 
-def resolved_document_type(parsed: dict, filename: str) -> tuple[str, str]:
-    """Document type and where it came from: text, tolerant title or file name."""
+# The file name the form asks for, e.g. «Rückblick 25MD Name_Vorname_Personalnummer»,
+# «Rückblick Probezeit 25MD Name Vorname Personalnummer» or «Ausblick_26MD_…_Personalnummer».
+# Matched on letters and digits only (underscores and spaces alike), with the
+# usual OCR readings of «ü»; at most six words between type and «Personalnummer».
+TEMPLATE_PATTERN = re.compile(
+    r'(?<![^\W_])(r(?:ü|u|ue|ii|i)ckblick|ausblick)((?:[\s_]+[^\W_]+){0,6}?)[\s_]*personalnummer(?:\.pdf)?[\s.]*$')
+
+
+def template_document_type(*texts: str) -> str:
+    """Document type from the file name template printed on the form, or ''.
+
+    A line counts when it ends with «Personalnummer» and starts (after any
+    other text of the same row) with «Rückblick», «Rückblick Probezeit» or
+    «Ausblick». Lines naming different types give ''.
+    """
+    kinds = set()
+    for text in texts:
+        for line in text_lines(text):
+            match = TEMPLATE_PATTERN.search(line.casefold())
+            if not match:
+                continue
+            if match[1] == 'ausblick':
+                kinds.add('outlook')
+            elif 'probezeit' in match[2]:
+                kinds.add('probation_review')
+            else:
+                kinds.add('review')
+    return kinds.pop() if len(kinds) == 1 else ''
+
+
+def resolved_document_type(parsed: dict, filename: str, *,
+                           template_type: str | None = None) -> tuple[str, str]:
+    """Document type and where it came from: text, tolerant title or file name.
+
+    With ``template_type`` (the type from the file name template on the form,
+    '' when none was found) the order is: form title (strict, else tolerant),
+    template, file name. Title and template are both printed on the form; when
+    both are read and differ, the type is not determinable (source
+    ``conflict``). A file name that differs from the form does not count as a
+    contradiction: the form wins, as for the person.
+    """
     from_text = text_document_type(parsed)
-    if from_text != 'unknown':
+    from_title = '' if from_text != 'unknown' else tolerant_title_type(parsed.get('text', ''))
+    if template_type is not None:
+        title, source = (from_text, 'text') if from_text != 'unknown' else (from_title, 'title_tolerant')
+        if title and template_type and title != template_type:
+            return 'unknown', 'conflict'
+        if title:
+            return title, source
+        if template_type:
+            return template_type, 'template'
+    elif from_text != 'unknown':
         return from_text, 'text'
-    from_title = tolerant_title_type(parsed.get('text', ''))
-    if from_title:
+    elif from_title:
         return from_title, 'title_tolerant'
     from_name = filename_document_type(filename)
     if from_name:
@@ -267,9 +335,15 @@ class WhatIf:
     kind_source: str
 
 
-def what_if(db, parsed: dict, person_number: str, filename: str, *, sha256: str = '') -> WhatIf:
-    """Evaluate a scan further as if ``person_number`` were its person. Reads only."""
-    document_type, kind_source = resolved_document_type(parsed, filename)
+def what_if(db, parsed: dict, person_number: str, filename: str, *, sha256: str = '',
+            positions: PositionalReadings | None = None) -> WhatIf:
+    """Evaluate a scan further as if ``person_number`` were its person. Reads only.
+
+    With ``positions`` the document type may also come from the file name
+    template, and rating or decision may also be read by position.
+    """
+    template = positions.template_type if positions is not None else None
+    document_type, kind_source = resolved_document_type(parsed, filename, template_type=template)
     common = {'fingerprint': rules.content_fingerprint(parsed), 'sha256': sha256}
     if document_type in ('unknown', 'feedback'):
         decision = rules.decide('scan_no_form', source='scan_unreadable', **common)
@@ -283,7 +357,7 @@ def what_if(db, parsed: dict, person_number: str, filename: str, *, sha256: str 
     base = {'document_type': document_type, 'source': 'scan_unreadable', **common}
     if parsed.get('multiple_people'):
         return WhatIf(rules.decide('multiple_people', **base), kind_source)
-    answer = rules._scan_answer(parsed, data)
+    answer = scan_answer(parsed, data, positions)
     readable = answer['value'] or not answer['needed'] or answer['not_conducted']
     base['source'] = 'scan_readable' if readable else 'scan_unreadable'
     decision = rules._decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
@@ -298,21 +372,199 @@ def with_r2(strict: rules.Decision, r2_result: WhatIf | None) -> rules.Decision:
 
 
 def evaluate_scan_with_r2(db, parsed: dict, filename: str, people: PersonDirectory, *,
-                          sha256: str = '') -> rules.Decision:
+                          sha256: str = '', positions: PositionalReadings | None = None) -> rules.Decision:
     """``return_rules.evaluate`` with R2 for scans. Reads only.
 
     The file name names the person and the recognised text confirms it with
     last and first name. Everything after the person (document type, part,
     rating or decision) follows the strict rules; only a form title the
     strict pattern misses may come from the tolerant title or the file name.
+
+    ``parsed`` may be the analysis of the row text (``ocr_layout``). With
+    ``positions`` (``positional_readings`` of the same reading) the document
+    type may also come from the file name template on the form, and rating
+    or decision are read by text pattern and position together
+    (``combined_answer``), also for a scan whose person the strict rules
+    read: a value the patterns miss may come from the position, and a value
+    the position shows to be ambiguous (e.g. an unmarked check list) is not
+    read.
     """
     strict = rules.evaluate(db, parsed, sha256=sha256)
+    if positions is not None and strict.source in SCAN_DECISION_SOURCES and strict.reason in ANSWER_REASONS:
+        return _with_positional_answer(db, parsed, strict, positions)
     if strict.reason not in R2_TAKES_OVER:
         return strict
     found = candidates(people, str(parsed.get('text') or ''), filename)
     if not found.r2:
         return strict
-    return with_r2(strict, what_if(db, parsed, found.r2, filename, sha256=sha256))
+    return with_r2(strict, what_if(db, parsed, found.r2, filename, sha256=sha256, positions=positions))
+
+
+# Strict scan decisions that depend on the rating or decision read from the text.
+ANSWER_REASONS = ('scan_rating_unreadable', 'accepted_rating', 'accepted_decision', 'not_conducted_contradiction')
+SCAN_DECISION_SOURCES = ('scan_readable', 'scan_unreadable')
+
+
+def _with_positional_answer(db, parsed: dict, strict: rules.Decision,
+                            positions: PositionalReadings) -> rules.Decision:
+    """A strict scan decision decided again with the answer of text and position together."""
+    data = dict(parsed.get('ocr_candidates') or parsed.get('data', {}))
+    # Same preparation as return_rules._evaluate_scan.
+    data['document_kind'] = parsed['data']['document_kind']
+    data['probation'] = parsed['data'].get('probation', '')
+    data.pop('manager_pn', None)
+    answer = scan_answer(parsed, data, positions)
+    readable = answer['value'] or not answer['needed'] or answer['not_conducted']
+    base = {'document_type': strict.document_type, 'source': 'scan_readable' if readable else 'scan_unreadable',
+            'fingerprint': strict.fingerprint, 'sha256': strict.sha256}
+    return rules._decide_assigned(db, data, parsed.get('period_original', {}), answer, base)
+
+
+def scan_answer(parsed: dict, data: dict, positions: PositionalReadings | None = None) -> dict:
+    """``return_rules._scan_answer``, completed by the reading by position."""
+    answer = rules._scan_answer(parsed, data)
+    answer['value'] = combined_answer(answer['kind'], answer['value'], positions)
+    return answer
+
+
+# Places where the position shows that the label has no single value.
+AMBIGUOUS_PLACES = ('near_several', 'all_five', 'both')
+
+
+def combined_answer(kind: str, text_value: str, positions: PositionalReadings | None) -> str:
+    """Rating or decision from the text pattern and the position together.
+
+    Without positions the text value stays. The two must not contradict each
+    other: different values leave the answer unread. Several values at the
+    label (or all five rating words on the page: a check list) leave it
+    unread as well, even when the text pattern reads one: that pattern takes
+    the first rating word after the label, in row text also the first word of
+    an unmarked check list.
+    """
+    if positions is None:
+        return text_value
+    if kind == 'review':
+        by_position, place = positions.rating, positions.rating_place
+    elif kind == 'probation_review':
+        by_position, place = positions.decision, positions.decision_place
+    else:
+        return text_value
+    if place in AMBIGUOUS_PLACES:
+        return ''
+    if by_position and text_value and by_position != text_value:
+        return ''
+    return by_position or text_value
+
+
+# --- Reading by position -------------------------------------------------------------
+
+RATING_LABEL = 'Der Gesamteindruck ist'
+DECISION_LABEL = 'Wird das Arbeitsverhältnis weitergeführt'
+# Near a label: case ignored, as in return_rules.SCAN_RATING_PATTERN.
+NEAR_RATING = re.compile(r'(?<!\w)(vorzüglich|sehr\s+gut|ungenügend|genügend|gut)(?!\w)', re.I)
+# Anywhere on the page: only as printed on the form (capital letter), so that
+# «gut» in free text does not count.
+PRINTED_RATING = re.compile(r'(?<!\w)(Vorzüglich|Sehr\s+[Gg]ut|Ungenügend|Genügend|Gut)(?!\w)')
+YES_NO = re.compile(r'(?<!\w)(ja|nein)(?!\w)', re.I)
+
+RATING_PLACES = {
+    'right_one': 'genau eines rechts in derselben Zeile',
+    'below_one': 'genau eines in der Zeile darunter',
+    'all_five': 'alle fünf Wörter auf der Seite (Hinweis auf Ankreuzliste)',
+    'near_several': 'mehrere in Zeile oder Folgezeile',
+    'elsewhere_one': 'keines in der Nähe, genau eines anderswo auf der Seite',
+    'elsewhere_several': 'keines in der Nähe, mehrere verschiedene anderswo',
+    'none_on_page': 'kein Beurteilungswort auf der Seite',
+}
+DECISION_PLACES = {
+    'right_one': 'genau eines rechts in derselben Zeile',
+    'below_one': 'genau eines in der Zeile darunter',
+    'both': 'Ja und Nein',
+    'none': 'keines in Zeile oder Folgezeile',
+}
+
+
+def _ratings(pattern: re.Pattern, text: str) -> set[str]:
+    return {rules.RATING_WORDS[' '.join(word.casefold().split())] for word in pattern.findall(text)}
+
+
+def _decisions(words) -> set[str]:
+    return {word.casefold() for word in YES_NO.findall(ocr_layout.words_text(words))}
+
+
+@dataclass(frozen=True)
+class PositionalReadings:
+    """Rating, decision and template type read by position. Holds codes only.
+
+    ``rating_place``/``decision_place``: key of ``RATING_PLACES`` or
+    ``DECISION_PLACES`` at the first label found, '' when the label is not
+    found. ``ratings_on_page``: distinct rating words, as printed, on that page.
+    """
+
+    rating: str = ''
+    rating_place: str = ''
+    ratings_on_page: int = 0
+    decision: str = ''
+    decision_place: str = ''
+    template_type: str = ''
+
+
+def rating_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) -> tuple[str, str]:
+    """Place class and value ('' unless exactly one) of the rating at one label."""
+    right = _ratings(NEAR_RATING, ocr_layout.words_text(ocr_layout.right_of(layout, match)))
+    if len(right) == 1:
+        return 'right_one', next(iter(right))
+    below = _ratings(NEAR_RATING, ocr_layout.words_text(ocr_layout.below(layout, match))) if not right else set()
+    if len(below) == 1:
+        return 'below_one', next(iter(below))
+    on_page = _ratings(PRINTED_RATING, layout.text)
+    if len(on_page) == len(rules.RATING_WORDS):
+        return 'all_five', ''
+    if right or below:
+        return 'near_several', ''
+    if len(on_page) == 1:
+        return 'elsewhere_one', ''
+    return ('elsewhere_several' if on_page else 'none_on_page'), ''
+
+
+def decision_place(layout: ocr_layout.PageLayout, match: ocr_layout.LabelMatch) -> tuple[str, str]:
+    right = _decisions(ocr_layout.right_of(layout, match))
+    if len(right) == 1:
+        return 'right_one', next(iter(right))
+    if len(right) > 1:
+        return 'both', ''
+    below = _decisions(ocr_layout.below(layout, match))
+    if len(below) == 1:
+        return 'below_one', next(iter(below))
+    return ('both' if below else 'none'), ''
+
+
+def positional_readings(layouts: Sequence[ocr_layout.PageLayout], lines_text: str = '') -> PositionalReadings:
+    """Read rating, decision and template type from the rows of all pages.
+
+    A value counts only when every label found gives the same single value.
+    ``lines_text`` (the OCR lines as delivered) is searched for the template
+    as well: there the template stands on a line of its own.
+    """
+    rating_values, first_rating_place, on_page = [], '', 0
+    decision_values, first_decision_place = [], ''
+    for layout in layouts:
+        for match in ocr_layout.find_label(layout, RATING_LABEL):
+            place, value = rating_place(layout, match)
+            if not first_rating_place:
+                first_rating_place, on_page = place, len(_ratings(PRINTED_RATING, layout.text))
+            rating_values.append(value)
+        for match in ocr_layout.find_label(layout, DECISION_LABEL):
+            place, value = decision_place(layout, match)
+            first_decision_place = first_decision_place or place
+            decision_values.append(value)
+    rating = rating_values[0] if rating_values and all(rating_values[0] == value for value in rating_values) else ''
+    decision = (decision_values[0] if decision_values and all(decision_values[0] == value
+                                                              for value in decision_values) else '')
+    rows = '\n'.join(layout.text for layout in layouts)
+    return PositionalReadings(rating=rating, rating_place=first_rating_place, ratings_on_page=on_page,
+                              decision=decision, decision_place=first_decision_place,
+                              template_type=template_document_type(rows, lines_text))
 
 
 RATING_LINE = re.compile(r'\b(Vorzüglich|Sehr\s+gut|Ungenügend|Genügend|Gut)\b', re.I)

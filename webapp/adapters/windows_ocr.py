@@ -60,6 +60,30 @@ SELF_TEST_LINES = (
     (8, 'Kleiner Druck: Zielvereinbarung, Entwicklungsperspektiven und Bemerkungen'),
 )
 SELF_TEST_MIN_WORD_SHARE = 0.9
+# Second page of the self test: a two-column form head with labels far from
+# their values and a rating far right of its label (invented values). Each
+# entry is (font size, row, x position in points, text); rows are 40 points
+# apart. A reading block by block puts labels and values on separate lines;
+# the row text rebuilt from the word positions joins them again.
+SELF_TEST_LAYOUT_CELLS = (
+    (10, 0, 56, 'Name VG:'), (10, 0, 200, 'Max Muster'), (10, 0, 360, 'PN VG:'), (10, 0, 470, '4712'),
+    (10, 1, 56, 'Ort:'), (10, 1, 200, 'Musterstadt'), (10, 1, 360, 'Datum:'), (10, 1, 470, '20.01.2026'),
+    (10, 3, 56, 'Der Gesamteindruck ist:'), (10, 3, 480, 'Gut'),
+)
+SELF_TEST_LAYOUT_TOP = 120
+SELF_TEST_LAYOUT_ROW_HEIGHT = 40
+
+# Word geometry of a page (fixed codes).
+GEOMETRY_WORDS = 'words'
+GEOMETRY_NO_WORDS = 'no_words'
+GEOMETRY_MISSING = 'missing'
+GEOMETRY_FAILED = 'failed'
+GEOMETRY_TEXTS = {
+    GEOMETRY_WORDS: 'Wortgeometrie vorhanden',
+    GEOMETRY_NO_WORDS: 'keine Wörter erkannt (leere Seite)',
+    GEOMETRY_MISSING: 'Wortgeometrie fehlt (nicht geliefert)',
+    GEOMETRY_FAILED: 'Wortgeometrie nicht lesbar (Fehler beim Auslesen)',
+}
 
 
 class OcrUnavailableError(RuntimeError):
@@ -92,8 +116,25 @@ class Availability:
 
 
 @dataclass(frozen=True)
+class OcrWord:
+    """One recognised word with its bounding box in pixels of the rendered page."""
+
+    text: str
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True)
 class PageReading:
-    """Recognised text of one page, or the error that stopped it."""
+    """Recognised text of one page, or the error that stopped it.
+
+    ``text`` holds the OCR lines as delivered. ``words`` holds the words with
+    their positions, ``width`` and ``height`` the size of the rendered page
+    image in pixels; ``geometry`` says with a fixed code whether the words
+    came with positions. Without them the page still counts as read.
+    """
 
     index: int
     text: str = ''
@@ -102,6 +143,10 @@ class PageReading:
     # Step that failed (fixed code), e.g. 'render' or 'recognize'.
     stage: str = ''
     text_angle: float | None = None
+    words: tuple[OcrWord, ...] = ()
+    width: int = 0
+    height: int = 0
+    geometry: str = GEOMETRY_MISSING
 
 
 @dataclass(frozen=True)
@@ -141,10 +186,16 @@ class SelfTestResult:
     error: BaseException | None = None
     unavailable_code: str = ''
     stage: str = ''
+    # Named checks on the second (layout) page; they do not decide "passed".
+    layout_checks: dict[str, bool] = field(default_factory=dict)
 
 
 def self_test_pdf() -> bytes:
-    """A one-page A4 PDF with the invented probe text, built in memory."""
+    """A two-page A4 PDF with the invented probe text, built in memory.
+
+    Page 1 is the probe text line by line (unchanged since the first OCR
+    measurement), page 2 the layout probe of ``SELF_TEST_LAYOUT_CELLS``.
+    """
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
 
@@ -155,8 +206,40 @@ def self_test_pdf() -> bytes:
         page.setFont('Helvetica', size)
         page.drawString(56, top, line)
         top -= size * 2.2
+    page.showPage()
+    for size, row, x, text in SELF_TEST_LAYOUT_CELLS:
+        page.setFont('Helvetica', size)
+        page.drawString(x, A4[1] - SELF_TEST_LAYOUT_TOP - row * SELF_TEST_LAYOUT_ROW_HEIGHT, text)
     page.save()
     return buffer.getvalue()
+
+
+def self_test_layout_page(long_side: int = TARGET_LONG_SIDE) -> PageReading:
+    """The layout page as a perfect OCR would read it, block by block.
+
+    Words carry their positions in pixels of a page rendered with
+    ``long_side`` pixels; the lines come column by column (labels first),
+    like Windows-OCR delivered them at the workplace.
+    """
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    scale = long_side / max(A4)
+    words = []
+    by_column: dict[float, list[str]] = {}
+    for size, row, x, text in SELF_TEST_LAYOUT_CELLS:
+        baseline = SELF_TEST_LAYOUT_TOP + row * SELF_TEST_LAYOUT_ROW_HEIGHT
+        left = x
+        for part in text.split():
+            width = stringWidth(part, 'Helvetica', size)
+            words.append((x, row, OcrWord(part, left * scale, (baseline - size * 0.75) * scale, width * scale,
+                                          size * scale)))
+            left += width + stringWidth(' ', 'Helvetica', size)
+        by_column.setdefault(x, []).append(text)
+    words.sort(key=lambda item: (item[0], item[1]))
+    lines = [line for _x, column in sorted(by_column.items()) for line in column]
+    return PageReading(1, text='\n'.join(lines), words=tuple(word for _x, _row, word in words),
+                       width=round(A4[0] * scale), height=round(A4[1] * scale), geometry=GEOMETRY_WORDS)
 
 
 def self_test_text() -> str:
@@ -166,6 +249,34 @@ def self_test_text() -> str:
 
 def _words(text: str) -> set[str]:
     return set(re.findall(r'[^\W_]+', text.casefold()))
+
+
+def page_words(lines) -> tuple[tuple[OcrWord, ...], str]:
+    """Words with positions of the OCR lines of one page, and a fixed code.
+
+    PyWinRT projection (winrt-Windows.Media.Ocr 4.x): ``OcrLine.words`` is a
+    sequence of ``OcrWord`` with ``text`` and ``bounding_rect``, a
+    ``Windows.Foundation.Rect`` with ``x``, ``y``, ``width`` and ``height`` in
+    pixels of the recognised bitmap. Read defensively: a missing attribute or
+    a failure gives no words and a code, never an exception.
+    """
+    words = []
+    try:
+        for line in lines:
+            line_words = getattr(line, 'words', None)
+            if line_words is None:
+                return (), GEOMETRY_MISSING
+            for word in line_words:
+                rect = getattr(word, 'bounding_rect', None)
+                if rect is None:
+                    return (), GEOMETRY_MISSING
+                words.append(OcrWord(str(word.text), float(rect.x), float(rect.y), float(rect.width),
+                                     float(rect.height)))
+    except Exception:
+        return (), GEOMETRY_FAILED
+    if not words:
+        return (), GEOMETRY_NO_WORDS
+    return tuple(words), GEOMETRY_WORDS
 
 
 def _wait(operation, timeout: float):
@@ -300,13 +411,16 @@ class WindowsOcr:
         started = time.monotonic()
         winrt = self._winrt
         stage = 'page'
+        width = height = 0
         try:
             with document.get_page(index) as page:
                 size = page.size
                 scale = self.long_side() / max(float(size.width), float(size.height))
                 options = winrt.PdfPageRenderOptions()
-                options.destination_width = max(1, round(float(size.width) * scale))
-                options.destination_height = max(1, round(float(size.height) * scale))
+                width = max(1, round(float(size.width) * scale))
+                height = max(1, round(float(size.height) * scale))
+                options.destination_width = width
+                options.destination_height = height
                 with winrt.InMemoryRandomAccessStream() as image:
                     stage = 'render'
                     _wait(page.render_to_stream_async(image, options), self.timeout)
@@ -320,20 +434,27 @@ class WindowsOcr:
                         stage = 'recognize'
                         result = _wait(self._engine.recognize_async(bitmap), self.timeout)
             stage = 'result'
-            lines = [str(line.text) for line in result.lines]
+            ocr_lines = list(result.lines)
+            lines = [str(line.text) for line in ocr_lines]
             angle = result.text_angle
         except Exception as error:
             return PageReading(index, seconds=time.monotonic() - started, error=error, stage=stage)
+        # Never stops the page: without positions the words stay empty.
+        words, geometry = page_words(ocr_lines)
         return PageReading(index, text='\n'.join(lines), seconds=time.monotonic() - started,
-                           text_angle=float(angle) if angle is not None else None)
+                           text_angle=float(angle) if angle is not None else None,
+                           words=words, width=width, height=height, geometry=geometry)
 
-    def self_test(self, checks: Mapping[str, Callable[[str], bool]] | None = None) -> SelfTestResult:
+    def self_test(self, checks: Mapping[str, Callable[[str], bool]] | None = None,
+                  layout_checks: Mapping[str, Callable[[PageReading | None], bool]] | None = None
+                  ) -> SelfTestResult:
         """Render and read an in-memory PDF with known printed text.
 
-        Passed when at least 90 % of the probe words are recognised. ``checks``
-        are further named tests on the recognised text (e.g. form patterns);
-        their result is reported but does not decide "passed". The text itself
-        is never returned.
+        Passed when at least 90 % of the probe words of page 1 are recognised.
+        ``checks`` are further named tests on the recognised text of page 1
+        (e.g. form patterns), ``layout_checks`` named tests on the reading of
+        page 2 (word positions, rows); their results are reported but do not
+        decide "passed". The text itself is never returned.
         """
         state = self.availability()
         if not state.available:
@@ -344,10 +465,12 @@ class WindowsOcr:
             reading = self.read_pdf_bytes(self_test_pdf())
         except Exception as error:
             return SelfTestResult(False, len(expected), seconds=time.monotonic() - started, error=error)
-        failed_page = next((page for page in reading.pages if page.error is not None), None)
+        # Page 1 decides as before; page 2 only feeds the layout checks.
+        first = reading.pages[0] if reading.pages else None
+        failed_page = first if first is not None and first.error is not None else None
         failure = reading.error or (failed_page.error if failed_page else None)
         stage = reading.stage or (failed_page.stage if failed_page else '')
-        recognised = reading.text
+        recognised = first.text if first is not None and first.error is None else ''
         found = len(expected & _words(recognised))
         results = {}
         for name, check in (checks or {}).items():
@@ -355,5 +478,13 @@ class WindowsOcr:
                 results[name] = bool(check(recognised))
             except Exception:
                 results[name] = False
+        layout_page = reading.pages[1] if len(reading.pages) > 1 and reading.pages[1].error is None else None
+        layout_results = {}
+        for name, check in (layout_checks or {}).items():
+            try:
+                layout_results[name] = bool(check(layout_page))
+            except Exception:
+                layout_results[name] = False
         passed = failure is None and found >= SELF_TEST_MIN_WORD_SHARE * len(expected)
-        return SelfTestResult(passed, len(expected), found, results, time.monotonic() - started, failure, stage=stage)
+        return SelfTestResult(passed, len(expected), found, results, time.monotonic() - started, failure, stage=stage,
+                              layout_checks=layout_results)

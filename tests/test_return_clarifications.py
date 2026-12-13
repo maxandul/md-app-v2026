@@ -9,6 +9,10 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from PIL import Image
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+
 from tests import test_goal_workflow as workflow_fixtures
 from tests.test_return_decisions import Fixture, PROBATION
 from tests.test_return_rule_pages import PAGE, PageFixture
@@ -22,6 +26,14 @@ from webapp.services import return_rules as rules
 CLARIFIED = PAGE + '&ausgang=clarified'
 SCAN_TITLE = 'Mitarbeitenden-Dialog (MD) - Rückblick'
 SCAN_PERIOD = 'Rückblick auf: 01.01.2025 bis 31.12.2025 Gespräch vom: 15.01.2026'
+
+
+def textless_scan(path: Path, colour: str) -> Path:
+    """A page image without any text layer (nothing for the text recognition to read)."""
+    page = canvas.Canvas(str(path), pagesize=(595, 842))
+    page.drawImage(ImageReader(Image.new('RGB', (50, 50), colour)), 0, 0, 595, 842)
+    page.save()
+    return path
 
 
 class ClarifyFixture(PageFixture):
@@ -233,6 +245,23 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
         self.assertEqual(self.entry(item).decision.reason, 'accepted_rating')
         self.take_over()
         self.assert_taken_over_by_hr(item, ['document_type', 'person'], case_id=self.case_id)
+
+    def test_two_scans_without_text_are_not_the_same_content(self):
+        # Two different sheets nobody could read, assigned by HR to the same conversation.
+        items = [self.stage_file(textless_scan(self.root / f'{name}.pdf', colour), f'{name}.pdf')
+                 for name, colour in (('eins', 'white'), ('zwei', 'lightgrey'))]
+        for item in items:
+            self.assertEqual(self.entry(item).decision.reason, 'scan_no_text')
+            self.assertEqual(self.entry(item).decision.fingerprint, '')
+            self.clarify(item, 'document_type', 'review')
+            self.clarify(item, 'person_number', '111113')
+        for item in items:
+            # Neither is a copy of the other: each line still asks for the rating.
+            self.assertEqual(self.entry(item).decision.reason, 'scan_rating_unreadable')
+            self.assertEqual(self.options(item)['kind'], 'rating')
+        self.clarify(items[0], 'answer', 'B')
+        self.assertEqual(self.entry(items[0]).decision.reason, 'accepted_rating')
+        self.assertEqual(self.entry(items[1]).decision.reason, 'competing_version')
 
     def test_not_an_md_document_is_closed_in_its_line(self):
         scan = self.scan('blank', ['Ein Blatt ohne Kopfzeile'])

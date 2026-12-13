@@ -32,6 +32,7 @@ STOP_CODES = {
     'no_progress': 'Die Übernahme kam nicht weiter und wurde angehalten.',
     'expired': 'Der Lauf wurde unterbrochen, weil er länger als 30 Minuten nicht weiterlief.',
     'replaced': 'Ein neuerer Lauf wurde gestartet.',
+    'switched_off': 'Die automatische Auswertung wurde ausgeschaltet. Die Übernahme wurde angehalten.',
 }
 
 
@@ -129,6 +130,10 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
     run = active(db)
     if not run or run['id'] != run_id:
         return None
+    if decisions.mode(db) == 'off':
+        # Switched off between two steps: nothing more is taken over.
+        _finish(db, run_id, 'switched_off')
+        return get(db, run_id)
     if run['phase'] == 'evaluate':
         if decisions.unevaluated_count(db):
             result = decisions.evaluate_pending(db, ocr=ocr, limit=limit, time_budget=time_budget)
@@ -154,18 +159,19 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
         batch_backup = backup
     result = decisions.apply_all_accepted(db, handoff_dir=handoff_dir, user_id=user_id, limit=limit,
                                           backup=batch_backup, time_budget=time_budget, only_ready=True)
-    if 'others_unevaluated' in result.counts:
-        # Something arrived in between: evaluate it first, then go on.
-        _update(db, run_id, phase='evaluate')
-        return get(db, run_id)
     if 'backup_failed' in result.counts:
         _finish(db, run_id, 'backup_failed')
         return get(db, run_id)
+    # Stored first: a step can take intakes over and then meet a new, unevaluated one.
     values = {'counts_json': json.dumps(_merge(run['counts'], result.counts), sort_keys=True),
               'handoff_json': json.dumps(_merge(run['handoffs'], result.handoff_counts), sort_keys=True)}
     if result.backup and not run['backup']:
         values['backup'] = result.backup
     _update(db, run_id, **values)
+    if 'others_unevaluated' in result.counts:
+        # Something arrived in between: evaluate it first, then go on.
+        _update(db, run_id, phase='evaluate')
+        return get(db, run_id)
     if not result.remaining:
         _finish(db, run_id)
     elif not result.counts:

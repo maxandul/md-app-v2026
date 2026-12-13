@@ -234,6 +234,43 @@ class BatchTest(PageFixture, unittest.TestCase):
         run = runs.get(self.db, run_id)
         self.assertEqual((run['phase'], run['counts'], run['backup']), ('done', {'applied': 3}, self.backups()[0].name))
 
+    def test_switching_off_stops_a_run_between_its_steps(self):
+        decisions.set_mode(self.db, 'propose')
+        ids = self.accepted_three()
+        self.post('/ruecklaeufe/regeln/uebernehmen')
+        run_id = self.run_id()
+        decisions.set_mode(self.db, 'off')
+        self.post('/ruecklaeufe/regeln/uebernehmen/weiter', run_id=run_id)
+        self.assertEqual(self.status(*ids), ['imported', 'pending', 'pending'])
+        self.assertIsNone(runs.active(self.db))
+        run = runs.get(self.db, run_id)
+        self.assertEqual((run['stop_code'], run['counts']), ('switched_off', {'applied': 1}))
+        self.assertIn('ausgeschaltet', overview.run_result(run)['lines'][-1])
+
+    def test_step_interrupted_by_a_new_intake_keeps_its_results_and_backup(self):
+        decisions.set_mode(self.db, 'propose')
+        self.app.config['RETURN_RULES_BATCH_LIMIT'] = None
+        ids = self.accepted_three()
+        real = decisions.apply_accepted
+        calls = []
+
+        def interrupted(db, import_id, **values):
+            # As if another upload committed an intake after the first takeover of this step.
+            calls.append(import_id)
+            if len(calls) == 1:
+                return real(db, import_id, **values)
+            return decisions.ApplyResult(import_id, 'others_unevaluated')
+
+        with patch('webapp.services.return_decisions.apply_accepted', side_effect=interrupted):
+            self.post('/ruecklaeufe/regeln/uebernehmen')
+        run = runs.active(self.db)
+        self.assertEqual((run['phase'], run['applied'], run['backup']), ('evaluate', 1, self.backups()[0].name))
+        html = self.post('/ruecklaeufe/regeln/uebernehmen/weiter', run_id=run['id']).get_data(as_text=True)
+        self.assertEqual(self.status(*ids), ['imported'] * 3)
+        self.assertEqual(len(self.backups()), 1)
+        self.assertIn('3 übernommen.', html)
+        self.assertIn('Datensicherung: ' + self.backups()[0].name, html)
+
     def test_nothing_is_taken_over_without_a_backup(self):
         decisions.set_mode(self.db, 'propose')
         ids = self.accepted_three()

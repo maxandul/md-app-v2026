@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts import dry_run_probe as probing  # noqa: E402
 from webapp.adapters.windows_ocr import Availability, SelfTestResult  # noqa: E402
+from webapp.services import return_candidates as candidates_rule  # noqa: E402
 from webapp.services import return_rules as rules  # noqa: E402
 from webapp.services.word_pdf import parse_word_pdf_text  # noqa: E402
 from webapp.services.word_pdf_imports import analyse_pdf  # noqa: E402
@@ -142,6 +144,8 @@ class OcrMeasurement:
     decision: rules.Decision | None = None
     insight: ScanInsight | None = None
     diagnoses: tuple[str, ...] = ()
+    # Structure of the OCR text and candidate rules (no recognised text).
+    probe: probing.TextProbe | None = None
 
 
 @dataclass(frozen=True)
@@ -173,6 +177,7 @@ class Entry:
     hr_feedback_manager_pn: str = ''
     hr_feedback_cycle_id: int | None = None
     ocr: OcrMeasurement | None = None
+    probe: probing.ProbeRow | None = None
 
 
 @dataclass
@@ -616,6 +621,7 @@ def build_summary(entries: list[Entry], *, pairs: int, extra_counts: dict, heade
     lines += scan_section(entries)
     if ocr_run is not None:
         lines += ocr_section(entries, ocr_run)
+        lines += probing.probe_sections([entry.probe for entry in entries if entry.probe is not None])
     lines += ['', 'Ende der Zusammenfassung.', '']
     return '\n'.join(lines)
 
@@ -738,7 +744,8 @@ SELF_TEST_CHECKS = {
 }
 
 
-def read_scan_with_ocr(db, reader, row, group: str, finder: OriginalFinder, people: PersonIndex) -> OcrMeasurement:
+def read_scan_with_ocr(db, reader, row, group: str, finder: OriginalFinder, people: PersonIndex,
+                       prober: probing.Prober | None = None) -> OcrMeasurement:
     """Read one stored scan with OCR and evaluate the text like a scanner text layer."""
     path = finder.find(row['stored_path'] or '')
     if path is None:
@@ -776,11 +783,16 @@ def read_scan_with_ocr(db, reader, row, group: str, finder: OriginalFinder, peop
         decision = rules.decide('evaluation_error', document_type=_document_type_of(parsed), sha256=row['sha256'])
         diagnoses.append('Auswertung: ' + ocr_diagnosis(error))
     insight = scan_insight(people, parsed, filename)
-    return OcrMeasurement(group, 'read', raw_decision=decision, insight=insight, diagnoses=tuple(diagnoses), **facts)
+    probe = None
+    if prober is not None:
+        probe = prober.probe(parsed, filename, row['sha256']) if parsed is not None else probing.TextProbe('error')
+    return OcrMeasurement(group, 'read', raw_decision=decision, insight=insight, diagnoses=tuple(diagnoses),
+                          probe=probe, **facts)
 
 
 def measure_ocr(db, reader, rows, entries: list[Entry], raw_decisions: list[rules.Decision], existing,
-                finder: OriginalFinder, people: PersonIndex, *, progress) -> tuple[list[Entry], OcrRun]:
+                finder: OriginalFinder, people: PersonIndex, *, progress,
+                prober: probing.Prober | None = None) -> tuple[list[Entry], OcrRun]:
     """Read the selected scans with OCR and decide again; outcomes without OCR stay as they are."""
     started = time.monotonic()
     availability = reader.availability()
@@ -804,7 +816,7 @@ def measure_ocr(db, reader, rows, entries: list[Entry], raw_decisions: list[rule
         elif stopped:
             measurement = OcrMeasurement(group, 'stopped')
         else:
-            measurement = read_scan_with_ocr(db, reader, rows[index], group, finder, people)
+            measurement = read_scan_with_ocr(db, reader, rows[index], group, finder, people, prober)
             failures_in_row = failures_in_row + 1 if measurement.status == 'failed' else 0
             stopped = failures_in_row >= MAX_OCR_FAILURES_IN_ROW
             progress(f'  OCR {number:4d} / {len(targets)}: {measurement.pages_read} Seiten gelesen, '
@@ -828,6 +840,50 @@ def measure_ocr(db, reader, rows, entries: list[Entry], raw_decisions: list[rule
                        seconds=time.monotonic() - started, stopped_early=stopped,
                        changed_others=changed_others, scans_accepted_after=scans_accepted_after)
     return updated, run_facts
+
+
+def attach_probes(entries: list[Entry], raw_decisions: list[rules.Decision],
+                  layer_probes: dict[int, probing.TextProbe], existing) -> list[Entry]:
+    """Combine text-layer and OCR probes per scan and resolve the outcomes with R2.
+
+    R2 replaces strict decisions (``return_candidates.with_r2``) only in a
+    separate list, so the rules between returns (pairs, versions) apply as
+    well. The entries' own decisions stay unchanged.
+    """
+    rows: dict[int, probing.ProbeRow] = {}
+    r2_raw = list(raw_decisions)
+    for index, entry in enumerate(entries):
+        measurement = entry.ocr
+        ocr_read = measurement is not None and measurement.status == 'read'
+        if ocr_read and measurement.raw_decision is not None:
+            r2_raw[index] = measurement.raw_decision
+        if index not in layer_probes and not ocr_read:
+            continue
+        strict = measurement.decision if ocr_read and measurement.decision is not None else entry.decision
+        row = probing.ProbeRow(layer=layer_probes.get(index), ocr=measurement.probe if ocr_read else None,
+                               ocr_read=ocr_read, strict=strict)
+        if row.probe is not None:
+            r2_raw[index] = candidates_rule.with_r2(r2_raw[index], row.probe.what_if)
+        rows[index] = row
+    resolved, _pairs = rules.resolve_batch(r2_raw, existing)
+    updated = list(entries)
+    for index, row in rows.items():
+        row = replace(row, with_r2=resolved[index])
+        if row.probe is not None and row.probe.what_if is not None:
+            hr_part, hr_answer = _hr_comparison(entries[index], resolved[index])
+            row = replace(row, what_if=resolved[index], hr_part=hr_part, hr_answer=hr_answer)
+        updated[index] = replace(entries[index], probe=row)
+    return updated
+
+
+def _hr_comparison(entry: Entry, decision: rules.Decision) -> tuple[str, str]:
+    """Part and rating of a what-if decision against HR's manual choice."""
+    part = comparison(replace(entry, decision=decision))
+    if not part or not entry.hr_answer or entry.hr_document_type not in ('review', 'probation_review'):
+        return part, ''
+    if not decision.answer:
+        return part, 'missing'
+    return part, 'same' if decision.answer == entry.hr_answer else 'differs'
 
 
 def _outcome_key(decision: rules.Decision) -> tuple[str, str, str]:
@@ -1027,11 +1083,12 @@ def write_details(path: Path, entries: list[Entry], *, with_ocr: bool = False) -
                          'Beurteilung/Entscheid Trockenlauf', 'Beurteilung/Entscheid HR', 'Vergleich Feedback mit HR',
                          'Scan: Zeichen', 'Scan: Seiten', 'Scan: Regel (a) eindeutig', 'Scan: Regel (b) eindeutig',
                          'Scan: Personalnummer im Dateinamen', 'Scan: Familienname im Dateinamen', 'Hinweis',
-                         'Technischer Abbruch'] + (OCR_DETAIL_COLUMNS if with_ocr else []))
+                         'Technischer Abbruch']
+                        + (OCR_DETAIL_COLUMNS + probing.DETAIL_COLUMNS if with_ocr else []))
         for entry in entries:
             decision = entry.decision
             scan = entry.scan
-            ocr_values = _ocr_details(entry) if with_ocr else []
+            ocr_values = _ocr_details(entry) + probing.detail_values(entry.probe) if with_ocr else []
             writer.writerow([_csv_cell(value) for value in (
                 entry.import_id, entry.filename, rules.DOCUMENT_TYPES[decision.document_type],
                 decision.outcome_text, decision.reason_text, decision.reason, decision.detail_text, decision.detail,
@@ -1076,6 +1133,8 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print,
         people = PersonIndex(db)
         feedback_choices = hr_feedback_choices(db)
         entries = []
+        prober = probing.Prober(db) if ocr is not None else None
+        layer_probes: dict[int, probing.TextProbe] = {}
         total = len(rows)
         progress(f'{total} PDF-Eingänge gefunden. Auswertung läuft ...')
         for number, row in enumerate(rows, 1):
@@ -1084,6 +1143,8 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print,
             scan = None
             if decision.source in SCAN_SOURCES:
                 scan = scan_insight(people, parsed, row['original_filename'] or '')
+                if prober is not None:
+                    layer_probes[len(entries)] = prober.probe(parsed, row['original_filename'] or '', row['sha256'])
             hr_manager, hr_cycle = feedback_choices.get(row['id'], ('', None))
             entries.append(Entry(row['id'], row['original_filename'], state, case_id, answer, document_type,
                                  used_stored, decision, diagnosis, scan=scan,
@@ -1098,7 +1159,8 @@ def run(database: Path, storage_root: Path, output_dir: Path, *, progress=print,
         ocr_run = None
         if ocr is not None:
             entries, ocr_run = measure_ocr(db, ocr, rows, entries, raw_decisions, existing, finder, people,
-                                           progress=progress)
+                                           progress=progress, prober=prober)
+            entries = attach_probes(entries, raw_decisions, layer_probes, existing)
         extra_counts = {
             'Word-Rückläufe (Word-Dateien)': count_table(db, 'hr_word_returns'),
             'Feedback-Importe (Datenblock)': count_table(db, 'feedback_submissions'),

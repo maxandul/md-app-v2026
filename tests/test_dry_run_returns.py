@@ -374,8 +374,14 @@ class DryRunReturnsTest(unittest.TestCase):
         self.assertIn('11. Messung', summary)
         recognised = [*SCAN_HEADER, 'Gesamteindruck', 'Mitarbeiterin', '999999', 'Zugriff verweigert', 'Rufname9',
                       'Erika', 'Beispiel', '4711']
+        # From section 12 on, fixed form terms such as «Gesamteindruck» are
+        # labels and parts of the masked skeletons; everything else stays out.
+        up_to_section_11 = summary.split('\n\n12. ', 1)[0]
+        self.assertIn('Gesamteindruck', summary[len(up_to_section_11):])
         for forbidden in (*FORBIDDEN_IN_SUMMARY, *filenames, *recognised, str(self.root), self.root.name):
-            self.assertNotIn(forbidden, summary)
+            if forbidden != 'Gesamteindruck':
+                self.assertNotIn(forbidden, summary)
+        self.assertNotIn('Gesamteindruck', up_to_section_11)
         # The local list names files, but never holds recognised text either.
         for text in recognised:
             self.assertNotIn(text, details)

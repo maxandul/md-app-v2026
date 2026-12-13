@@ -432,11 +432,16 @@ def find_part(db, data: dict, period_original: dict | None = None):
     one open part remains.
 
     Without an existing part, a regular review may only create one when
-    exactly one year is readable. A probation review is matched by its exact
-    dates instead (entry date and end of probation), so a period across the
-    turn of the year is no obstacle there.
+    exactly one year is readable.
+
+    A probation review ignores the period on the form: managers sometimes
+    enter anything there. Person and manager decide, both for an existing
+    part (searched in all years) and for a new one (see
+    ``_probation_employment``); the period of a new part comes from the
+    stock (entry date to end of probation).
     """
-    years = sorted(_years(data, period_original or {}))
+    probation = data.get('probation') == 'ja'
+    years = [] if probation else sorted(_years(data, period_original or {}))
     parts = {}
     for year in years or ['']:
         for part in _open_parts(db, data, year):
@@ -461,7 +466,8 @@ def find_part(db, data: dict, period_original: dict | None = None):
     if possible:
         return None, False, 'manager_mismatch', ''
     any_year = {**data, 'period_end': ''}
-    probation = data.get('probation') == 'ja'
+    if probation and data.get('document_kind') == 'review':
+        return _find_new_probation_part(db, data, matching_cases(db, any_year))
     known = [part for part in matching_cases(db, any_year)
              if (not years or part['period_end'][:4] in years)
              and (part['event_type'] == 'probation_review') == probation]
@@ -491,6 +497,52 @@ def find_part(db, data: dict, period_original: dict | None = None):
             return None, False, 'no_matching_part', 'part_period_reversed'
         return None, False, 'no_matching_part', 'part_data_missing'
     return None, True, '', ''
+
+
+def _find_new_probation_part(db, data: dict, parts: list[dict]):
+    """``find_part`` for a probation review without an open part."""
+    employment, problem, detail = _probation_employment(db, data)
+    if problem:
+        return None, False, problem, detail
+    known = [part for part in parts if part['event_type'] == 'probation_review'
+             and part['employment_assignment'] == employment['assignment_number']]
+    if known:
+        return None, False, 'part_not_open', ''
+    return None, True, '', ''
+
+
+def _probation_employment(db, data: dict):
+    """The single employment a probation review belongs to; the form period is ignored.
+
+    Returns ``(employment, problem_code, detail_code)``. Only employments
+    with an end of probation in the stock come into question. With a manager
+    on the form, it must have a reporting line for that employment during
+    probation (the same source ``received_part_match`` uses); a manager that
+    fits none is a contradiction. Without a manager, the person must have
+    exactly one employment in question.
+    """
+    rows = db.execute('SELECT * FROM employment_assignments WHERE person_number=? ORDER BY id',
+                      (data['pn'],)).fetchall()
+    possible = [row for row in rows if row['probation_end']
+                and (not data.get('ans') or row['assignment_number'] == data['ans'])]
+    manager = data.get('manager_pn')
+    if manager:
+        possible = [row for row in possible if _manager_line_during_probation(db, row, manager)]
+    if not possible:
+        return None, 'no_matching_part', 'part_no_employment'
+    if len(possible) > 1:
+        return None, 'no_matching_part', 'part_employments_multiple'
+    if not possible[0]['entry_date']:
+        return None, 'entry_date_missing', ''
+    return possible[0], '', ''
+
+
+def _manager_line_during_probation(db, employment, manager: str) -> bool:
+    line = db.execute('''SELECT 1 FROM manager_assignments WHERE employment_id=?
+        AND manager_person_number=? AND (valid_from='' OR valid_from<=?)
+        AND (valid_to='' OR valid_to>=?)''',
+                      (employment['id'], manager, employment['probation_end'], employment['entry_date'])).fetchone()
+    return line is not None
 
 
 def _evaluate_feedback(db, parsed: dict, common: dict) -> Decision:
@@ -534,12 +586,15 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
     for index, decision in enumerate(result):
         if decision.case_id and decision.outcome in (ACCEPTED, REQUEST, SCAN_UNREADABLE):
             groups.setdefault((decision.case_id, decision.part_kind), []).append(index)
-    seen_feedback = set()
+    # Feedback is a duplicate only as the same file. Several employees give
+    # feedback to one manager, possibly with equal answers, and the extracted
+    # fields of a scan are empty: equal content does not mean a re-sent copy.
+    seen_feedback_files = set()
     for index, decision in enumerate(result):
-        if decision.document_type == 'feedback' and decision.outcome == ACCEPTED:
-            if decision.fingerprint in seen_feedback:
-                result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
-            seen_feedback.add(decision.fingerprint)
+        if decision.document_type == 'feedback' and decision.outcome == ACCEPTED and decision.sha256:
+            if decision.sha256 in seen_feedback_files:
+                result[index] = replace(decision, outcome=DUPLICATE, reason='duplicate_file', detail='')
+            seen_feedback_files.add(decision.sha256)
     pairs = 0
     for members in groups.values():
         primaries = {}

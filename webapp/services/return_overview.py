@@ -194,6 +194,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
     clarified = counts.get(CLARIFIED, 0)
     settleable = sum(1 for entry in entries if decisions.settleable(entry))
     run = return_runs.active(db)
+    unfiled = decisions.pending_count(db)
     unevaluated = decisions.unevaluated_count(db)
     duplicates = sum(1 for entry in entries if decisions.settleable(entry) and entry.decision.outcome == rules.DUPLICATE
                      and entry.decision.reason != 'superseded_incomplete')
@@ -202,6 +203,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
     request_batch = requests.active(db) if requests.available(db) else None
     request_plan = requests.plan(db, entries) if requests.available(db) and not request_batch else None
     texts = _texts(ready, settleable, duplicates, unevaluated, clarified, superseded)
+    texts['unfiled'] = unfiled_text(unfiled)
     if request_plan and request_plan['messages']:
         texts.update(_request_texts(request_plan['documents'], request_plan['messages']))
     return {
@@ -229,7 +231,9 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
         'total': len(chosen),
         'page': page,
         'pages': pages,
-        'run': progress(run) if run else None,
+        'run': progress(run, unfiled) if run else None,
+        # Taken over, but not filed yet (an intake process was interrupted); not while a run files them.
+        'unfiled': 0 if run else unfiled,
     }
 
 
@@ -289,9 +293,33 @@ def unevaluated_notice(count: int) -> str:
             'Unter «Eingänge» mit «Jetzt auswerten» nachholen.')
 
 
-def progress(run: dict) -> dict:
+def unfiled_text(count: int) -> str:
+    """Line of the documents taken over that are not in the dossier outbox yet."""
+    if count == 1:
+        return '1 übernommenes Dokument ist noch nicht im Personaldossier-Ausgang.'
+    return f'{number(count)} übernommene Dokumente sind noch nicht im Personaldossier-Ausgang.'
+
+
+def filing_result(counts: dict) -> list[str]:
+    """Result of «Jetzt ablegen» (sums of ``return_decisions.file_pending``)."""
+    lines = []
+    if counts.get('staged'):
+        lines.append(f"{number(counts['staged'])} im Personaldossier-Ausgang bereitgestellt.")
+    for code in ('signature_required', 'handoff_failed'):
+        if counts.get(code):
+            lines.append(f"{number(counts[code])} {decisions.HANDOFF_CODES[code]}.")
+    if counts.get('interrupted'):
+        lines.append('Der Personaldossier-Ausgang ist nicht erreichbar. Bitte später nochmals «Jetzt ablegen» wählen.')
+    if counts.get('technical'):
+        lines.append('Technischer Fehler bei der Ablage. Bitte später nochmals «Jetzt ablegen» wählen.')
+    return lines or ['Es gab nichts abzulegen.']
+
+
+def progress(run: dict, unfiled: int = 0) -> dict:
     """Text of a run going on."""
-    if run['phase'] == 'evaluate' and run.get('selection') == 'clarified':
+    if run['phase'] == 'apply' and unfiled and run['processed'] >= run['total']:
+        text = 'Die übernommenen Dokumente werden im Personaldossier-Ausgang abgelegt …'
+    elif run['phase'] == 'evaluate' and run.get('selection') == 'clarified':
         text = 'Eingänge werden ausgewertet, danach werden die geklärten übernommen …'
     elif run['phase'] == 'evaluate':
         text = 'Eingänge werden ausgewertet …'

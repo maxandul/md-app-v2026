@@ -52,6 +52,10 @@ class Fixture:
             reader.pages[digest(path)] = (columnwise_page(cells),)
         return self.stage_file(path, filename)
 
+    def file(self):
+        """End of the intake process: file what was taken over (``file_pending``)."""
+        return decisions.file_pending(self.db, self.root / 'handoff')
+
     def use_ocr(self, reader):
         self.app.extensions[decisions.OCR_EXTENSION] = reader
         return reader
@@ -142,6 +146,8 @@ class ReturnDecisionsTest(Fixture, unittest.TestCase):
     def test_digital_review_is_taken_over_and_handed_off(self):
         self.apply_mode()
         item = self.stage('review')
+        self.assertEqual(self.record(item)['handoff_code'], 'pending')
+        self.file()
         record = self.record(item)
         self.assertEqual((record['apply_code'], record['handoff_code'], record['applied']), ('applied', 'staged', 1))
         state = return_review.view(self.db, self.item(item)['official_document_id'])
@@ -396,8 +402,9 @@ class ReturnDecisionsTest(Fixture, unittest.TestCase):
 
     def test_handoff_failure_keeps_the_takeover(self):
         self.apply_mode()
-        with patch('webapp.services.return_review.handoff', side_effect=OSError('Test')):
-            item = self.stage('review')
+        item = self.stage('review')
+        with patch('webapp.services.return_review.handoff', side_effect=ValueError('Test')):
+            self.file()
         record = self.record(item)
         self.assertEqual((record['apply_code'], record['handoff_code']), ('applied', 'handoff_failed'))
         self.assertEqual(self.item(item)['status'], 'imported')

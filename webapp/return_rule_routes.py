@@ -21,6 +21,7 @@ bp = Blueprint('return_rules', __name__, url_prefix='/ruecklaeufe/regeln')
 DEFAULT_TIME_BUDGET = 15
 RUN_SESSION_KEY = 'return_rules_run'
 SETTLE_SESSION_KEY = 'return_rules_settle'
+FILE_SESSION_KEY = 'return_rules_file'
 REQUEST_SESSION_KEY = 'return_requests_batch'
 # Text HR edited for a batch that was refused, shown again in the confirmation once.
 REQUEST_TEXT_SESSION_KEY = 'return_requests_text'
@@ -176,6 +177,31 @@ def settle():
         return _overview(weiter='erledigen')
     session.pop(SETTLE_SESSION_KEY, None)
     session['return_rules_settled'] = counts
+    return _overview()
+
+
+@bp.post('/ablegen')
+def file_pending():
+    """«Jetzt ablegen»: file what an interrupted intake process left in the dossier outbox, in steps."""
+    db = get_db()
+    counts = dict(session.get(FILE_SESSION_KEY) or {}) if request.form.get('continue') == '1' else {}
+    with ExitStack() as stack:
+        if not _exclusive(stack):
+            return _overview()
+        if runs.active(db):
+            flash('Eine Übernahme läuft gerade; sie legt die Dokumente am Ende selbst ab.', 'info')
+            return _overview()
+        result = decisions.file_pending(db, _handoff_dir(), actor(), time_budget=_budget())
+    for code in decisions.FILING_CODES:
+        counts[code] = counts.get(code, 0) + result[code]
+    if result['remaining'] and not result['interrupted'] and any(result[code] for code in decisions.FILING_CODES):
+        session[FILE_SESSION_KEY] = counts
+        return _overview(weiter='ablegen')
+    session.pop(FILE_SESSION_KEY, None)
+    counts['interrupted'] = int(result['interrupted'] and not result['technical'])
+    counts['technical'] = int(result['technical'])
+    flash('Ablage beendet. ' + ' '.join(overview_service.filing_result(counts)),
+          'error' if result['interrupted'] else 'success')
     return _overview()
 
 
@@ -401,7 +427,7 @@ def page_state(db) -> dict:
     state['rules_confirm_clarified'] = request.args.get('bestaetigen') == 'geklaert' and bool(data['clarified'])
     weiter = request.args.get('weiter', '')
     if (weiter == 'auswerten' and data['unevaluated']) or (weiter == 'erledigen' and data['settleable']) or \
-            (weiter == 'neu-auswerten' and data['refresh_pending']):
+            (weiter == 'neu-auswerten' and data['refresh_pending']) or (weiter == 'ablegen' and data['unfiled']):
         state['rules_continue'] = weiter
     finished = runs.get(db, session.pop(RUN_SESSION_KEY, None))
     if finished and finished['finished_at']:

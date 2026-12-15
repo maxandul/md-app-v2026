@@ -1417,7 +1417,23 @@ def upload_word_pdfs():
             flash(f'{upload.filename}: {exc}', 'error')
         finally:
             temporary.unlink(missing_ok=True)
+    if uploads and _file_taken_over():
+        return redirect(url_for('main.returns_overview', tab='documents', cycle_id='', weiter='ablegen', _anchor='ergebnis'))
     return redirect(url_for('main.word_pdf_review', import_id=ids[0]) if len(ids)==1 else url_for('main.returns_overview'))
+
+
+def _file_taken_over() -> bool:
+    """End of an upload: file what the return rules took over, once for all files. True when more is left."""
+    from .return_rule_routes import DEFAULT_TIME_BUDGET
+    from .services import return_decisions
+    result = return_decisions.file_pending(
+        get_db(), Path(current_app.config["DOSSIER_HANDOFF_ROOT"]), g.user["id"] if g.user else None,
+        time_budget=current_app.config.get('RETURN_RULES_TIME_BUDGET', DEFAULT_TIME_BUDGET))
+    if result['interrupted']:
+        if not result['technical']:
+            flash('Der Personaldossier-Ausgang ist nicht erreichbar. Die übernommenen Dokumente werden später abgelegt.', 'error')
+        return False
+    return bool(result['remaining'])
 
 
 @bp.route('/word-returns', methods=['GET', 'POST'])

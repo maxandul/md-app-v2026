@@ -16,6 +16,8 @@ One entry point per step, so that the intake and a later page only call:
 * ``apply_accepted``    takes over one intake whose resolved outcome is
                         «Angenommen», without a manual check, through the
                         existing ``confirm_import`` / ``confirm_feedback``.
+* ``file_pending``      files the documents taken over in the dossier outbox,
+                        once at the end of an intake process (not per file).
 * ``settle``            closes a duplicate or a document without MD form the
                         way HR does it by hand.
 * ``refresh_open``      decides the open intakes again from their stored
@@ -41,10 +43,12 @@ import hashlib
 import json
 import logging
 from pathlib import Path
+import sqlite3
 import sys
 import time
 
 from . import ocr_layout
+from .outlook_lock import LockBusyError
 from . import return_candidates as candidates_module
 from . import return_rules as rules
 
@@ -114,6 +118,7 @@ NOT_AUTOMATIC = ('pair_not_automatic', 'draft', 'dismissed', 'existing_version',
                  'feedback_unclassified')
 HANDOFF_CODES = {
     '': 'nicht bereitgestellt',
+    'pending': 'Ablage folgt am Ende des Einlesevorgangs',
     'staged': 'im Personaldossier-Ausgang bereitgestellt',
     'signature_required': 'noch nicht bereitgestellt: bei D oder E zuerst die Unterschriften prüfen',
     'handoff_failed': 'Bereitstellung fehlgeschlagen; die Übernahme gilt trotzdem',
@@ -146,6 +151,11 @@ DECISION_FIELDS = ('outcome', 'reason', 'detail', 'document_type', 'source', 'ca
 OCR_EXTENSION = 'md_return_ocr'
 # Seconds an intake in mode «apply» may spend evaluating older open intakes first.
 STAGED_EVALUATION_BUDGET = 3
+# Results of ``file_pending`` per document; «pending» stays when the outbox was not reachable.
+FILING_CODES = ('staged', 'signature_required', 'handoff_failed')
+# Errors before the copy that a later attempt can overcome: the outbox or an original was not
+# readable, the database was busy, or another Outlook or filing step held the shared lock.
+TRANSIENT_ERRORS = (OSError, sqlite3.OperationalError, LockBusyError)
 
 
 class _Stop(Exception):
@@ -928,27 +938,148 @@ def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, 
                     'text_source': record['text_source'], 'clarified': given_codes})
     except Exception:
         _rollback(db)
-    handoff_code = _handoff(db, document_id, handoff_dir, user_id)
+    # Filed at the end of the intake process (``file_pending``), not here.
+    handoff_code = _filing_state(db, document_id, handoff_dir)
     _record_result(db, item['id'], 'applied', handoff_code=handoff_code, document_id=document_id)
     settle_superseded(db, decision.case_id or part['case_id'], decision.part_kind, user_id=user_id)
     return ApplyResult(item['id'], 'applied', handoff_code, document_id)
 
 
-def _handoff(db, document_id: int, handoff_dir, user_id) -> str:
-    """Dossier handoff as the old automation does it, only where the existing logic allows it."""
+def _filing_state(db, document_id: int, handoff_dir) -> str:
+    """Handoff code right after a takeover: '' without outbox, D/E wait for the signatures, else «pending»."""
     if handoff_dir is None:
         return ''
     from . import return_review
     try:
-        state = return_review.view(db, document_id)
+        if not return_review.view(db, document_id, include_history=False)['signature_ready']:
+            return 'signature_required'
+    except Exception:
+        # ``file_pending`` looks at the document again.
+        _rollback(db)
+    return 'pending'
+
+
+def _handoff(db, document_id: int, handoff_dir, user_id) -> str | None:
+    """Dossier handoff as the old automation does it, only where the existing logic allows it.
+
+    None: nothing was copied and no unclear handoff state arose, and a
+    later attempt can succeed (outbox not reachable, database busy, another
+    Outlook or filing step holds the shared lock); the document stays
+    «pending» and is tried again by the next ``file_pending``. A handoff
+    whose state is unclear (``hr_return_handoffs`` processing or uncertain)
+    is never repeated automatically: ``handoff_failed``, HR clarifies it on
+    the page of the document.
+    """
+    from . import return_review
+    try:
+        state = return_review.view(db, document_id, include_history=False)
         if not state['signature_ready']:
             return 'signature_required'
         return_review.handoff(db, document_id, directory=Path(handoff_dir), revision=state['revision'],
                               token=state['token'], user_id=user_id)
         return 'staged'
+    except Exception as error:
+        _rollback(db)
+        return _after_failed_handoff(db, document_id, handoff_dir, error)
+
+
+def _outbox_reachable(handoff_dir) -> bool:
+    try:
+        Path(handoff_dir).mkdir(parents=True, exist_ok=True)
+        return Path(handoff_dir).is_dir()
+    except OSError:
+        return False
+
+
+def _after_failed_handoff(db, document_id: int, handoff_dir, error: Exception) -> str | None:
+    try:
+        row = db.execute('SELECT status FROM hr_return_handoffs WHERE document_id=?', (document_id,)).fetchone()
+        if row and row['status'] in ('processing', 'uncertain'):
+            return 'handoff_failed'
+        from . import return_review
+        if return_review.view(db, document_id, include_history=False)['locally_staged']:
+            # Filed meanwhile by another window or by hand.
+            return 'staged'
     except Exception:
         _rollback(db)
+    if isinstance(error, OSError) and _outbox_reachable(handoff_dir):
+        # The outbox is there, so this document's own original could not be read. Waiting does
+        # not help it and must not hold up the others: HR clarifies it on the page of the document.
         return 'handoff_failed'
+    if isinstance(error, TRANSIENT_ERRORS):
+        return None
+    return 'handoff_failed'
+
+
+def pending_count(db) -> int:
+    """Documents taken over whose filing in the dossier outbox is still to come. 0 on any failure."""
+    try:
+        if not available(db):
+            return 0
+        return db.execute("SELECT COUNT(*) FROM hr_return_rule_outcomes WHERE applied=1 AND handoff_code='pending' "
+                          'AND applied_document_id IS NOT NULL').fetchone()[0]
+    except Exception:
+        _rollback(db)
+        return 0
+
+
+def _record_filing(db, import_id: int, code: str) -> None:
+    with db:
+        # Only a pending result changes; «staged» also replaces a failure another window recorded.
+        db.execute("""UPDATE hr_return_rule_outcomes SET handoff_code=? WHERE import_id=?
+            AND (handoff_code='pending' OR (?='staged' AND handoff_code='handoff_failed'))""", (code, import_id, code))
+
+
+def file_pending(db, handoff_dir, user_id=None, *, time_budget=None, limit=None) -> dict:
+    """File every document taken over whose result is «pending» in the dossier outbox. Never raises.
+
+    Called once at the end of an intake process (upload, inbox scan, run of
+    the list) and by «Jetzt ablegen». Each document goes through ``_handoff``
+    (``return_review.handoff``) and gets its result as before: ``staged``,
+    ``signature_required`` or ``handoff_failed``. Idempotent: a document
+    filed already is not «pending» any more; ``return_review.handoff`` does
+    not copy a document staged already.
+
+    When the outbox is not reachable before a copy (or the database or the
+    shared Outlook lock is busy), the document stays «pending», the pass
+    stops (``interrupted``) and the next call tries again. An original that
+    cannot be read while the outbox is there fails alone (``handoff_failed``)
+    and does not hold up the others. ``limit`` and ``time_budget`` (seconds, checked between
+    documents, at least one is tried) end a pass early; ``remaining`` counts
+    what is still «pending». A technical failure also ends the pass
+    (``interrupted`` and ``technical``). Without ``handoff_dir`` nothing is done.
+    """
+    result = {code: 0 for code in FILING_CODES}
+    result.update(remaining=0, interrupted=False, technical=False)
+    if handoff_dir is None:
+        return result
+    started = time.monotonic()
+    try:
+        if not available(db):
+            return result
+        rows = db.execute("""SELECT import_id,applied_document_id FROM hr_return_rule_outcomes
+            WHERE applied=1 AND handoff_code='pending' AND applied_document_id IS NOT NULL
+            ORDER BY import_id""").fetchall()
+        done = 0
+        for row in rows:
+            if (limit is not None and done >= limit) or \
+                    (time_budget is not None and done and time.monotonic() - started >= time_budget):
+                break
+            code = _handoff(db, row['applied_document_id'], handoff_dir, user_id)
+            if code is None:
+                # No details: messages of the error can contain a path.
+                logger.warning('Personaldossier-Ausgang nicht erreichbar; Ablage folgt später')
+                result['interrupted'] = True
+                break
+            _record_filing(db, row['import_id'], code)
+            result[code] += 1
+            done += 1
+    except Exception as error:
+        _rollback(db)
+        logger.error('Ablage im Personaldossier-Ausgang technisch fehlgeschlagen (%s)', type(error).__name__)
+        result.update(interrupted=True, technical=True)
+    result['remaining'] = pending_count(db)
+    return result
 
 
 # --- Conversation part -----------------------------------------------------------------------
@@ -1530,7 +1661,8 @@ def on_staged(db, import_id: int, *, setting: str | None = None, handoff_dir=Non
     """Called by ``stage_pdf`` after the intake is committed. Never raises.
 
     ``propose``: decide and store. ``apply``: additionally take over an
-    accepted intake at once. ``off``: nothing.
+    accepted intake at once; it is filed in the dossier outbox by the caller
+    at the end of the intake process (``file_pending``). ``off``: nothing.
     """
     try:
         setting = setting or mode(db)

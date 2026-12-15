@@ -313,7 +313,9 @@ Durchlauf jetzt eintreffen.
       `settled_scan_attached` / `settled_pdf_beside_scan`, Protokolleintrag, Zeile in der
       Zusammenfassung des Laufs. Stufe «Vorschlag»: Hinweis in der Liste, Übernahme mit
       dem Sammelknopf. Ein Abbruch zwischen Übernahme und Anhängen wird am Ende des
-      nächsten Einlesevorgangs vor der Ablage nachgeholt. Von Hand bleiben: abweichende
+      nächsten Einlesevorgangs vor der Ablage nachgeholt. Lässt sich der Scan nicht anhängen
+      und bleibt als Ausnahme offen, wartet das PDF (nicht allein in den Ausgang); mit
+      «Jetzt ablegen» oder sobald der Scan zurückgestellt ist, geht es hinaus. Von Hand bleiben: abweichende
       Beurteilung (`rating_conflict`), Verzicht auf einer Seite, weitere Fassung oder
       zweiter Scan, Angaben von HR oder Prüfentwurf, Dokument mit offener externer Klärung.
 - [ ] Offen beim Auftraggeber: Sollen bei «PDF nach übernommenem Scan» Inhalte aus dem

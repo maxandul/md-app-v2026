@@ -472,3 +472,44 @@ class EdgeTest(PairFixture, unittest.TestCase):
         self.end_of_intake()
         self.assert_attached(pdf, scan)
         self.assertEqual(self.handed(pdf), ['scan'])
+
+    def test_pdf_waits_while_its_scan_could_not_be_attached_and_is_still_open(self):
+        decisions.set_mode(self.db, 'propose')
+        pdf, scan = self.stage('review'), self.scan()
+        with patch('webapp.services.return_review.attach_evidence', side_effect=ValueError('Original fehlt')):
+            decisions.apply_all_accepted(self.db, handoff_dir=self.outbox, backup=lambda db: 'Sicherung')
+            self.assertEqual((self.status(pdf, scan), self.record(scan)['apply_code']),
+                             (['imported', 'pending'], 'precondition_failed'))
+            # Not the PDF alone at the end of the intake process; the line with the button counts it.
+            result = self.end_of_intake()
+        self.assertEqual((result['staged'], result['remaining'], self.filed()), (0, 0, []))
+        self.assertEqual((decisions.pending_count(self.db, by_hand=False), decisions.pending_count(self.db)), (0, 1))
+        self.assertEqual(self.end_of_intake()['staged'], 0)
+        # HR attaches the scan on the page of the document: only the scan goes out.
+        state = self.state(pdf)
+        returns.attach_evidence(self.db, state['id'], path=Path(self.item(scan)['stored_path']),
+                                filename=SCAN_NAME, directory=self.root / 'evidence', revision=state['revision'],
+                                token=state['token'], import_id=scan)
+        self.assertEqual(self.end_of_intake()['staged'], 1)
+        self.assertEqual((len(self.filed()), self.handed(pdf)), (1, ['scan']))
+
+    def test_pdf_held_for_its_scan_goes_out_with_the_button_or_once_the_scan_is_put_aside(self):
+        from webapp.services.hr_workflow import advance_pdf
+        decisions.set_mode(self.db, 'propose')
+        first, first_scan = self.stage('review'), self.scan()
+        with patch('webapp.services.return_review.attach_evidence', side_effect=ValueError('Original fehlt')):
+            decisions.apply_all_accepted(self.db, handoff_dir=self.outbox, backup=lambda db: 'Sicherung')
+        self.assertEqual(self.end_of_intake()['staged'], 0)
+        with self.db:
+            advance_pdf(self.db, first_scan, dismissed=1, reason='Scan unbrauchbar')
+        self.assertEqual(self.end_of_intake()['staged'], 1)
+        self.assertEqual(self.handed(first), ['document'])
+
+    def test_button_files_the_pdf_held_for_its_scan(self):
+        decisions.set_mode(self.db, 'propose')
+        pdf, scan = self.stage('review'), self.scan()
+        with patch('webapp.services.return_review.attach_evidence', side_effect=ValueError('Original fehlt')):
+            decisions.apply_all_accepted(self.db, handoff_dir=self.outbox, backup=lambda db: 'Sicherung')
+        self.assertEqual(self.end_of_intake()['staged'], 0)
+        self.assertEqual(decisions.file_pending(self.db, self.outbox, by_hand=True)['staged'], 1)
+        self.assertEqual((self.handed(pdf), self.item(scan)['status']), (['document'], 'pending'))

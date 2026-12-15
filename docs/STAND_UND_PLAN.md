@@ -336,8 +336,9 @@ Durchlauf jetzt eintreffen.
       das PDF; ein bereits abgelegtes PDF bleibt, der Scan folgt zusätzlich. Ein unklarer
       Übergabestand wird je Datei geklärt. Nachträgliches D/E und ein Scan nach der Ablage
       öffnen keine externe Klärung mehr. Dokumente, die bisher wegen der
-      Unterschriftenprüfung nicht abgelegt wurden, zählen in der Zeile «Jetzt ablegen» mit
-      und werden erst mit diesem Knopf abgelegt (`FILE_BACKLOG_AUTOMATICALLY`). Die Zeile
+      Unterschriftenprüfung nicht abgelegt wurden, werden am Ende des nächsten
+      Einlesevorgangs von selbst abgelegt (Entscheid Auftraggeber; umschaltbar mit
+      `FILE_BACKLOG_AUTOMATICALLY`). Die Zeile
       mit dem Knopf bleibt auch bei Stufe «Aus» sichtbar, solange etwas aussteht.
 - [x] Rest der Tabelle in 3.0: Paare im selben Einlesevorgang und Scan vor PDF (siehe
       «PDF/Scan-Paare ohne HR»).

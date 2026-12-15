@@ -127,7 +127,7 @@ HANDOFF_CODES = {
     'pending': 'Ablage folgt am Ende des Einlesevorgangs',
     'staged': 'im Personaldossier-Ausgang bereitgestellt',
     # Only results stored before the visual check of the signatures was abolished.
-    'signature_required': 'früher wegen D oder E zurückgehalten; wird mit «Jetzt ablegen» abgelegt',
+    'signature_required': 'früher wegen D oder E zurückgehalten; wird am Ende des nächsten Einlesevorgangs oder mit «Jetzt ablegen» abgelegt',
     'handoff_failed': 'Bereitstellung fehlgeschlagen; die Übernahme gilt trotzdem',
 }
 SETTLE_CODES = {
@@ -180,9 +180,10 @@ STAGED_EVALUATION_BUDGET = 3
 # Results of ``file_pending`` per document; «pending» stays when the outbox was not reachable.
 FILING_CODES = ('staged', 'handoff_failed')
 # Documents held back before the visual check of the signatures was abolished (migration 019,
-# ``hr_return_filing_backlog``). False: only «Jetzt ablegen» files them, they are counted in its
-# line. True: the end of every intake process files them too.
-FILE_BACKLOG_AUTOMATICALLY = False
+# ``hr_return_filing_backlog``). True: the end of the next intake process files them like any
+# other document (decided by the client). False: only «Jetzt ablegen» files them; they are
+# counted in its line either way.
+FILE_BACKLOG_AUTOMATICALLY = True
 # Errors before the copy that a later attempt can overcome: the outbox or an original was not
 # readable, the database was busy, or another Outlook or filing step held the shared lock.
 TRANSIENT_ERRORS = (OSError, sqlite3.OperationalError, LockBusyError)

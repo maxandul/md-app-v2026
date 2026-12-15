@@ -16,6 +16,10 @@ One entry point per step, so that the intake and a later page only call:
 * ``apply_accepted``    takes over one intake whose resolved outcome is
                         «Angenommen», without a manual check, through the
                         existing ``confirm_import`` / ``confirm_feedback``.
+                        A PDF and a scan of the same part (``_pair_plan``):
+                        the PDF is the document, the scan is attached to it
+                        as evidence; a PDF beside a scan taken over already
+                        is closed without handover.
 * ``file_pending``      files the documents taken over in the dossier outbox,
                         once at the end of an intake process (not per file):
                         the PDF, or the scan as soon as there is one.
@@ -56,7 +60,7 @@ from . import return_rules as rules
 logger = logging.getLogger(__name__)
 
 # Changes whenever the rules change what they decide; stored with every decision.
-RULES_VERSION = '2026-12-13.1'
+RULES_VERSION = '2026-12-15.1'
 
 MODES = {
     'off': 'Aus: Eingänge werden wie bisher einzeln geprüft',
@@ -113,6 +117,7 @@ APPLY_CODES = {
     'backup_failed': 'Datensicherung nicht möglich; nichts übernommen',
     'clarified_pending': 'Von HR geklärt; wird mit «geklärte übernehmen» übernommen',
     'not_clarified': 'Keine Angabe von HR vorgemerkt',
+    'scan_attach_deferred': 'Scan wird beim nächsten Durchgang als Nachweis angehängt',
 }
 # Codes meaning «not taken over automatically in this version»; HR decides as before.
 NOT_AUTOMATIC = ('pair_not_automatic', 'draft', 'dismissed', 'existing_version', 'goal_source', 'forwarded',
@@ -129,14 +134,33 @@ SETTLE_CODES = {
     'settled_duplicate': 'Als Dublette erledigt',
     'settled_not_md': 'Als «kein MD-Dokument» erledigt',
     'settled_superseded': 'Als unvollständige Fassung erledigt',
+    'settled_scan_attached': 'Scan als Nachweis an das Dokument zum selben Gespräch angehängt',
+    'settled_pdf_beside_scan': 'PDF zu einem bereits übernommenen Scan; nicht nötig, nicht übergeben',
     'not_settleable': 'Weder Dublette noch Dokument ohne MD-Formular',
     'original_unknown': 'Das Original zur Dublette ist nicht auffindbar; bitte von Hand prüfen',
 }
 # Stored results after which an accepted intake is still taken over by a batch:
 # nothing tried yet, or a condition that has passed since.
-RETRY_CODES = ('', 'decision_changed', 'others_unevaluated')
+RETRY_CODES = ('', 'decision_changed', 'others_unevaluated', 'scan_attach_deferred')
 # Note of an incomplete version closed because the complete one was taken over.
 SUPERSEDED_NOTE = 'Erledigt: vollständige Fassung übernommen (Rücklaufregeln).'
+# Note of a PDF closed because the scan of the same part was taken over already (case C).
+PDF_BESIDE_SCAN_NOTE = 'Erledigt: PDF zu einem bereits übernommenen Scan; nicht nötig (Rücklaufregeln).'
+# Results of a PDF and a scan of the same part handled without HR: they close an intake
+# without taking over data of their own (``_pair_plan``).
+PAIR_CODES = ('settled_scan_attached', 'settled_pdf_beside_scan')
+# PDF and scan of the same part (same case, same kind of document), see ``_pair_plan``:
+PAIR_BOTH_OPEN = 'both_open'                  # A: both open; the PDF is taken over, the scan attached
+PAIR_SCAN_TO_DOCUMENT = 'scan_to_document'    # B: scan beside a digital document taken over already
+PAIR_PDF_TO_SCAN = 'pdf_to_scan'              # C: PDF beside a scan taken over already
+PAIR_DOCUMENT_TYPES = ('review', 'probation_review', 'outlook')
+# What the list shows beside an accepted intake that is part of such a pair (stage «propose»).
+PAIR_HINTS = {
+    (PAIR_BOTH_OPEN, 'digital'): 'Der Scan desselben Gesprächs wird als Nachweis angehängt',
+    (PAIR_BOTH_OPEN, 'scan'): 'Wird als Nachweis an das PDF desselben Gesprächs angehängt',
+    (PAIR_SCAN_TO_DOCUMENT, 'scan'): 'Wird als Nachweis an das bereits übernommene Dokument angehängt',
+    (PAIR_PDF_TO_SCAN, 'digital'): 'Der Scan ist bereits übernommen; das PDF wird ohne Übergabe erledigt',
+}
 # Reason confirm_import requires when the submitting manager differs from the part.
 MANAGER_DIFFERS_REASON = ('Automatisch übernommen (Rücklaufregeln): eingereicht von einer anderen Führungskraft '
                           'als im Bestand. Der Gesprächsteil ist auch ohne Führungskraft eindeutig.')
@@ -661,9 +685,13 @@ def resolved_decisions(db) -> list[ResolvedEntry]:
 
 
 def _taken_over_fingerprints(db) -> dict[int, str]:
-    """Content fingerprint per official document, from the decision of the intake it came from."""
+    """Content fingerprint per official document, from the decision of the intake it came from.
+
+    Only the intake of the file the document holds counts, not a scan attached to it as evidence.
+    """
     return {row[0]: row[1] for row in db.execute('''SELECT w.official_document_id,o.fingerprint
         FROM word_pdf_imports w JOIN hr_return_rule_outcomes o ON o.import_id=w.id
+        JOIN official_documents d ON d.id=w.official_document_id AND d.sha256=w.sha256
         WHERE w.official_document_id IS NOT NULL AND o.sha256=w.sha256 AND o.fingerprint<>'' ''')}
 
 
@@ -680,6 +708,8 @@ class ApplyResult:
     code: str
     handoff_code: str = ''
     document_id: int | None = None
+    # Results of other intakes closed in the same step (the scan or the PDF of the same part).
+    companions: tuple = ()
 
     @property
     def applied(self) -> bool:
@@ -738,10 +768,8 @@ def _same(left: rules.Decision, right: rules.Decision) -> bool:
         left.creates_part == right.creates_part and left.feedback_cycle_id == right.feedback_cycle_id
 
 
-def _blocking_code(db, item, decision: rules.Decision) -> str:
-    """Why an accepted intake is not taken over automatically in this version ('' when it is)."""
-    if decision.reason in ('accepted_rating_from_pdf', 'accepted_rating_from_scan'):
-        return 'pair_not_automatic'
+def _held_code(db, item) -> str:
+    """Why HR keeps an intake by hand: draft, dismissed, goal source or forwarded ('' when none)."""
     if item['reviewed_json']:
         return 'draft'
     if db.execute('SELECT 1 FROM workflow_pdf_state WHERE import_id=? AND dismissed=1', (item['id'],)).fetchone():
@@ -752,13 +780,267 @@ def _blocking_code(db, item, decision: rules.Decision) -> str:
     from .mail_forwards import external, reserved
     if external(db, item['id']) or reserved(db, item['id']):
         return 'forwarded'
+    return ''
+
+
+def _blocking_code(db, item, decision: rules.Decision, pair: 'PairPlan | None' = None) -> str:
+    """Why an accepted intake is not taken over automatically in this version ('' when it is).
+
+    ``pair``: the plan for a PDF and a scan of the same part (``_pair_plan``); its own
+    reason against an automatic step comes after the reasons HR keeps an intake by hand.
+    """
+    if pair is None and decision.reason in ('accepted_rating_from_pdf', 'accepted_rating_from_scan'):
+        return 'pair_not_automatic'
+    held = _held_code(db, item)
+    if held:
+        return held
     if decision.document_type == 'feedback':
         stored = _load_analysis(item['parsed_json']) or {}
         return '' if stored.get('data', {}).get('document_kind') == 'feedback' else 'feedback_unclassified'
+    if pair is not None:
+        return pair.blocking
     if decision.case_id and db.execute('''SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=?
             AND is_current=1''', (decision.case_id, decision.part_kind)).fetchone():
         return 'existing_version'
     return ''
+
+
+# --- PDF and scan of the same part ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PairPlan:
+    """What happens with an accepted intake that has a counterpart of the other kind of file.
+
+    ``kind`` is one of ``PAIR_BOTH_OPEN``, ``PAIR_SCAN_TO_DOCUMENT``, ``PAIR_PDF_TO_SCAN``;
+    ``blocking`` the fixed code that keeps it with HR ('' when the step runs without HR);
+    ``partner`` the open intake of the other file (A), ``document_id`` the current document (B, C).
+    """
+
+    kind: str
+    blocking: str = ''
+    partner: ResolvedEntry | None = None
+    document_id: int | None = None
+
+
+def _role(decision: rules.Decision) -> str:
+    return 'digital' if decision.source == 'digital' else 'scan'
+
+
+def _not_conducted(decision: rules.Decision) -> bool:
+    return decision.reason == 'accepted_not_conducted'
+
+
+def _document_answer(document, decision: rules.Decision) -> str:
+    """Rating (review) or decision on the employment (probation review) of a current document."""
+    if decision.document_type == 'probation_review':
+        try:
+            data = json.loads(document['validation_json'] or '{}').get('data', {})
+        except (TypeError, ValueError, AttributeError):
+            return ''
+        return str(data.get('employment_continues') or '') if isinstance(data, dict) else ''
+    if decision.document_type == 'review':
+        return document['overall_rating_code'] or ''
+    return ''
+
+
+def _pair_plan(db, entry: ResolvedEntry, entries: list[ResolvedEntry]) -> PairPlan | None:
+    """The plan for an accepted intake beside the other kind of file of the same part; reads only.
+
+    None when there is no such counterpart: then nothing changes against before (a current
+    document of the same kind of file keeps the intake with HR, ``existing_version``).
+
+    * A (``PAIR_BOTH_OPEN``): the PDF and the scan are both open. Without HR only when they are
+      the only open intakes of the part (duplicates aside), both accepted without facts of HR,
+      ready, not held by hand, for an existing part, neither says «not conducted», and their
+      ratings or decisions do not differ (one of them may be missing). Else ``pair_not_automatic``.
+    * B (``PAIR_SCAN_TO_DOCUMENT``): a scan beside the current digital document (no scan attached
+      yet). C (``PAIR_PDF_TO_SCAN``): a PDF beside the current document taken over from a scan.
+      Without HR only when the intake is the only open one of the part (duplicates aside),
+      accepted without facts of HR, not «not conducted», the document is no waiver and has no
+      external correction open, and its rating or decision is the same as the one of the intake
+      (or the intake has none). Else ``existing_version``.
+    """
+    decision = entry.decision
+    if decision.outcome != rules.ACCEPTED or not decision.case_id or \
+            decision.document_type not in PAIR_DOCUMENT_TYPES:
+        return None
+    role = _role(decision)
+    same = [other for other in entries if other.import_id != entry.import_id
+            and (other.decision.case_id, other.decision.part_kind) == (decision.case_id, decision.part_kind)
+            and other.decision.outcome not in (rules.DUPLICATE, rules.NOT_MD)]
+    documents = db.execute('''SELECT d.id,d.variant,c.overall_rating_code,r.source_role,r.evidence_id,
+            r.external_followup,r.validation_json
+        FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id
+        LEFT JOIN hr_return_reviews r ON r.document_id=d.id
+        WHERE d.case_id=? AND d.document_kind=? AND d.is_current=1''',
+                           (decision.case_id, decision.part_kind)).fetchall()
+    if documents:
+        if len(documents) != 1 or documents[0]['source_role'] is None:
+            return None
+        document = documents[0]
+        if ('scan' if document['source_role'] == 'scan' else 'digital') == role:
+            return None
+        clear = (not entry.clarified and not same and document['variant'] != 'administrative'
+                 and not document['external_followup'] and not _not_conducted(decision)
+                 and (not decision.answer or decision.answer == _document_answer(document, decision))
+                 and (role == 'digital' or document['evidence_id'] is None))
+        kind = PAIR_SCAN_TO_DOCUMENT if role == 'scan' else PAIR_PDF_TO_SCAN
+        return PairPlan(kind, '' if clear else 'existing_version', document_id=document['id'])
+    partners = [other for other in same if _role(other.decision) != role]
+    if not partners:
+        return None
+    partner = partners[0]
+    answers = {value for value in (decision.answer, partner.decision.answer) if value}
+    clear = (len(same) == 1 and not entry.clarified and not partner.clarified
+             and partner.decision.outcome == rules.ACCEPTED and ready_for_takeover(partner)
+             and not decision.creates_part and not partner.decision.creates_part
+             and not _not_conducted(decision) and not _not_conducted(partner.decision) and len(answers) <= 1)
+    if clear:
+        other = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (partner.import_id,)).fetchone()
+        clear = other is not None and other['status'] == 'pending' and not _held_code(db, other)
+    return PairPlan(PAIR_BOTH_OPEN, '' if clear else 'pair_not_automatic', partner=partner)
+
+
+def pair_hint(db, entry: ResolvedEntry, entries: list[ResolvedEntry]) -> str:
+    """What happens with an accepted intake of such a pair without HR ('' when nothing special). Never raises."""
+    try:
+        plan = _pair_plan(db, entry, entries)
+    except Exception:
+        _rollback(db)
+        return ''
+    if plan is None or plan.blocking:
+        return ''
+    return PAIR_HINTS.get((plan.kind, _role(entry.decision)), '')
+
+
+def _apply_pair(db, item, record, entry: ResolvedEntry, plan: PairPlan, *, handoff_dir, user_id,
+                people) -> ApplyResult:
+    """Take the step of ``plan`` (no blocking code) for the accepted intake ``item``."""
+    decision = entry.decision
+    if plan.kind == PAIR_SCAN_TO_DOCUMENT:
+        return _attach_scan(db, item['id'], plan.document_id, user_id=user_id, reason=decision.reason)
+    if plan.kind == PAIR_PDF_TO_SCAN:
+        return _close_pdf_beside_scan(db, item, plan.document_id, user_id=user_id, reason=decision.reason)
+    if _role(decision) == 'scan':
+        # The PDF is the document: take it over (with its own checks), it attaches this scan.
+        first = _apply(db, plan.partner.import_id, handoff_dir=handoff_dir, user_id=user_id, people=people)
+        own = next((value for value in first.companions if value.import_id == item['id']), None)
+        if own is None:
+            # The PDF was not taken over: a passing condition is tried again, else the pair stays with HR.
+            # Taken over without this scan: the scan is decided again beside the document.
+            code = 'decision_changed' if first.applied else \
+                (first.code if first.code in RETRY_CODES else 'pair_not_automatic')
+            if code == 'pair_not_automatic':
+                _record_result(db, item['id'], code)
+            return ApplyResult(item['id'], code, companions=(first,))
+        return replace(own, companions=(replace(first, companions=()),))
+    result = _apply_document(db, item, record, decision, handoff_dir=handoff_dir, user_id=user_id,
+                             pair_scan=plan.partner.import_id)
+    if not result.applied or result.document_id is None:
+        # The scan stays open; it is decided again beside what came of the PDF.
+        return result
+    scan = _attach_scan(db, plan.partner.import_id, result.document_id, user_id=user_id,
+                        reason=plan.partner.decision.reason)
+    return replace(result, companions=(scan,))
+
+
+def _evidence_dir(item) -> Path:
+    return _app_path('STORAGE_ROOT', 'return_evidence') or Path(item['stored_path']).parent.parent / 'return_evidence'
+
+
+def _attach_scan(db, import_id: int, document_id: int, *, user_id, reason: str) -> ApplyResult:
+    """Attach an open scan as evidence to the current document (A, B) and close its intake.
+
+    Through ``return_review.attach_evidence``, which takes no data of the scan, guards against
+    the same scan twice and makes the scan the file due for the dossier (``due_file``). Filed
+    with the document at the end of the intake process (``file_pending``). A busy lock or
+    database leaves the intake as it is (``scan_attach_deferred``); it is tried again.
+    """
+    item = db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
+    if not item or item['status'] != 'pending':
+        return ApplyResult(import_id, 'not_pending')
+    held = _held_code(db, item)
+    if held:
+        _record_result(db, import_id, held)
+        return ApplyResult(import_id, held)
+    from . import return_review
+    try:
+        state = return_review.view(db, document_id, include_history=False)
+        return_review.attach_evidence(db, document_id, path=Path(item['stored_path']),
+                                      filename=item['original_filename'] or 'scan.pdf', directory=_evidence_dir(item),
+                                      revision=state['revision'], token=state['token'], user_id=user_id,
+                                      import_id=import_id)
+    except (LockBusyError, sqlite3.OperationalError):
+        _rollback(db)
+        _record_result(db, import_id, 'scan_attach_deferred')
+        return ApplyResult(import_id, 'scan_attach_deferred')
+    except (ValueError, LookupError, OSError):
+        _rollback(db)
+        _record_result(db, import_id, 'precondition_failed')
+        return ApplyResult(import_id, 'precondition_failed')
+    except Exception as error:
+        _rollback(db)
+        logger.error('Scan nicht als Nachweis angehängt (%s)', type(error).__name__)
+        _record_result(db, import_id, 'technical_error')
+        return ApplyResult(import_id, 'technical_error')
+    try:
+        with db:
+            _audit(db, user_id, 'return_rules_scan_attached', 'word_pdf_import', import_id,
+                   {'reason': reason, 'document_id': document_id, 'rules_version': RULES_VERSION})
+    except Exception:
+        _rollback(db)
+    _record_result(db, import_id, 'settled_scan_attached', document_id=document_id)
+    return ApplyResult(import_id, 'settled_scan_attached', document_id=document_id)
+
+
+def _close_pdf_beside_scan(db, item, document_id: int, *, user_id, reason: str) -> ApplyResult:
+    """Case C, decided here and only here: a PDF beside a document taken over from a scan.
+
+    The PDF is closed the way an outdated version is put aside by hand (reversible) and is
+    not handed over; the data of the document stay as they are, nothing of the PDF is taken
+    in. Whether contents of the PDF should be added to the document in this case is still
+    open with the client; this function is the one place to change that.
+    """
+    from .hr_workflow import advance_pdf
+    with db:
+        advance_pdf(db, item['id'], dismissed=1, reason=PDF_BESIDE_SCAN_NOTE)
+        _audit(db, user_id, 'return_rules_pdf_beside_scan', 'word_pdf_import', item['id'],
+               {'reason': reason, 'document_id': document_id, 'rules_version': RULES_VERSION}, now())
+    _record_result(db, item['id'], 'settled_pdf_beside_scan', document_id=document_id)
+    return ApplyResult(item['id'], 'settled_pdf_beside_scan', document_id=document_id)
+
+
+def complete_interrupted_pairs(db, *, user_id=None) -> int:
+    """Attach the scans whose attaching to the PDF taken over did not happen yet. Never raises.
+
+    The takeover of the PDF and the attaching of the scan are two transactions; the PDF taken
+    over carries the intake of its scan (``reviewed['_rules']['pair_scan']``). A scan whose
+    attaching met a busy lock or database is marked ``scan_attach_deferred``. Called by
+    ``file_pending`` before anything is filed, so that neither case files the PDF while its
+    scan waits. Only scans without a fixed result; not at stage «off». Returns the number attached.
+    """
+    attached = 0
+    try:
+        if not available(db) or mode(db) == 'off':
+            return 0
+        rows = db.execute('''SELECT s.id FROM word_pdf_imports p JOIN word_pdf_imports s
+                ON s.id=CASE WHEN json_valid(p.reviewed_json)
+                    THEN json_extract(p.reviewed_json,'$._rules.pair_scan') END
+            WHERE p.status='imported' AND s.status='pending' AND p.reviewed_json LIKE '%pair_scan%'
+            UNION SELECT w.id FROM word_pdf_imports w JOIN hr_return_rule_outcomes o ON o.import_id=w.id
+            WHERE w.status='pending' AND o.apply_code='scan_attach_deferred'
+            ORDER BY 1''').fetchall()
+        for row in rows:
+            record = _record(db, row[0])
+            if record and (record['apply_code'] or '') not in RETRY_CODES:
+                continue
+            if apply_accepted(db, row[0], user_id=user_id).code == 'settled_scan_attached':
+                attached += 1
+    except Exception as error:
+        _rollback(db)
+        logger.error('Offene Scans zu übernommenen PDF nicht geprüft (%s)', type(error).__name__)
+    return attached
 
 
 def apply_accepted(db, import_id: int, *, handoff_dir=None, user_id=None, people=None,
@@ -803,7 +1085,8 @@ def _apply(db, import_id, *, handoff_dir, user_id, people, clarified=False) -> A
         _store_fresh(db, import_id, record, fresh, item, people)
         _record_result(db, import_id, 'decision_changed')
         return ApplyResult(import_id, 'decision_changed')
-    entry = _resolved_one(db, import_id)
+    entries = resolved_decisions(db)
+    entry = next((value for value in entries if value.import_id == import_id), None)
     if entry is None:
         code = 'dismissed'
         _record_result(db, import_id, code)
@@ -822,10 +1105,13 @@ def _apply(db, import_id, *, handoff_dir, user_id, people, clarified=False) -> A
     decision = entry.decision
     if decision.outcome != rules.ACCEPTED:
         return ApplyResult(import_id, 'not_accepted')
-    blocking = _blocking_code(db, item, decision)
+    pair = _pair_plan(db, entry, entries)
+    blocking = _blocking_code(db, item, decision, pair)
     if blocking:
         _record_result(db, import_id, blocking)
         return ApplyResult(import_id, blocking)
+    if pair is not None:
+        return _apply_pair(db, item, record, entry, pair, handoff_dir=handoff_dir, user_id=user_id, people=people)
     if decision.document_type == 'feedback':
         if entry.clarified:
             return ApplyResult(import_id, 'not_accepted')
@@ -890,8 +1176,13 @@ def _app_path(key: str, *parts: str):
 
 
 def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, user_id,
-                    clarification: dict | None = None) -> ApplyResult:
-    """Take over a document; with ``clarification`` as HR's own takeover with the facts HR gave."""
+                    clarification: dict | None = None, pair_scan: int | None = None) -> ApplyResult:
+    """Take over a document; with ``clarification`` as HR's own takeover with the facts HR gave.
+
+    ``pair_scan``: the open scan of the same part that is attached right after (A); kept with
+    the takeover (``reviewed['_rules']['pair_scan']``) so that an interruption in between is
+    completed by ``complete_interrupted_pairs``.
+    """
     from .word_pdf_imports import confirm_import
     parsed, _positions = _analysis_of(item, record)
     if parsed is None:
@@ -911,7 +1202,9 @@ def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, 
         part = _part_for(db, decision, parsed, person, assignment=assignment)
         reviewed = reviewed_for(db, item, parsed, decision, part, text_source=record['text_source'],
                                 given=given_codes if clarification is not None else None)
-        stored = (_load_analysis(item['parsed_json']) or {}).get('data', {})
+        if pair_scan is not None:
+            reviewed['_rules']['pair_scan'] = pair_scan
+        stored =(_load_analysis(item['parsed_json']) or {}).get('data', {})
         differs = bool(stored.get('manager_pn')) and stored['manager_pn'] != part['manager_pn']
         if clarification is not None:
             from . import return_clarifications
@@ -939,9 +1232,11 @@ def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, 
         return ApplyResult(item['id'], 'settled_duplicate')
     try:
         with db:
-            _audit(db, user_id, 'return_rules_applied', 'word_pdf_import', item['id'],
-                   {'reason': decision.reason, 'document_id': document_id, 'rules_version': RULES_VERSION,
-                    'text_source': record['text_source'], 'clarified': given_codes})
+            details = {'reason': decision.reason, 'document_id': document_id, 'rules_version': RULES_VERSION,
+                       'text_source': record['text_source'], 'clarified': given_codes}
+            if pair_scan is not None:
+                details['pair_scan'] = pair_scan
+            _audit(db, user_id, 'return_rules_applied', 'word_pdf_import', item['id'], details)
     except Exception:
         _rollback(db)
     # Filed at the end of the intake process (``file_pending``), not here.
@@ -1016,6 +1311,7 @@ def _pending_documents(db, *, by_hand: bool) -> list[tuple[int | None, int]]:
     * taken over by the return rules and «pending» (filed at the end of an intake process);
     * a file due beside one handed over (or tried) already, that is the scan after the PDF:
       ``hr_return_status.due_file`` without a handoff of that file and without external clarification;
+    * a scan the rules attached to a document that was never handed over (``settled_scan_attached``);
     * the documents held back for the signature check before migration 019
       (``hr_return_filing_backlog``) the same way, only ``by_hand`` unless
       ``FILE_BACKLOG_AUTOMATICALLY``.
@@ -1032,6 +1328,12 @@ def _pending_documents(db, *, by_hand: bool) -> list[tuple[int | None, int]]:
         AND NOT EXISTS(SELECT 1 FROM hr_return_handoffs h WHERE h.document_id=s.document_id AND h.file_role=s.due_file)"""
     for row in db.execute(due + ' AND (s.locally_staged OR EXISTS(SELECT 1 FROM hr_return_handoffs t '
                           'WHERE t.document_id=s.document_id)) ORDER BY s.document_id'):
+        result.setdefault(row['document_id'], row['import_id'])
+    # A scan the rules attached to a document that was never handed over (e.g. taken over by
+    # hand): the scan is the file due and goes out like any other at the end of the intake.
+    for row in db.execute(due + """ AND s.due_file='scan' AND EXISTS(SELECT 1 FROM hr_return_rule_outcomes a
+            WHERE a.apply_code='settled_scan_attached' AND a.applied_document_id=s.document_id)
+            ORDER BY s.document_id"""):
         result.setdefault(row['document_id'], row['import_id'])
     if by_hand or FILE_BACKLOG_AUTOMATICALLY:
         for row in db.execute(due + ' AND s.document_id IN (SELECT document_id FROM hr_return_filing_backlog) '
@@ -1088,6 +1390,7 @@ def file_pending(db, handoff_dir, user_id=None, *, time_budget=None, limit=None,
     documents, at least one is tried) end a pass early; ``remaining`` counts
     what is still to file by such a pass. A technical failure also ends the pass
     (``interrupted`` and ``technical``). Without ``handoff_dir`` nothing is done.
+    First ``complete_interrupted_pairs`` attaches a scan whose PDF was taken over without it.
     """
     result = {code: 0 for code in FILING_CODES}
     result.update(scan_required=0, remaining=0, interrupted=False, technical=False)
@@ -1097,6 +1400,8 @@ def file_pending(db, handoff_dir, user_id=None, *, time_budget=None, limit=None,
     try:
         if not available(db):
             return result
+        # A scan whose attaching to the PDF taken over was interrupted comes first: never the PDF without it.
+        complete_interrupted_pairs(db, user_id=user_id)
         done = 0
         for import_id, document_id in _pending_documents(db, by_hand=by_hand):
             if (limit is not None and done >= limit) or \
@@ -1392,7 +1697,10 @@ def in_selection(entry: ResolvedEntry, selection: str) -> bool:
 
 def _targets(db, only_ready: bool, selection: str = 'plain') -> list[int]:
     check = ready_for_takeover if only_ready else (lambda entry: entry.decision.outcome == rules.ACCEPTED)
-    return [entry.import_id for entry in resolved_decisions(db) if check(entry) and in_selection(entry, selection)]
+    chosen = [entry for entry in resolved_decisions(db) if check(entry) and in_selection(entry, selection)]
+    # Digital PDFs first: where a PDF and a scan of the same new part are both open, the PDF
+    # becomes the document and the scan follows as its evidence.
+    return [entry.import_id for entry in sorted(chosen, key=lambda entry: _role(entry.decision) != 'digital')]
 
 
 def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup=None, time_budget=None,
@@ -1446,14 +1754,20 @@ def apply_all_accepted(db, *, handoff_dir=None, user_id=None, limit=None, backup
         _rollback(db)
         return BatchResult({'backup_failed': len(targets)}, {}, 'failed')
     people = candidates_module.PersonDirectory(db)
+    # Intakes closed already as the scan or the PDF of a pair taken over in this batch.
+    done: set[int] = set()
     for import_id in targets:
+        if import_id in done:
+            continue
         if time_budget is not None and counts and time.monotonic() - started >= time_budget:
             break
         result = apply_accepted(db, import_id, handoff_dir=handoff_dir, user_id=user_id, people=people,
                                 clarified=clarified)
-        counts[result.code] = counts.get(result.code, 0) + 1
-        if result.handoff_code:
-            handoffs[result.handoff_code] = handoffs.get(result.handoff_code, 0) + 1
+        for value in (result, *result.companions):
+            done.add(value.import_id)
+            counts[value.code] = counts.get(value.code, 0) + 1
+            if value.handoff_code:
+                handoffs[value.handoff_code] = handoffs.get(value.handoff_code, 0) + 1
     remaining = 0
     if only_ready:
         try:

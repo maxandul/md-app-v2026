@@ -241,12 +241,10 @@ Durchlauf jetzt eintreffen.
       **Standard: Aus** – bis die Oberfläche steht, bleibt der Einlesevorgang wie bisher.
       «Vorschlag» berechnet und speichert nur; «Automatik» übernimmt Angenommene sofort
       und ersetzt dann die bisherige Automatik.
-- [x] Noch nicht automatisch (fester Grund, HR entscheidet wie bisher): PDF und Scan
-      desselben Gesprächsteils (Beurteilung aus dem anderen Dokument), Eingänge mit
+- [x] Noch nicht automatisch (fester Grund, HR entscheidet wie bisher): Eingänge mit
       Prüfentwurf, zurückgestellte Eingänge, Gesprächsteile mit bereits übernommener
-      Fassung (dazu gehört ein später eintreffender Scan zu einem übernommenen PDF: HR
-      ordnet ihn auf der Seite des Rücklaufs zu, danach ist er ohne weiteren Schritt
-      zur Ablage fällig). D/E werden übernommen und wie A–C abgelegt.
+      Fassung derselben Dateiart, und PDF/Scan-Paare, die nicht eindeutig sind (siehe
+      unten). D/E werden übernommen und wie A–C abgelegt.
 - [x] **Oberfläche (Lieferung 2a):** In der Einrichtung der Abschnitt «Rückläufe
       automatisch auswerten» mit den Stufen Aus / Vorschlag / Automatik (ändern kann
       jedes HR-Konto) und der Prüfpunkt «Texterkennung für Scans».
@@ -305,9 +303,26 @@ Durchlauf jetzt eintreffen.
       übernehmen), wird die frühere unvollständige zurückgestellt («Erledigt: vollständige
       Fassung übernommen»). Sind beide offen, wird die unvollständige nicht nachgefordert.
 - [x] Stufe «Rückläufe automatisch auswerten» ändern kann jedes HR-Konto.
-- [ ] **Als Nächstes:** PDF/Scan-Paare: einen später eintreffenden Scan automatisch dem
-      übernommenen PDF anhängen, «PDF nach Scan» erledigen, beides im selben
-      Einlesevorgang (nur der Scan).
+- [x] **PDF/Scan-Paare ohne HR** (Regelfassung 2026-12-15.1, `return_decisions._pair_plan`):
+      Liegen PDF und Scan zum selben Gesprächsteil vor, ist das PDF das Dokument und der
+      Scan hängt als Nachweis daran; am Ende des Einlesevorgangs geht nur der Scan in den
+      Ausgang. Beide offen: PDF übernehmen, Scan anhängen (fehlt dem einen die Beurteilung
+      oder ist sie nicht lesbar, kommt sie vom anderen). Scan nach übernommenem PDF:
+      anhängen, ein bereits abgelegtes PDF bleibt. PDF nach übernommenem Scan: erledigt
+      («nicht nötig»), nicht übergeben, Angaben unverändert. Ergebniscodes
+      `settled_scan_attached` / `settled_pdf_beside_scan`, Protokolleintrag, Zeile in der
+      Zusammenfassung des Laufs. Stufe «Vorschlag»: Hinweis in der Liste, Übernahme mit
+      dem Sammelknopf. Ein Abbruch zwischen Übernahme und Anhängen wird am Ende des
+      nächsten Einlesevorgangs vor der Ablage nachgeholt. Von Hand bleiben: abweichende
+      Beurteilung (`rating_conflict`), Verzicht auf einer Seite, weitere Fassung oder
+      zweiter Scan, Angaben von HR oder Prüfentwurf, Dokument mit offener externer Klärung.
+- [ ] Offen beim Auftraggeber: Sollen bei «PDF nach übernommenem Scan» Inhalte aus dem
+      PDF nachgetragen werden? Heute nicht; entschieden in
+      `return_decisions._close_pdf_beside_scan`.
+- [ ] Stufe «Automatik» entscheidet je Datei beim Eintreffen: Kommt im selben
+      Einlesevorgang zuerst ein lesbarer Scan, wird er das Dokument und das PDF danach
+      erledigt (Ablage richtig: nur der Scan; Inhalte des PDF fehlen). Scans ohne lesbare
+      Person bilden kein Paar.
 - [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
@@ -322,8 +337,8 @@ Durchlauf jetzt eintreffen.
       Unterschriftenprüfung nicht abgelegt wurden, zählen in der Zeile «Jetzt ablegen» mit
       und werden erst mit diesem Knopf abgelegt (`FILE_BACKLOG_AUTOMATICALLY`). Die Zeile
       mit dem Knopf bleibt auch bei Stufe «Aus» sichtbar, solange etwas aussteht.
-- [ ] Rest der Tabelle in 3.0: Paare im selben Einlesevorgang und Scan vor PDF (siehe
-      «Als Nächstes»).
+- [x] Rest der Tabelle in 3.0: Paare im selben Einlesevorgang und Scan vor PDF (siehe
+      «PDF/Scan-Paare ohne HR»).
 - [x] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument:
       Übernehmen legt nicht mehr je Datei ab; das Ergebnis steht auf «Ablage ausstehend».
       `return_decisions.file_pending` legt am Ende des Uploads, des Postfachscans und des

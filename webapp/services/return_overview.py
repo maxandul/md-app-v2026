@@ -108,7 +108,9 @@ def _excluded_hints(request_plan: dict | None) -> dict:
 
 
 def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = None,
-          request_states: dict | None = None, excluded: dict | None = None) -> list[dict]:
+          request_states: dict | None = None, excluded: dict | None = None,
+          everything: list[decisions.ResolvedEntry] | None = None) -> list[dict]:
+    """Rows of the list for ``entries``; ``everything``: all open intakes (for the pairs of PDF and scan)."""
     if not entries:
         return []
     request_states = request_states or {}
@@ -155,7 +157,9 @@ def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = N
                      'unclear_message': unclear['message_id'] if unclear else None,
                      'unclear_documents': unclear['documents'] if unclear else 0,
                      'unclear_draft': bool(unclear) and unclear['mode'] == 'draft',
-                     'hint': hint_of(entry) or excluded.get(entry.import_id, ''),
+                     'hint': hint_of(entry) or (decisions.pair_hint(db, entry, everything or entries)
+                                                if group == rules.ACCEPTED else '')
+                     or excluded.get(entry.import_id, ''),
                      'options': options,
                      'given': clarifications.describe(db, entry.clarification) if entry.clarified else [],
                      'stale': entry.import_id in stale,
@@ -224,7 +228,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
         'unevaluated': unevaluated,
         'texts': texts,
         'rows': _rows(db, chosen[(page - 1) * PER_PAGE:page * PER_PAGE], search=search,
-                      request_states=request_states, excluded=_excluded_hints(request_plan)),
+                      request_states=request_states, excluded=_excluded_hints(request_plan), everything=entries),
         'requests': requests.available(db),
         'request_plan': request_plan,
         'request_batch': request_progress(request_batch) if request_batch else None,
@@ -336,6 +340,26 @@ def progress(run: dict, unfiled: int = 0) -> dict:
     return {'id': run['id'], 'text': text}
 
 
+# Lines of a summary for a PDF and a scan of the same part closed without HR (singular, plural).
+PAIR_LINES = {
+    'settled_scan_attached': ('Scan als Nachweis an das PDF desselben Gesprächs angehängt.',
+                              'Scans als Nachweis an das PDF desselben Gesprächs angehängt.'),
+    'settled_pdf_beside_scan': ('PDF zu einem bereits übernommenen Scan erledigt; nicht übergeben.',
+                                'PDF zu bereits übernommenen Scans erledigt; nicht übergeben.'),
+}
+
+
+def pair_lines(counts: dict) -> list[str]:
+    """Part of a summary: scans attached and PDFs closed beside a scan (none when 0)."""
+    lines = []
+    for code in decisions.PAIR_CODES:
+        count = counts.get(code, 0)
+        if count:
+            singular, plural = PAIR_LINES[code]
+            lines.append(f"{number(count)} {singular if count == 1 else plural}")
+    return lines
+
+
 def run_result(run: dict) -> dict:
     """Result box of a finished run in plain language."""
     counts = run['counts']
@@ -349,8 +373,9 @@ def run_result(run: dict) -> dict:
     for code, count in sorted(run['handoffs'].items()):
         if code not in ('staged', 'scan_required') and count:
             lines.append(f"{number(count)} {decisions.HANDOFF_CODES.get(code, code)}.")
+    lines.extend(pair_lines(counts))
     for code, count in sorted(counts.items()):
-        if code not in ('applied',) + return_runs.UNCOUNTED and count:
+        if code not in ('applied',) + return_runs.UNCOUNTED + decisions.PAIR_CODES and count:
             lines.append(f"{number(count)} nicht übernommen: {decisions.APPLY_CODES.get(code, code)}.")
     if run['stop_code'] and run['stop_code'] != 'replaced':
         lines.append(return_runs.STOP_CODES.get(run['stop_code'], ''))

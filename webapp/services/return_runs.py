@@ -33,7 +33,7 @@ from . import return_decisions as decisions
 
 RUN_TIMEOUT = timedelta(minutes=30)
 # Results that are no attempt of their own: the intake is tried again later in the run.
-UNCOUNTED = ('others_unevaluated', 'decision_changed')
+UNCOUNTED = ('others_unevaluated', 'decision_changed', 'scan_attach_deferred')
 
 STOP_CODES = {
     '': '',
@@ -213,7 +213,9 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
         _update(db, run_id, phase='evaluate')
         return get(db, run_id)
     if result.remaining:
-        return get(db, run_id) if result.counts else stop('no_progress')
+        # A scan that only waits for a busy lock is no progress: it must not keep the run going.
+        moved = any(code != 'scan_attach_deferred' for code in result.counts)
+        return get(db, run_id) if moved else stop('no_progress')
     left = None if time_budget is None else time_budget - (time.monotonic() - started)
     if result.counts and left is not None and left <= 0:
         # This step took over the last intakes and used its time; the next one files them.

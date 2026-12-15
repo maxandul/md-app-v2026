@@ -96,6 +96,26 @@ class NegativeRatingTest(ScanFixture, unittest.TestCase):
         self.assertEqual(len(self.filed()), 2)
         self.assertEqual(self.count('hr_return_handoffs'), 2)
 
+    def test_scan_filed_before_the_handoff_rows_existed_is_never_replaced_by_another(self):
+        item = self.stage('review', rating='Ungenügend')
+        self.end_of_intake()
+        self.attach(item)
+        state = self.state(item)
+        # Old data: the scan went to the robot as a document of its own (before migration 005).
+        other = self.state(self.stage('outlook', kind='outlook'))['id']
+        with self.db:
+            self.db.execute("UPDATE official_documents SET handoff_status='staged' WHERE id=?", (other,))
+            self.db.execute('UPDATE hr_return_evidence SET legacy_document_id=? WHERE id=?',
+                            (other, state['evidence_id']))
+        state = self.state(item)
+        self.assertEqual((state['scan_staged'], state['due_file'], state['handoffs'].get('scan')), (True, '', None))
+        files = self.filed()
+        with self.assertRaisesRegex(ValueError, 'bereits ein Scan'):
+            self.attach(item, marker='another')
+        self.assertEqual(self.state(item)['evidence_id'], state['evidence_id'])
+        self.end_of_intake()
+        self.assertEqual(self.filed(), files)
+
     def test_scan_as_data_source_is_filed_alone_without_note(self):
         from tests.test_return_review import ReturnReviewTest
         self.case_id = self.db.execute("SELECT case_id FROM dialog_cases WHERE employee_pn='111113'").fetchone()[0]

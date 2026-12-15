@@ -103,7 +103,7 @@ def view(db,document_id,*,include_history=True):
     evidence=db.execute('SELECT * FROM hr_return_evidence WHERE id=?',(row['evidence_id'],)).fetchone()
     result['evidence']=dict(evidence) if evidence else None
     derived=db.execute('SELECT * FROM hr_return_status WHERE document_id=?',(document_id,)).fetchone()
-    for key in ('scan_required','scan_present','scan_missing','locally_staged','handoff_unclear','external_open','complete'):
+    for key in ('scan_required','scan_present','scan_missing','scan_staged','locally_staged','handoff_unclear','external_open','complete'):
         result[key]=bool(derived[key])
     result['due_file']=derived['due_file']
     result['mark']=SCAN_REQUIRED if result['scan_missing'] else ''
@@ -191,8 +191,9 @@ def attach_evidence(db,document_id,*,path,filename,directory,revision,token,user
                 db.commit()
             else:db.rollback()
             return existing['id']
-        if row['handoffs'].get('scan',{}).get('status')=='staged':
-            # Never a silent second scan in the dossier.
+        if row['scan_staged']:
+            # Never a silent second scan in the dossier. The view also knows a scan that was
+            # filed before there was a handoff row per file (legacy evidence).
             raise ValueError('Für dieses Dokument wurde bereits ein Scan für das Dossier bereitgestellt. Einen anderen Scan mit der Dossierverarbeitung klären.')
         if existing:evidence_id=existing['id']
         else:

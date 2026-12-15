@@ -182,19 +182,25 @@ def settle():
 
 @bp.post('/ablegen')
 def file_pending():
-    """«Jetzt ablegen»: file what an interrupted intake process left in the dossier outbox, in steps."""
+    """«Jetzt ablegen»: file what an interrupted intake process left in the dossier outbox, in steps.
+
+    A click (and its continuation) also files the documents held back before migration 019; the
+    continuation of an upload files only what the upload itself would.
+    """
     db = get_db()
-    counts = dict(session.get(FILE_SESSION_KEY) or {}) if request.form.get('continue') == '1' else {}
+    counts = dict(session.get(FILE_SESSION_KEY) or {}) if request.form.get('continue') == '1' else {'by_hand': 1}
+    by_hand = bool(counts.get('by_hand'))
     with ExitStack() as stack:
         if not _exclusive(stack):
             return _overview()
         if runs.active(db):
             flash('Eine Übernahme läuft gerade; sie legt die Dokumente am Ende selbst ab.', 'info')
             return _overview()
-        result = decisions.file_pending(db, _handoff_dir(), actor(), time_budget=_budget())
-    for code in decisions.FILING_CODES:
+        result = decisions.file_pending(db, _handoff_dir(), actor(), time_budget=_budget(), by_hand=by_hand)
+    for code in decisions.FILING_CODES + ('scan_required',):
         counts[code] = counts.get(code, 0) + result[code]
-    if result['remaining'] and not result['interrupted'] and any(result[code] for code in decisions.FILING_CODES):
+    # Only a file in the outbox is progress: a document that keeps failing ends the continuation.
+    if result['remaining'] and not result['interrupted'] and result['staged']:
         session[FILE_SESSION_KEY] = counts
         return _overview(weiter='ablegen')
     session.pop(FILE_SESSION_KEY, None)
@@ -417,8 +423,14 @@ def page_state(db) -> dict:
     state = {'rules': data, 'rules_confirm': False, 'rules_confirm_clarified': False, 'rules_continue': '',
              'rules_result': None,
              'rules_settle_result': None, 'rules_list': False, 'rules_request_confirm': None,
-             'rules_request_result': None}
+             'rules_request_result': None, 'rules_unfiled': None}
     if data is None:
+        # Stage «Aus»: only the line of what is still to file, as long as there is something.
+        unfiled = decisions.pending_count(db, by_hand=True) if decisions.available(db) else 0
+        if unfiled and not runs.active(db):
+            state['rules_unfiled'] = {'unfiled': unfiled, 'text': overview_service.unfiled_text(unfiled)}
+            if request.args.get('weiter', '') == 'ablegen':
+                state['rules_continue'] = 'ablegen'
         return state
     # The list replaces the table of open checks only in its default view; a search or
     # another state still shows the table with the history.

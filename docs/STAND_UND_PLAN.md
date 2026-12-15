@@ -149,8 +149,7 @@ versendete Unterlagen betrifft.
 **Abstand zum heutigen Code.** Die Automatik für Rückläufe besteht
 (`webapp/services/return_automation.py`), ist aber ausgeschaltet und hält deutlich mehr
 an als verlangt: nicht validiertes Formularlayout, nicht eindeutig lesbares
-Beurteilungsjahr, Gesprächsdatum vor dem Zeitraum, unklare Zusatzinhalte, D/E wegen
-Unterschriftenprüfung. Fehlende Pflichtangaben gehen heute an HR zur Prüfung statt in
+Beurteilungsjahr, Gesprächsdatum vor dem Zeitraum, unklare Zusatzinhalte. Fehlende Pflichtangaben gehen heute an HR zur Prüfung statt in
 eine Nachforderung. 28 Templates verlangen ein Bestätigungs-Häkchen.
 
 ### 3.1 Navigation nach Aufgaben
@@ -245,8 +244,9 @@ Durchlauf jetzt eintreffen.
 - [x] Noch nicht automatisch (fester Grund, HR entscheidet wie bisher): PDF und Scan
       desselben Gesprächsteils (Beurteilung aus dem anderen Dokument), Eingänge mit
       Prüfentwurf, zurückgestellte Eingänge, Gesprächsteile mit bereits übernommener
-      Fassung. D/E werden übernommen, aber nicht abgelegt, solange die bestehende
-      Unterschriftenprüfung das sperrt.
+      Fassung (dazu gehört ein später eintreffender Scan zu einem übernommenen PDF: HR
+      ordnet ihn auf der Seite des Rücklaufs zu, danach ist er ohne weiteren Schritt
+      zur Ablage fällig). D/E werden übernommen und wie A–C abgelegt.
 - [x] **Oberfläche (Lieferung 2a):** In der Einrichtung der Abschnitt «Rückläufe
       automatisch auswerten» mit den Stufen Aus / Vorschlag / Automatik (ändern kann
       jedes HR-Konto) und der Prüfpunkt «Texterkennung für Scans».
@@ -305,15 +305,25 @@ Durchlauf jetzt eintreffen.
       übernehmen), wird die frühere unvollständige zurückgestellt («Erledigt: vollständige
       Fassung übernommen»). Sind beide offen, wird die unvollständige nicht nachgefordert.
 - [x] Stufe «Rückläufe automatisch auswerten» ändern kann jedes HR-Konto.
-- [ ] **Als Nächstes:** PDF/Scan-Paare und D/E ohne Unterschriftenprüfung. Der Zeitpunkt
-      der Ablage steht (siehe unten).
+- [ ] **Als Nächstes:** PDF/Scan-Paare: einen später eintreffenden Scan automatisch dem
+      übernommenen PDF anhängen, «PDF nach Scan» erledigen, beides im selben
+      Einlesevorgang (nur der Scan).
 - [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
       als «Alle Angaben anzeigen» erreichbar.
 - [x] Nachforderungsliste mit einer Sammelmail je Führungskraft.
-- [ ] PDF und Scan nach der Tabelle in 3.0 behandeln; bei D/E «Scan erforderlich»
-      vermerken statt Unterschriften prüfen.
+- [x] Bei D/E «Scan erforderlich» vermerken statt Unterschriften prüfen; das PDF wird
+      trotzdem abgelegt. PDF und Scan eines Dokuments sind zwei getrennte Übergaben, jede
+      höchstens einmal (Migration 019): fällig ist der Scan, sobald einer vorliegt, sonst
+      das PDF; ein bereits abgelegtes PDF bleibt, der Scan folgt zusätzlich. Ein unklarer
+      Übergabestand wird je Datei geklärt. Nachträgliches D/E und ein Scan nach der Ablage
+      öffnen keine externe Klärung mehr. Dokumente, die bisher wegen der
+      Unterschriftenprüfung nicht abgelegt wurden, zählen in der Zeile «Jetzt ablegen» mit
+      und werden erst mit diesem Knopf abgelegt (`FILE_BACKLOG_AUTOMATICALLY`). Die Zeile
+      mit dem Knopf bleibt auch bei Stufe «Aus» sichtbar, solange etwas aussteht.
+- [ ] Rest der Tabelle in 3.0: Paare im selben Einlesevorgang und Scan vor PDF (siehe
+      «Als Nächstes»).
 - [x] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument:
       Übernehmen legt nicht mehr je Datei ab; das Ergebnis steht auf «Ablage ausstehend».
       `return_decisions.file_pending` legt am Ende des Uploads, des Postfachscans und des
@@ -322,7 +332,7 @@ Durchlauf jetzt eintreffen.
       ein unklarer Übergabestand wird wie bisher nie wiederholt. Ein unterbrochener
       Vorgang zeigt in der Prüfliste «N übernommene Dokumente sind noch nicht im
       Personaldossier-Ausgang» mit «Jetzt ablegen»; der nächste Einlesevorgang holt sie
-      ebenfalls nach. Die Regeln für PDF/Scan-Paare und D/E bleiben offen (Zeile oben).
+      ebenfalls nach.
 
 **Trockenlauf im Detail.** Ein Skript mit Startdatei für Windows liest die vorhandene
 Datenbank und die gespeicherten Originale nur lesend. Es ordnet jeden bisherigen Eingang

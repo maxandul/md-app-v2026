@@ -73,8 +73,8 @@ def managers(connection,cycle_id):
     from .return_review import available
     if available(connection):
         counts={r['manager_pn']:r for r in connection.execute('''SELECT manager_pn,
-            SUM(required AND NOT signature_ready AND signature_status='pending') AS signature_check_count,
-            SUM(required AND NOT signature_ready AND signature_status IN ('missing_scan','missing','requested')) AS scan_pending_count
+            0 AS signature_check_count,
+            SUM(scan_missing) AS scan_pending_count
             FROM hr_return_status WHERE cycle_id=? AND is_current=1 GROUP BY manager_pn''',(cycle_id,))}
         for row in rows:
             counts_for_manager=counts.get(row['manager_pn'])

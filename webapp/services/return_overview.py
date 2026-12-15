@@ -194,7 +194,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
     clarified = counts.get(CLARIFIED, 0)
     settleable = sum(1 for entry in entries if decisions.settleable(entry))
     run = return_runs.active(db)
-    unfiled = decisions.pending_count(db)
+    unfiled = decisions.pending_count(db, by_hand=True)
     unevaluated = decisions.unevaluated_count(db)
     duplicates = sum(1 for entry in entries if decisions.settleable(entry) and entry.decision.outcome == rules.DUPLICATE
                      and entry.decision.reason != 'superseded_incomplete')
@@ -231,7 +231,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
         'total': len(chosen),
         'page': page,
         'pages': pages,
-        'run': progress(run, unfiled) if run else None,
+        'run': progress(run, decisions.pending_count(db, by_hand=False)) if run else None,
         # Taken over, but not filed yet (an intake process was interrupted); not while a run files them.
         'unfiled': 0 if run else unfiled,
     }
@@ -300,12 +300,20 @@ def unfiled_text(count: int) -> str:
     return f'{number(count)} übernommene Dokumente sind noch nicht im Personaldossier-Ausgang.'
 
 
+def scan_required_text(count: int) -> list[str]:
+    """Part of a summary: how many documents filed carry the note «Scan erforderlich» (none when 0)."""
+    if not count:
+        return []
+    return [f"Davon {'trägt 1' if count == 1 else 'tragen ' + number(count)} den Vermerk «Scan erforderlich»."]
+
+
 def filing_result(counts: dict) -> list[str]:
     """Result of «Jetzt ablegen» (sums of ``return_decisions.file_pending``)."""
     lines = []
     if counts.get('staged'):
         lines.append(f"{number(counts['staged'])} im Personaldossier-Ausgang bereitgestellt.")
-    for code in ('signature_required', 'handoff_failed'):
+        lines.extend(scan_required_text(counts.get('scan_required', 0)))
+    for code in ('handoff_failed',):
         if counts.get(code):
             lines.append(f"{number(counts[code])} {decisions.HANDOFF_CODES[code]}.")
     if counts.get('interrupted'):
@@ -337,8 +345,9 @@ def run_result(run: dict) -> dict:
     staged = run['handoffs'].get('staged', 0)
     if staged:
         lines.append(f"{number(staged)} im Personaldossier-Ausgang bereitgestellt.")
+        lines.extend(scan_required_text(run['handoffs'].get('scan_required', 0)))
     for code, count in sorted(run['handoffs'].items()):
-        if code != 'staged' and count:
+        if code not in ('staged', 'scan_required') and count:
             lines.append(f"{number(count)} {decisions.HANDOFF_CODES.get(code, code)}.")
     for code, count in sorted(counts.items()):
         if code not in ('applied',) + return_runs.UNCOUNTED and count:

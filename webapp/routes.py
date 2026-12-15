@@ -1423,8 +1423,11 @@ def upload_word_pdfs():
 
 
 def _file_taken_over() -> bool:
-    """End of an upload: file what the return rules took over, once for all files. True when more is left."""
-    from .return_rule_routes import DEFAULT_TIME_BUDGET
+    """End of an upload: file what the return rules took over, once for all files.
+
+    True when more is left and this pass made progress: the list then goes on by itself.
+    """
+    from .return_rule_routes import DEFAULT_TIME_BUDGET, FILE_SESSION_KEY
     from .services import return_decisions
     result = return_decisions.file_pending(
         get_db(), Path(current_app.config["DOSSIER_HANDOFF_ROOT"]), g.user["id"] if g.user else None,
@@ -1433,7 +1436,9 @@ def _file_taken_over() -> bool:
         if not result['technical']:
             flash('Der Personaldossier-Ausgang ist nicht erreichbar. Die übernommenen Dokumente werden später abgelegt.', 'error')
         return False
-    return bool(result['remaining'])
+    # The continuation of an upload never carries on an earlier «Jetzt ablegen» (and its backlog).
+    session.pop(FILE_SESSION_KEY, None)
+    return bool(result['remaining'] and result['staged'])
 
 
 @bp.route('/word-returns', methods=['GET', 'POST'])
@@ -1617,7 +1622,7 @@ def word_pdf_review(import_id):
                 doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
                 from .services import return_review
                 if return_review.available(connection):
-                    flash('Angaben übernommen. Unterschriftennachweis und Bereitstellung hier weiterbearbeiten.','success')
+                    flash('Angaben übernommen. Scan und Bereitstellung hier weiterbearbeiten.','success')
                     return redirect(url_for('return_work.detail',document_id=doc['official_document_id'],back=goal_back or url_for('main.returns_overview',tab='returns')))
                 try:
                     released = confirm_digital_signature(connection, document_id=doc['official_document_id'], handoff_dir=_handoff_dir())
@@ -1692,7 +1697,7 @@ def assign_inbound_scan(import_id):
     db=get_db()
     from .services.return_review import available as return_model
     if return_model(db):
-        flash('Den gesicherten Scan in der PDF-Prüfung dem passenden Rücklauf zuordnen; die Unterschriften separat prüfen.','info')
+        flash('Den gesicherten Scan in der PDF-Prüfung dem passenden Rücklauf zuordnen.','info')
         return redirect(url_for('main.word_pdf_review',import_id=import_id))
     try:
         if request.form.get('scan_checked')!='yes':

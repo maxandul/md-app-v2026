@@ -50,7 +50,7 @@ def facts(db, *, cycle_id=None, event_type=''):
     for row in rows:
         if row['dialog_event_id'] in event_ids:
             obligations[(row['dialog_event_id'],row['document_kind'])] = dict(row)
-    signature = {r['document_id']:bool(r['required'] and not r['signature_ready']) for r in db.execute('SELECT * FROM hr_return_status')} if modern else {}
+    signature = {r['document_id']:bool(r['scan_missing']) for r in db.execute('SELECT document_id,scan_missing FROM hr_return_status')} if modern else {}
     result = []
     for event in events:
         if event['event_type']=='location_meeting':continue

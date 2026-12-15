@@ -66,7 +66,7 @@
               {{ manager.done_count or 0 }} abgeschlossen
               {% if manager.progress_count %}<br><span class="muted">{{ manager.progress_count }} in Bearbeitung</span>{% endif %}
               {% if manager.signature_check_count %}<br><span class="status status--warning">{{ manager.signature_check_count }} Unterschriftenprüfung(en) offen</span>{% endif %}
-              {% if manager.scan_pending_count %}<br><span class="status status--danger">{{ manager.scan_pending_count }} Scan(s) ausstehend</span>{% endif %}
+              {% if manager.scan_pending_count %}<br><span class="status status--danger">{{ manager.scan_pending_count }} × Scan erforderlich</span>{% endif %}
             </td>
             <td>{% set word = word_status.get(manager.manager_pn) %}{% if word and word.delivery_status == 'sent_confirmed' %}{{ word.delivery_updated_at }}{% elif word and word.delivery_status == 'draft_created' %}Entwurf – noch nicht versendet{% else %}Kein bestätigter Word-Versand{% endif %}</td>
             <td>{{ manager.returned_at or '–' }}</td>

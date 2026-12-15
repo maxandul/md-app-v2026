@@ -137,8 +137,14 @@ def process_inbound_messages(
     move_message: Callable[[str, str], str] | None = None,
     scan_id: int | None = None,
     forward_message: Callable[..., str] | None = None,
+    file_at_end: bool = True,
 ) -> dict[str, Any]:
-    """Importiert nur MD-relevante Inhalte und kennzeichnet gemischte Mails."""
+    """Importiert nur MD-relevante Inhalte und kennzeichnet gemischte Mails.
+
+    ``file_at_end``: am Ende die von den Rücklaufregeln übernommenen Dokumente
+    im Personaldossier-Ausgang ablegen; ``scan_outlook_inbox`` tut das selbst,
+    einmal am Ende des ganzen Scans.
+    """
     result: dict[str, Any] = {
         "read": 0,
         "stored": 0,
@@ -470,7 +476,17 @@ def process_inbound_messages(
         connection.commit()
         if message_status == "ready_to_move" and move_message is not None:
             _move_registered(connection, message_id, entry_id, target_folder, move_message, result)
+    if file_at_end:
+        _file_taken_over(connection, handoff_dir, result)
     return result
+
+
+def _file_taken_over(connection, handoff_dir, result) -> None:
+    """Ablage der übernommenen Dokumente am Ende des Einlesevorgangs (nie je Datei)."""
+    from . import return_decisions
+    filing = return_decisions.file_pending(connection, handoff_dir)
+    if filing['interrupted'] and not filing['technical']:
+        result['errors'].append('Personaldossier-Ausgang nicht erreichbar. Übernommene Dokumente werden später abgelegt.')
 
 
 def scan_outlook_inbox(
@@ -497,7 +513,7 @@ def scan_outlook_inbox(
         try:
             part = process_inbound_messages(connection, messages=[message], inbox_dir=inbox_dir,
                 pdf_dir=pdf_dir, handoff_dir=handoff_dir, target_folder=target_folder,
-                scan_id=scan_id,
+                scan_id=scan_id, file_at_end=False,
                 forward_message=(lambda **kwargs: outlook.forward_for_processing(mailbox_name=mailbox_name,
                     recipient_email=recipient_email, **kwargs)) if hasattr(outlook, 'forward_for_processing') else None,
                 move_message=lambda entry_id, folder: outlook.move_message(mailbox_name=mailbox_name, entry_id=entry_id, target_folder=folder))
@@ -511,6 +527,7 @@ def scan_outlook_inbox(
             result['read'] += 1
             result['failed'] += 1
             result['errors'].append(f'«{message.subject}»: {exc}. Bereits gespeicherte Anhänge bleiben erhalten; Verarbeitung erneut versuchen.')
+    _file_taken_over(connection, handoff_dir, result)
     read_errors = getattr(outlook, "read_errors", [])
     result["failed"] += len(read_errors)
     result["errors"].extend(read_errors)

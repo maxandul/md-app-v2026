@@ -305,8 +305,8 @@ Durchlauf jetzt eintreffen.
       übernehmen), wird die frühere unvollständige zurückgestellt («Erledigt: vollständige
       Fassung übernommen»). Sind beide offen, wird die unvollständige nicht nachgefordert.
 - [x] Stufe «Rückläufe automatisch auswerten» ändern kann jedes HR-Konto.
-- [ ] **Als Nächstes:** PDF/Scan-Paare, D/E ohne Unterschriftenprüfung und die Ablage
-      am Ende des Einlesevorgangs.
+- [ ] **Als Nächstes:** PDF/Scan-Paare und D/E ohne Unterschriftenprüfung. Der Zeitpunkt
+      der Ablage steht (siehe unten).
 - [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
@@ -314,7 +314,15 @@ Durchlauf jetzt eintreffen.
 - [x] Nachforderungsliste mit einer Sammelmail je Führungskraft.
 - [ ] PDF und Scan nach der Tabelle in 3.0 behandeln; bei D/E «Scan erforderlich»
       vermerken statt Unterschriften prüfen.
-- [ ] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument.
+- [x] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument:
+      Übernehmen legt nicht mehr je Datei ab; das Ergebnis steht auf «Ablage ausstehend».
+      `return_decisions.file_pending` legt am Ende des Uploads, des Postfachscans und des
+      Laufs der Prüfliste ab (in Schritten mit Zeitbudget). Ist der Ausgang vor dem
+      Kopieren nicht erreichbar, bleibt das Dokument ausstehend und wird später abgelegt;
+      ein unklarer Übergabestand wird wie bisher nie wiederholt. Ein unterbrochener
+      Vorgang zeigt in der Prüfliste «N übernommene Dokumente sind noch nicht im
+      Personaldossier-Ausgang» mit «Jetzt ablegen»; der nächste Einlesevorgang holt sie
+      ebenfalls nach. Die Regeln für PDF/Scan-Paare und D/E bleiben offen (Zeile oben).
 
 **Trockenlauf im Detail.** Ein Skript mit Startdatei für Windows liest die vorhandene
 Datenbank und die gespeicherten Originale nur lesend. Es ordnet jeden bisherigen Eingang

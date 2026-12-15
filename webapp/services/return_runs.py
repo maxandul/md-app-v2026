@@ -9,6 +9,11 @@ first step that takes something over makes it, the later ones only check
 that the file is still there. A run ends when nothing is left, when a step
 makes no progress, or 30 minutes after its last step.
 
+After the last takeover the documents taken over are filed in the dossier
+outbox (``return_decisions.file_pending``), in further steps when needed;
+only then the run is done. The phase stays ``apply`` meanwhile (the table
+knows no other one): a step whose takeover finds nothing left files.
+
 A run takes over one selection (``hr_return_rule_run_selections``,
 migration 017): the intakes accepted without facts of HR (``plain``, the
 default) or those HR clarified in the list (``clarified``).
@@ -19,8 +24,10 @@ failing intake; the codes of ``return_decisions`` say what happened.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from functools import partial
 import json
 from pathlib import Path
+import time
 
 from . import return_decisions as decisions
 
@@ -37,7 +44,13 @@ STOP_CODES = {
     'expired': 'Der Lauf wurde unterbrochen, weil er länger als 30 Minuten nicht weiterlief.',
     'replaced': 'Ein neuerer Lauf wurde gestartet.',
     'switched_off': 'Die automatische Auswertung wurde ausgeschaltet. Die Übernahme wurde angehalten.',
+    'outbox_unreachable': 'Der Personaldossier-Ausgang war nicht erreichbar. Die übernommenen Dokumente werden '
+                          'mit «Jetzt ablegen» oder beim nächsten Einlesen abgelegt.',
+    'filing_failed': 'Die Ablage im Personaldossier-Ausgang ist technisch fehlgeschlagen. Die übernommenen '
+                     'Dokumente werden mit «Jetzt ablegen» oder beim nächsten Einlesen abgelegt.',
 }
+# Handoff codes of a takeover that are no result yet: filed at the end of the run.
+UNFILED = ('pending',)
 
 
 def available(db) -> bool:
@@ -153,19 +166,19 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
     the run (default: the app's own, see ``return_decisions``);
     ``backup_root`` is where later steps look for it.
     """
+    started = time.monotonic()
     run = active(db)
     if not run or run['id'] != run_id:
         return None
+    stop = partial(_stop, db, run_id, handoff_dir=handoff_dir, user_id=user_id, time_budget=time_budget)
     if decisions.mode(db) == 'off':
         # Switched off between two steps: nothing more is taken over.
-        _finish(db, run_id, 'switched_off')
-        return get(db, run_id)
+        return stop('switched_off')
     if run['phase'] == 'evaluate':
         if decisions.unevaluated_count(db):
             result = decisions.evaluate_pending(db, ocr=ocr, limit=limit, time_budget=time_budget)
             if not result['evaluated']:
-                _finish(db, run_id, 'evaluation_stuck')
-                return get(db, run_id)
+                return stop('evaluation_stuck')
             _update(db, run_id)
             if result['remaining']:
                 return get(db, run_id)
@@ -177,8 +190,7 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
     if run['backup']:
         name = run['backup']
         if backup_root is not None and not (Path(backup_root) / name).is_file():
-            _finish(db, run_id, 'backup_missing')
-            return get(db, run_id)
+            return stop('backup_missing')
 
         def batch_backup(_db):
             return name
@@ -188,11 +200,11 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
                                           backup=batch_backup, time_budget=time_budget, only_ready=True,
                                           selection=run['selection'])
     if 'backup_failed' in result.counts:
-        _finish(db, run_id, 'backup_failed')
-        return get(db, run_id)
+        return stop('backup_failed')
     # Stored first: a step can take intakes over and then meet a new, unevaluated one.
+    handoffs = {code: count for code, count in result.handoff_counts.items() if code not in UNFILED}
     values = {'counts_json': json.dumps(_merge(run['counts'], result.counts), sort_keys=True),
-              'handoff_json': json.dumps(_merge(run['handoffs'], result.handoff_counts), sort_keys=True)}
+              'handoff_json': json.dumps(_merge(run['handoffs'], handoffs), sort_keys=True)}
     if result.backup and not run['backup']:
         values['backup'] = result.backup
     _update(db, run_id, **values)
@@ -200,8 +212,46 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
         # Something arrived in between: evaluate it first, then go on.
         _update(db, run_id, phase='evaluate')
         return get(db, run_id)
-    if not result.remaining:
+    if result.remaining:
+        return get(db, run_id) if result.counts else stop('no_progress')
+    left = None if time_budget is None else time_budget - (time.monotonic() - started)
+    if result.counts and left is not None and left <= 0:
+        # This step took over the last intakes and used its time; the next one files them.
+        return get(db, run_id)
+    return _file(db, run_id, handoff_dir=handoff_dir, user_id=user_id,
+                 time_budget=None if left is None else max(left, 0))
+
+
+def _stop(db, run_id: int, stop_code: str, *, handoff_dir, user_id, time_budget) -> dict | None:
+    """End the run early, but first file what its earlier steps took over (one pass).
+
+    What one pass does not reach stays «pending»: the list shows it with
+    «Jetzt ablegen», and the next intake process files it.
+    """
+    filing = decisions.file_pending(db, handoff_dir, user_id, time_budget=time_budget)
+    _count_filing(db, run_id, filing)
+    _finish(db, run_id, stop_code)
+    return get(db, run_id)
+
+
+def _count_filing(db, run_id: int, filing: dict) -> dict:
+    counts = {code: filing[code] for code in decisions.FILING_CODES if filing[code]}
+    if counts:
+        _update(db, run_id, handoff_json=json.dumps(_merge(get(db, run_id)['handoffs'], counts), sort_keys=True))
+    return counts
+
+
+def _file(db, run_id: int, *, handoff_dir, user_id, time_budget) -> dict | None:
+    """File what waits for the dossier outbox; the run is done when nothing is left.
+
+    Only the time budget limits a step here (``limit`` counts intakes taken over).
+    """
+    filing = decisions.file_pending(db, handoff_dir, user_id, time_budget=time_budget)
+    counts = _count_filing(db, run_id, filing)
+    if filing['interrupted']:
+        _finish(db, run_id, 'filing_failed' if filing['technical'] else 'outbox_unreachable')
+    elif not filing['remaining']:
         _finish(db, run_id)
-    elif not result.counts:
+    elif not counts:
         _finish(db, run_id, 'no_progress')
     return get(db, run_id)

@@ -5,6 +5,10 @@ import os
 from functools import wraps
 
 
+class LockBusyError(ValueError):
+    """Another process holds the lock right now; the same call can succeed a moment later."""
+
+
 def serialized_goal_delivery(function):
     """One cross-process reservation boundary for old and new Outlook routes."""
     @wraps(function)
@@ -61,7 +65,7 @@ def package_lock(path):
             fcntl.flock(handle.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
     except OSError as exc:
         handle.close()
-        raise ValueError('Dieser Outlook-Vorgang läuft noch. Warte auf dessen Abschluss. Eine laufende Zustellung kann nicht entsperrt werden.') from exc
+        raise LockBusyError('Dieser Outlook-Vorgang läuft noch. Warte auf dessen Abschluss. Eine laufende Zustellung kann nicht entsperrt werden.') from exc
     try:yield
     finally:
         if os.name=='nt':

@@ -248,8 +248,8 @@ Durchlauf jetzt eintreffen.
       Fassung. D/E werden übernommen, aber nicht abgelegt, solange die bestehende
       Unterschriftenprüfung das sperrt.
 - [x] **Oberfläche (Lieferung 2a):** In der Einrichtung der Abschnitt «Rückläufe
-      automatisch auswerten» mit den Stufen Aus / Vorschlag / Automatik (ändern kann die
-      Systemadministration) und der Prüfpunkt «Texterkennung für Scans».
+      automatisch auswerten» mit den Stufen Aus / Vorschlag / Automatik (ändern kann
+      jedes HR-Konto) und der Prüfpunkt «Texterkennung für Scans».
       `INSTALL_MD.bat` installiert die Texterkennung mit, ohne bei einem Fehler
       abzubrechen. Unter «Eingänge» steht bei Vorschlag und Automatik oben das «Ergebnis
       der Auswertung» mit den Zahlen je Ausgang, dem Knopf «Alle N eindeutigen
@@ -284,13 +284,34 @@ Durchlauf jetzt eintreffen.
 - [ ] Noch nicht in der Zeile: Beurteilungen widersprechen sich zwischen PDF und Scan
       (`rating_conflict`, weiter über «Alle Angaben»), weitere Fassung, Ersetzen einer
       übernommenen Fassung, Datei- und Rückmeldefehler.
-- [ ] **Als Nächstes:** Nachforderungsliste, PDF/Scan-Paare, D/E ohne
-      Unterschriftenprüfung und die Ablage am Ende des Einlesevorgangs.
+- [x] **Leeres Feld im digitalen Formular (Lieferung 2c):** Fehlen Gesamtbeurteilung
+      oder Entscheid in einem digital ausgefüllten Formular, stellt die Prüfliste keine
+      Frage; der Eingang geht auf die Nachforderungsliste. Knöpfe bleiben bei nicht
+      erkennbarer Beurteilung und bei Scans.
+- [x] **Nachforderungsliste (Lieferung 2c):** «N Nachforderungen an M Führungskräfte
+      vorbereiten» zeigt auf derselben Seite je Führungskraft eine verschlüsselte Mail
+      mit allen ihren Unterlagen; Betreff und Text lassen sich je Stapel bearbeiten
+      (Platzhalter `{greeting}`, `{liste}`, `{sender_email}`, Vorschau je Person).
+      «Jetzt senden» oder «Als Entwürfe in Outlook ablegen». Empfänger: Führungskraft
+      des Gesprächsteils, bei abweichender Führungskraft auf dem digitalen Formular
+      diese; ohne Mailadresse oder bestimmbare Führungskraft ausgeschlossen (mit Grund).
+      Nachgeforderte Eingänge stehen unter «Nachgefordert» mit Vermerk und werden nicht
+      erneut angefordert («Nochmals nachfordern lassen» gibt sie frei). Ein unterbrochener
+      Versand zeigt «Ausgang unklar – bitte in Outlook prüfen». Migration 018,
+      `webapp/services/return_requests.py`. Nachgeforderte Eingänge pausieren die
+      Erinnerungen nicht mehr.
+- [x] **Unvollständige Fassung erledigt sich selbst:** Wird eine spätere vollständige
+      Fassung desselben Gesprächsteils übernommen (Sammelübernahme, Automatik, geklärte
+      übernehmen), wird die frühere unvollständige zurückgestellt («Erledigt: vollständige
+      Fassung übernommen»). Sind beide offen, wird die unvollständige nicht nachgefordert.
+- [x] Stufe «Rückläufe automatisch auswerten» ändern kann jedes HR-Konto.
+- [ ] **Als Nächstes:** PDF/Scan-Paare, D/E ohne Unterschriftenprüfung und die Ablage
+      am Ende des Einlesevorgangs.
 - [ ] Automatik standardmässig an, sobald die Oberfläche steht.
 - [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
 - [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
       als «Alle Angaben anzeigen» erreichbar.
-- [ ] Nachforderungsliste mit einer Sammelmail je Führungskraft.
+- [x] Nachforderungsliste mit einer Sammelmail je Führungskraft.
 - [ ] PDF und Scan nach der Tabelle in 3.0 behandeln; bei D/E «Scan erforderlich»
       vermerken statt Unterschriften prüfen.
 - [ ] Ablage im Personaldossier am Ende des Einlesevorgangs, ohne Button je Dokument.

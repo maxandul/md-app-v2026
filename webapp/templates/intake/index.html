@@ -25,4 +25,4 @@
 {% endif %}
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static',filename='intake.js') }}" defer></script><script src="{{ url_for('static',filename='mail_scan.js') }}" defer></script>{% if rules %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='intake.js') }}" defer></script><script src="{{ url_for('static',filename='mail_scan.js') }}" defer></script>{% if rules %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if rules_request_confirm %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}

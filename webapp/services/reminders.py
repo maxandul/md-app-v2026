@@ -40,6 +40,17 @@ def _message(candidate: dict[str, Any], sender_email: str) -> tuple[str, str]:
     return subject, "".join(line.strip() for line in body.splitlines())
 
 
+def blocking_pdfs(connection):
+    """Open PDF intakes that pause reminders: all but those waiting for a requested complete version.
+
+    A return asked for again from its manager (valid request, same file)
+    stays open for weeks; it must not hold back every reminder meanwhile.
+    """
+    from .hr_workflow import pending_pdfs
+    from .return_requests import without_requested
+    return without_requested(connection, pending_pdfs(connection))
+
+
 def reminder_candidates(
     connection: sqlite3.Connection, *, cycle_id: int, today: date | None = None,
     sender_email: str = DEFAULT_SENDER, obligation_ids: list[int] | None = None,
@@ -82,8 +93,7 @@ def reminder_candidates(
         """,
         (cycle_id, cutoff, cycle_id),
     ).fetchall()
-    from .hr_workflow import pending_pdfs
-    review_pending = bool(pending_pdfs(connection))
+    review_pending = bool(blocking_pdfs(connection))
     result = []
     for row in rows:
         item = dict(row)
@@ -137,8 +147,7 @@ def _create_reminder_drafts(
     obligation_ids: list[int] | None = None, expected_candidates=None, action_preview_id=None,
 ) -> dict[str, Any]:
     sender_email = configured_sender(sender_email)
-    from .hr_workflow import pending_pdfs
-    if pending_pdfs(connection):
+    if blocking_pdfs(connection):
         raise ValueError('Erinnerungen pausiert: Bitte zuerst alle offenen PDF-Eingänge prüfen oder zurückstellen. So werden eingereichte Unterlagen nicht nochmals angefordert.')
     selected = {value.strip() for value in manager_pns if value.strip()}
     if not selected:
@@ -227,8 +236,7 @@ def _create_reminder_drafts(
 def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None):
     import json
     selection=' AND o.id IN (SELECT value FROM json_each(?))' if obligation_ids is not None else ''
-    from .hr_workflow import pending_pdfs
-    pending_items=pending_pdfs(connection)
+    pending_items=blocking_pdfs(connection)
     pending=bool(pending_items) or bool(connection.execute('''SELECT 1 FROM inbound_mail_attachments a
         WHERE a.file_kind='md_pdf' AND a.status IN ('stored','review_required','failed') AND a.official_document_id IS NULL
         AND NOT EXISTS(SELECT 1 FROM word_pdf_imports w WHERE w.sha256=a.sha256)

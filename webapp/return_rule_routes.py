@@ -5,11 +5,12 @@ import secrets
 
 from flask import Blueprint, abort, current_app, flash, g, redirect, request, session, url_for
 
-from .auth import audit, login_required, system_admin_required
+from .auth import audit, login_required
 from .db import get_db
 from .services import return_clarifications as clarifications
 from .services import return_decisions as decisions
 from .services import return_overview as overview_service
+from .services import return_requests as requests_service
 from .services import return_runs as runs
 from .services.outlook_lock import package_lock
 
@@ -20,6 +21,9 @@ bp = Blueprint('return_rules', __name__, url_prefix='/ruecklaeufe/regeln')
 DEFAULT_TIME_BUDGET = 15
 RUN_SESSION_KEY = 'return_rules_run'
 SETTLE_SESSION_KEY = 'return_rules_settle'
+REQUEST_SESSION_KEY = 'return_requests_batch'
+# Text HR edited for a batch that was refused, shown again in the confirmation once.
+REQUEST_TEXT_SESSION_KEY = 'return_requests_text'
 
 
 @bp.before_request
@@ -72,8 +76,8 @@ def _exclusive(stack: ExitStack) -> bool:
 
 
 @bp.post('/stufe')
-@system_admin_required
 def set_mode():
+    """Any HR account (hr_admin or system_admin) may change the setting; it is audited."""
     value = request.form.get('mode', '')
     db = get_db()
     try:
@@ -222,7 +226,7 @@ def settle_one(import_id):
         result = decisions.settle_not_md(db, import_id, user_id=actor())
     else:
         abort(400)
-    if result.code in ('settled_duplicate', 'settled_not_md'):
+    if result.code in ('settled_duplicate', 'settled_not_md', 'settled_superseded'):
         flash(decisions.SETTLE_CODES[result.code] + '.', 'success')
     else:
         flash(f'Nicht erledigt: {result.text}.', 'error')
@@ -247,6 +251,134 @@ def refresh():
     return _overview()
 
 
+# --- Requests to managers («Nachfordern») ----------------------------------------------------
+
+
+def _requests_open(db) -> None:
+    if decisions.mode(db) == 'off' or not requests_service.available(db):
+        abort(409, 'Die automatische Auswertung ist ausgeschaltet.')
+
+
+def _sender() -> str:
+    """The configured HR sender; ValueError with a text for HR when there is none."""
+    from .services.mail_dispatch import configured_sender
+    return configured_sender(current_app.config.get('HR_MAILBOX_EMAIL', ''))
+
+
+@bp.post('/nachfordern/vorschau')
+def request_preview():
+    """The personalised mail of one manager with the text as edited (JSON for the preview)."""
+    db = get_db()
+    _requests_open(db)
+    try:
+        data = requests_service.preview(db, sender_email=_sender(),
+                                        manager_pn=request.form.get('preview_manager_pn', '')[:20],
+                                        subject_template=request.form.get('subject_template', ''),
+                                        body_template=request.form.get('body_template', ''))
+    except ValueError as exc:
+        return {'error': str(exc)}, 400
+    return {'subject': data['subject'], 'body_html': data['body_html']}
+
+
+@bp.post('/nachfordern')
+def request_start():
+    """Start a batch: one mail per manager, sent at once or left as Outlook drafts."""
+    db = get_db()
+    _requests_open(db)
+    subject = request.form.get('subject_template', '')
+    body = request.form.get('body_template', '')
+    with ExitStack() as stack:
+        if not _exclusive(stack):
+            return _overview()
+        try:
+            batch_id = requests_service.start(db, mode=request.form.get('mode', ''), sender_email=_sender(),
+                                              subject_template=subject, body_template=body, user_id=actor())
+        except ValueError as exc:
+            flash(str(exc), 'error')
+            session[REQUEST_TEXT_SESSION_KEY] = {'subject': subject[:requests_service.SUBJECT_LIMIT + 50],
+                                                 'body': body[:requests_service.BODY_LIMIT + 50]}
+            return _overview(nachfordern=1)
+        return _request_step(db, batch_id)
+
+
+@bp.post('/nachfordern/weiter')
+def request_continue():
+    db = get_db()
+    _requests_open(db)
+    with ExitStack() as stack:
+        if not _exclusive(stack):
+            return _overview()
+        return _request_step(db, request.form.get('batch_id', type=int))
+
+
+def _request_step(db, batch_id):
+    try:
+        batch = requests_service.step(db, batch_id, user_id=actor(), time_budget=_budget(), limit=_limit())
+    except ValueError:
+        flash('Ein anderer Outlook-Vorgang läuft gerade. Bitte kurz warten und dann «Weiter» wählen.', 'info')
+        return _overview()
+    if batch is None:
+        flash('Dieser Stapel ist bereits beendet oder wurde neu gestartet.', 'info')
+        return _overview()
+    if batch['finished_at']:
+        session[REQUEST_SESSION_KEY] = batch['id']
+    return _overview()
+
+
+@bp.post('/nachfordern/<int:import_id>/freigeben')
+def request_release(import_id):
+    """«Nochmals nachfordern lassen»: the request of this intake no longer counts."""
+    db = get_db()
+    _requests_open(db)
+    if requests_service.release(db, import_id, user_id=actor()):
+        flash('Wird beim nächsten Stapel wieder nachgefordert.', 'success')
+    else:
+        flash('Für diesen Eingang gibt es keine gültige Nachforderung.', 'error')
+    return _back_to_line(import_id)
+
+
+@bp.post('/nachfordern/mail/<int:message_id>')
+def request_resolve(message_id):
+    """HR says what happened to an interrupted mail."""
+    db = get_db()
+    _requests_open(db)
+    outcome = request.form.get('outcome', '')
+    try:
+        requests_service.resolve_unclear(db, message_id, outcome, user_id=actor())
+    except ValueError as exc:
+        flash(str(exc), 'error')
+    else:
+        flash('Als nachgefordert vermerkt.' if outcome == 'sent' else 'Wird beim nächsten Stapel wieder nachgefordert.',
+              'success')
+    import_id = request.form.get('import_id', type=int)
+    return _back_to_line(import_id) if import_id else _overview()
+
+
+def _request_confirmation(db, data) -> dict | None:
+    """What the confirmation of a request batch shows: plan, sender, text and the first preview."""
+    plan = data.get('request_plan')
+    if not plan or not plan['messages'] or request.args.get('nachfordern') != '1':
+        return None
+    text = session.pop(REQUEST_TEXT_SESSION_KEY, None) or {}
+    confirm = {'plan': plan, 'subject': text.get('subject') or requests_service.DEFAULT_SUBJECT,
+               'body': text.get('body') or requests_service.DEFAULT_BODY, 'sender': '', 'sender_error': '',
+               'preview': None, 'preview_error': ''}
+    try:
+        confirm['sender'] = _sender()
+    except ValueError as exc:
+        confirm['sender_error'] = str(exc)
+        return confirm
+    group = plan['groups'][0]
+    try:
+        subject, body_html = requests_service.compose(group, group['items'], sender_email=confirm['sender'],
+                                                      subject_template=confirm['subject'],
+                                                      body_template=confirm['body'])
+        confirm['preview'] = {'subject': subject, 'body_html': body_html}
+    except ValueError as exc:
+        confirm['preview_error'] = str(exc)
+    return confirm
+
+
 def page_state(db) -> dict:
     """What the documents tab of the intake page needs of the return rules."""
     try:
@@ -258,7 +390,8 @@ def page_state(db) -> dict:
         abort(400, str(exc))
     state = {'rules': data, 'rules_confirm': False, 'rules_confirm_clarified': False, 'rules_continue': '',
              'rules_result': None,
-             'rules_settle_result': None, 'rules_list': False}
+             'rules_settle_result': None, 'rules_list': False, 'rules_request_confirm': None,
+             'rules_request_result': None}
     if data is None:
         return state
     # The list replaces the table of open checks only in its default view; a search or
@@ -276,4 +409,8 @@ def page_state(db) -> dict:
     settled = session.pop('return_rules_settled', None)
     if settled is not None:
         state['rules_settle_result'] = overview_service.settle_result(settled)
+    state['rules_request_confirm'] = _request_confirmation(db, data)
+    finished_batch = requests_service.get(db, session.pop(REQUEST_SESSION_KEY, None))
+    if finished_batch and finished_batch['finished_at']:
+        state['rules_request_result'] = requests_service.result_lines(finished_batch)
     return state

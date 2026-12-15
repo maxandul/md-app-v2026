@@ -28,7 +28,7 @@ def counts(db):
         WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0
         AND NOT EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id)''').fetchone()[0],
         mail=db.execute("SELECT COUNT(*) FROM inbound_mail_messages WHERE (status='review_required' AND review_completed_at='') OR status IN ('failed','new','ready_to_move')").fetchone()[0],
-        returns=db.execute('SELECT COUNT(*) FROM hr_return_status WHERE is_current=1 AND NOT complete').fetchone()[0])
+        returns=db.execute('SELECT COUNT(*) FROM hr_return_status s WHERE s.is_current=1 AND NOT s.complete AND NOT '+hr_views.RETURN_WAITING).fetchone()[0])
 
 
 def documents(db, **filters):
@@ -49,7 +49,8 @@ def documents(db, **filters):
 
 def returns(db, *, q='',state='open',page=1):
     where=['s.is_current=1'];params=[]
-    if state=='open':where.append('NOT s.complete')
+    if state=='open':where.append('NOT s.complete AND NOT '+hr_views.RETURN_WAITING)
+    elif state=='waiting':where.append('NOT s.complete AND '+hr_views.RETURN_WAITING)
     elif state=='done':where.append('s.complete')
     elif state!='all':raise ValueError('Unbekannter Rücklaufstand.')
     if q:

@@ -14,7 +14,6 @@ class ConsolidationTest(unittest.TestCase):
     imported=return_fixtures.ReturnReviewTest.imported
     current=return_fixtures.ReturnReviewTest.current
     attach=return_fixtures.ReturnReviewTest.attach
-    confirm=return_fixtures.ReturnReviewTest.confirm
     publish=return_fixtures.ReturnReviewTest.publish
     assign=part_fixtures.PartConsumersTest.assign
 
@@ -65,13 +64,12 @@ class ConsolidationTest(unittest.TestCase):
 
     def test_return_task_moves_from_waiting_to_history_without_separate_completion(self):
         doc,_=self.imported()
-        self.attach(doc)
-        return_review.inspect_signatures(self.db,doc,action='requested',reason='Unterschrift telefonisch angefordert',
-            recipient='Führungskraft',requested_at='2026-01-15',**self.current(doc))
+        self.assertEqual([r['record_id'] for r in views.work(self.db,kind='Rücklauf',state='open')['rows']],[doc])
+        self.publish(doc)
         rows=views.work(self.db,kind='Rücklauf',state='waiting')['rows']
         self.assertEqual([r['record_id'] for r in rows],[doc])
-        self.assertEqual(rows[0]['title'],'Nachgefordert')
-        self.confirm(doc);self.publish(doc)
+        self.assertEqual(rows[0]['title'],'Scan erforderlich')
+        self.attach(doc);self.publish(doc)
         self.assertEqual(views.work(self.db,kind='Rücklauf',state='open')['total'],0)
         self.assertEqual(views.work(self.db,kind='Rücklauf',state='waiting')['total'],0)
         self.assertEqual([r['record_id'] for r in views.work(self.db,kind='Rücklauf',state='done')['rows']],[doc])

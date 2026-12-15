@@ -80,13 +80,14 @@ class ReturnAssignmentTest(unittest.TestCase):
         self.assertEqual(self.item(incoming)['status'],'pending')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM dialog_cases').fetchone()[0],before)
 
-    def test_intranet_negative_review_waits_for_signatures(self):
+    def test_intranet_negative_review_is_filed_with_the_note_scan_required(self):
         incoming=self.stage(year=2024,rating='Genügend')
         item=self.item(incoming)
         self.assertEqual(item['status'],'imported')
         state=return_review.view(self.db,item['official_document_id'])
-        self.assertTrue(state['required'])
-        self.assertFalse(state['locally_staged'])
+        self.assertTrue(state['scan_required']);self.assertEqual(state['mark'],'Scan erforderlich')
+        self.assertTrue(state['locally_staged']);self.assertFalse(state['complete'])
+        self.assertNotIn('_HANDSCAN',state['handoff']['destination'])
 
     def test_explicit_waiver_is_received_and_handed_off_without_outlook_change(self):
         incoming=self.stage(conducted='Nein',blank_optional=True,rating='')
@@ -95,7 +96,7 @@ class ReturnAssignmentTest(unittest.TestCase):
         state=return_review.view(self.db,item['official_document_id'])
         self.assertEqual(state['variant'],'administrative')
         self.assertTrue(state['complete'])
-        self.assertFalse(state['required'])
+        self.assertFalse(state['scan_required']);self.assertFalse(state['scan_missing'])
         self.assertTrue(Path(state['handoff']['destination']).name.endswith('_111113.pdf'))
         self.assertEqual(resolve(self.db,self.case_id,'outlook')['obligation_status'],'open')
         case=self.db.execute('SELECT * FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()
@@ -238,9 +239,10 @@ class ReturnAssignmentTest(unittest.TestCase):
         self.assertEqual(response.status_code,302)
         first=return_review.view(self.db,doc1);second=return_review.view(self.db,doc2)
         self.assertEqual(first['evidence']['sha256'],second['evidence']['sha256'])
-        self.assertEqual(second['signature_status'],'pending')
-        return_review.inspect_signatures(self.db,doc1,revision=first['revision'],token=first['token'],action='confirmed',employee_signed=True,manager_signed=True,content_matches=True)
-        self.assertEqual(return_review.view(self.db,doc2)['signature_status'],'pending')
+        self.assertEqual((first['due_file'],second['due_file']),('scan','scan'))
+        return_review.handoff(self.db,doc1,directory=self.root/'handoff',revision=first['revision'],token=first['token'])
+        self.assertEqual(return_review.view(self.db,doc1)['due_file'],'')
+        self.assertEqual(return_review.view(self.db,doc2)['due_file'],'scan')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM official_documents').fetchone()[0],2)
         first=return_review.view(self.db,doc1)
         self.assertEqual(pdfs.stage_pdf(self.db,path,filename='Nochmals.pdf',directory=self.root/'inbox')[0],incoming)

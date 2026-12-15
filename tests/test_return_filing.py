@@ -196,7 +196,7 @@ class InterruptedTest(FilingFixture, unittest.TestCase):
 
     def test_the_button_goes_on_in_steps(self):
         decisions.set_mode(self.db, 'apply')
-        with patch.object(decisions, 'file_pending', return_value={'staged': 0, 'signature_required': 0,
+        with patch.object(decisions, 'file_pending', return_value={'staged': 0, 'scan_required': 0,
                                                                    'handoff_failed': 0, 'remaining': 3,
                                                                    'interrupted': False, 'technical': False}):
             self.upload(*self.pdfs())
@@ -344,14 +344,16 @@ class FilePendingTest(FilingFixture, unittest.TestCase):
         copy.assert_not_called()
         self.assertEqual((result['handoff_failed'], self.codes(item)), (1, ['handoff_failed']))
 
-    def test_ratings_d_and_e_wait_for_the_signatures(self):
+    def test_ratings_d_and_e_are_filed_like_the_others_and_carry_the_note(self):
         item = self.stage('review', rating='Ungenügend')
-        self.assertEqual(self.codes(item), ['signature_required'])
-        self.assertEqual(decisions.pending_count(self.db), 0)
+        self.assertEqual(self.codes(item), ['pending'])
+        self.assertEqual(decisions.pending_count(self.db), 1)
         result = decisions.file_pending(self.db, self.outbox)
-        self.assertEqual((result['staged'], result['remaining']), (0, 0))
-        self.assertEqual(self.codes(item), ['signature_required'])
-        self.assertEqual(self.filed(), [])
+        self.assertEqual((result['staged'], result['scan_required'], result['remaining']), (1, 1, 0))
+        self.assertEqual(self.codes(item), ['staged'])
+        self.assertEqual(len(self.filed()), 1)
+        self.assertNotIn('_HANDSCAN', self.filed()[0])
+        self.assertIn('Davon trägt 1 den Vermerk «Scan erforderlich».', overview.filing_result(result))
 
     def test_without_outbox_nothing_is_pending(self):
         decisions.set_mode(self.db, 'propose')
@@ -388,7 +390,7 @@ class FilePendingTest(FilingFixture, unittest.TestCase):
         texts = [overview.unfiled_text(1), overview.unfiled_text(2), decisions.HANDOFF_CODES['pending'],
                  runs.STOP_CODES['outbox_unreachable'], overview.progress({'id': 1, 'phase': 'apply', 'processed': 3,
                                                                           'total': 3}, 3)['text'],
-                 *overview.filing_result({'staged': 1, 'signature_required': 1, 'handoff_failed': 1,
+                 *overview.filing_result({'staged': 2, 'scan_required': 1, 'handoff_failed': 1,
                                           'interrupted': 1, 'technical': 1}), *overview.filing_result({})]
         root = Path(__file__).resolve().parents[1] / 'webapp'
         for name in ('routes.py', 'return_rule_routes.py', 'services/mail_intake.py'):

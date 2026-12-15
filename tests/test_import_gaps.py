@@ -169,11 +169,12 @@ class ImportGapTest(unittest.TestCase):
         saved=json.loads(item['reviewed_json'])
         self.assertEqual((saved['data']['period_start'],saved['data']['period_end']),('2025-03-15','2025-09-30'))
 
-    def test_normalized_rating_d_still_waits_for_signatures(self):
+    def test_normalized_rating_d_is_filed_and_still_needs_the_scan(self):
         item=self.item(self.stage(self.pdf(raw_period_start='unlesbar',rating='Genügend')))
         self.assertEqual(item['status'],'imported',item['parsed_json'])
         state=return_review.view(self.db,item['official_document_id'])
-        self.assertFalse(state['signature_ready']);self.assertFalse(list((self.root/'handoff').glob('*.pdf')))
+        self.assertEqual(state['mark'],'Scan erforderlich');self.assertFalse(state['complete'])
+        self.assertEqual(len(list((self.root/'handoff').glob('*.pdf'))),1)
         self.assertEqual(next(r for r in sap_export.inspect_sap_upload(self.db,self.cycle_id) if r['case_id']==self.case_id)['state'],'ready')
 
     def test_multiple_matching_parts_remain_pending_without_changes(self):

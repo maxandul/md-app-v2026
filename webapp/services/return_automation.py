@@ -1,6 +1,7 @@
 """Admit only validated new originals; use the existing versioned handoff.
 
-No OCR guesses, replacement, email movement or signature decisions. Data commit
+No OCR guesses, replacement or email movement. D or E is filed like the rest; the
+scan follows separately («Scan erforderlich»). Data commit
 and file delivery are separate: a delivery failure must not import data twice.
 """
 from copy import deepcopy
@@ -146,8 +147,6 @@ def process_new(db, import_id, *, handoff_dir):
     state = returns.view(db,doc)
     if any(state['part'][k]!=part[k] for k in ('manager_pn','period_start','period_end','responsibility_revision','required','active')):
         return record(db,import_id,'handoff_pending',['Gesprächsteilzuordnung hat sich nach der Datenübernahme geändert. Bereitstellung manuell prüfen.'])
-    if not state['signature_ready']:
-        return record(db,import_id,'signature_required',[state['signature_label']])
     try:
         returns.handoff(db,doc,directory=Path(handoff_dir),revision=state['revision'],token=state['token'])
     except (OSError,ValueError) as exc:

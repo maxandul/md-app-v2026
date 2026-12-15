@@ -631,12 +631,8 @@ def confirm_digital_signature(
     from . import return_review
     if return_review.available(connection):
         row=return_review.view(connection,document_id)
-        if row['required']:
-            return_review.sync_case(connection,row['case_id'])
-            refresh_case_status(connection,row['case_id']);connection.commit()
-            return {'case_id':row['case_id'],'cycle_id':row['cycle_id'],'scan_required':True,'handoff_filename':''}
         result=return_review.handoff(connection,document_id,directory=handoff_dir,revision=row['revision'],token=row['token'])
-        return {'case_id':result['case_id'],'cycle_id':result['cycle_id'],'scan_required':False,'handoff_filename':result['handoff_filename']}
+        return {'case_id':result['case_id'],'cycle_id':result['cycle_id'],'scan_required':result['scan_missing'],'handoff_filename':result['handoff_filename']}
     document = connection.execute(
         "SELECT * FROM official_documents WHERE id = ? AND is_current = 1",
         (document_id,),
@@ -843,8 +839,8 @@ def case_document_overview(
                     review = return_review.view(connection, data['id'], include_history=False)
                     label = ('Für Dossier bereitgestellt' if review['complete'] else
                              'Externe Ablage klären' if review['external_open'] else
-                             'Übergabeausgang klären' if review['handoff'] and review['handoff']['status'] in ('processing','uncertain') else
-                             'Für Dossier bereitstellen' if review['signature_ready'] else review['signature_label'])
+                             'Übergabeausgang klären' if review['handoff_unclear'] else
+                             'Für Dossier bereitstellen' if review['due_file'] else return_review.next_action(review))
                     state = {'key': 'staged' if review['complete'] else 'pending', 'label': label,
                              'digital': data, 'scan': review['evidence'], 'return_document_id': data['id']}
                 administrative = documents.get((kind, 'administrative'))

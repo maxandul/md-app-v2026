@@ -162,13 +162,16 @@ class ReturnDecisionsTest(Fixture, unittest.TestCase):
         self.assertEqual(reviewed['_rules']['reason'], 'accepted_rating')
         self.assertTrue(self.db.execute("SELECT 1 FROM audit_log WHERE action='return_rules_applied'").fetchone())
 
-    def test_ratings_d_and_e_are_taken_over_without_handoff(self):
+    def test_ratings_d_and_e_are_taken_over_and_filed_at_the_end_like_the_others(self):
         self.apply_mode()
         item = self.stage('review', rating='Ungenügend')
         record = self.record(item)
         self.assertEqual((record['apply_code'], record['handoff_code'], record['rating']),
-                         ('applied', 'signature_required', 'E'))
+                         ('applied', 'pending', 'E'))
         self.assertFalse(list((self.root / 'handoff').glob('**/*.pdf')))
+        result = decisions.file_pending(self.db, self.root / 'handoff')
+        self.assertEqual((result['staged'], result['scan_required']), (1, 1))
+        self.assertEqual(self.record(item)['handoff_code'], 'staged')
 
     def test_not_conducted_is_taken_over_as_administrative_document(self):
         self.apply_mode()

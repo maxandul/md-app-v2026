@@ -310,8 +310,8 @@ def cockpit_overview(
         tasks=[t for t in tasks if not (t['kind']=='Rücklauf' and t.get('case_id') in tracked_cases)]
         return_tasks=return_review.tasks(connection)
         tasks.extend(return_tasks)
-        metrics['signatures_pending']=sum(t['title']=='Unterschriftenprüfung offen' for t in return_tasks)
-        metrics['scans_pending']=sum(t['title']=='Unterschriebener Scan fehlt' for t in return_tasks)
+        metrics['signatures_pending']=sum(t['title'] in ('Für Dossier bereitstellen','Unklaren Übergabeausgang klären') for t in return_tasks)
+        metrics['scans_pending']=sum(bool(t['scan_missing']) for t in return_tasks)
     for item in connection.execute("SELECT * FROM dialog_events WHERE cycle_id IS NULL AND status<>'cancelled'"):
         tasks.append(dict(priority='hoch',priority_rank=2,kind='Zuordnung',title='Ereignis einem Durchlauf zuordnen',subject=item['event_id'],context='Ohne Zuordnung sind Word-Erzeugung und Fallprüfung noch nicht möglich',date=item['created_at'],target='unassigned'))
 

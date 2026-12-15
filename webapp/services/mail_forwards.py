@@ -68,7 +68,7 @@ def probation_note(db, attachment):
                     'Bitte den separaten Probezeitprozess weiterführen und das Dokument nicht zusätzlich ablegen.', None)
         from .return_review import view
         state = view(db, item['official_document_id'], include_history=False)
-        reasons.append(state['signature_label'] if not state['signature_ready'] else 'Dossierübergabe noch offen.')
+        reasons.append('Dossierübergabe noch offen.')
     else:
         reasons.extend(parsed.get('identity_conflicts', []))
         reasons.extend(parsed.get('validation', {}).get('reasons', []))

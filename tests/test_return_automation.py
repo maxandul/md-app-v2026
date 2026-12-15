@@ -40,14 +40,18 @@ class ReturnAutomationTest(unittest.TestCase):
         self.assertEqual(self.stage(),i);self.assertFalse(target.exists())
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM official_documents').fetchone()[0],1)
 
-    def test_negative_review_and_outlook_wait_for_two_separate_signature_checks(self):
+    def test_negative_review_and_outlook_are_filed_and_each_wait_for_a_scan(self):
         for kind in ('review','outlook'):
             i=self.stage(kind=kind,rating='Genügend')
             self.assertEqual(self.item(i)['status'],'imported',self.item(i)['parsed_json'])
-            state=return_review.view(self.db,self.item(i)['official_document_id'])
-            self.assertTrue(state['required']);self.assertFalse(state['complete'])
-            self.assertEqual(state['signature_state'],'missing_scan')
-        self.assertFalse(list((self.root/'handoff').glob('*.pdf')))
+            self.assertEqual(json.loads(self.item(i)['parsed_json'])['automation']['state'],'staged')
+        for kind in ('review','outlook'):
+            doc=self.db.execute('SELECT id FROM official_documents WHERE document_kind=?',(kind,)).fetchone()[0]
+            state=return_review.view(self.db,doc)
+            self.assertTrue(state['scan_missing']);self.assertFalse(state['complete'])
+            self.assertEqual((state['mark'],state['due_file']),('Scan erforderlich',''))
+        names=sorted(p.name for p in (self.root/'handoff').glob('*.pdf'))
+        self.assertEqual(len(names),2);self.assertFalse([n for n in names if '_HANDSCAN' in n])
 
     def test_ambiguous_assignment_wrong_manager_and_period_remain_pending(self):
         for values in ({'manager':'999999'},{'no_reason':'Gleichzeitig Nein begründet'}):

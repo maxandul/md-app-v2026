@@ -637,8 +637,9 @@ def attachment_progress(connection, attachment):
         from . import return_review
         if return_review.available(connection) and connection.execute('SELECT 1 FROM hr_return_reviews WHERE document_id=?',(doc['id'],)).fetchone():
             state=return_review.view(connection,doc['id'],include_history=False)
-            item.update(return_document_id=doc['id'],progress='Angaben übernommen · '+state['signature_label'],
-                next_step='Rücklauf öffnen: konkreten Nachweis und getrennten Bereitstellungsstand weiterbearbeiten.')
+            item.update(return_document_id=doc['id'],progress='Angaben übernommen · '+return_review.next_action(state),
+                next_step='Rücklauf öffnen: Scan und getrennten Bereitstellungsstand weiterbearbeiten.')
+            if state['mark'] and return_review.next_action(state)!=state['mark']:item['progress']+=' · '+state['mark']
             if state['locally_staged']:item['progress']+=' · lokal bereitgestellt'
             if state['external_open']:item['progress']+=' · externe Klärung offen'
             return item

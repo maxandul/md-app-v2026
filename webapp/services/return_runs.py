@@ -235,7 +235,7 @@ def _stop(db, run_id: int, stop_code: str, *, handoff_dir, user_id, time_budget)
 
 
 def _count_filing(db, run_id: int, filing: dict) -> dict:
-    counts = {code: filing[code] for code in decisions.FILING_CODES if filing[code]}
+    counts = {code: filing[code] for code in decisions.FILING_CODES + ('scan_required',) if filing.get(code)}
     if counts:
         _update(db, run_id, handoff_json=json.dumps(_merge(get(db, run_id)['handoffs'], counts), sort_keys=True))
     return counts
@@ -247,11 +247,13 @@ def _file(db, run_id: int, *, handoff_dir, user_id, time_budget) -> dict | None:
     Only the time budget limits a step here (``limit`` counts intakes taken over).
     """
     filing = decisions.file_pending(db, handoff_dir, user_id, time_budget=time_budget)
-    counts = _count_filing(db, run_id, filing)
+    _count_filing(db, run_id, filing)
     if filing['interrupted']:
         _finish(db, run_id, 'filing_failed' if filing['technical'] else 'outbox_unreachable')
     elif not filing['remaining']:
         _finish(db, run_id)
-    elif not counts:
+    elif not filing['staged']:
+        # Only a file in the outbox is progress: a document that keeps failing must not keep
+        # the run going for ever. It stays in the line «Jetzt ablegen» and on its own page.
         _finish(db, run_id, 'no_progress')
     return get(db, run_id)

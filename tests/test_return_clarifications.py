@@ -126,7 +126,8 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
         state = self.assert_taken_over_by_hr(item, ['rating'], case_id='2025-111117-111115')
         self.assertEqual(state['source_role'], 'scan')
         self.assertEqual(self.case('2025-111117-111115')['overall_rating_code'], 'D')
-        self.assertTrue(state['required'])
+        self.assertTrue(state['scan_required'])
+        self.assertFalse(state['scan_missing'])
 
     def test_decision_of_a_probation_review(self):
         # A scan: the decision is read on the original (a digital form with an empty field only allows a request).

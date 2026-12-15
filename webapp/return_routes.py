@@ -1,4 +1,4 @@
-"""One return/version from validated data through signature evidence to handoff."""
+"""One return/version from validated data through scan evidence to the handoff of each file."""
 from pathlib import Path
 import secrets
 import uuid
@@ -66,6 +66,12 @@ def evidence(document_id):
     return send_file(path,mimetype='application/pdf',download_name=row['evidence']['original_filename'])
 
 
+def _after_scan(db,document_id):
+    state=service.view(db,document_id,include_history=False)
+    if state['due_file']=='scan':return 'Der Scan ist jetzt für das Dossier fällig.'
+    return service.next_action(state)+'.'
+
+
 @bp.post('/<int:document_id>')
 def act(document_id):
     db=get_db();action=request.form.get('action','');common=dict(revision=request.form.get('revision','-1'),token=request.form.get('token',''),user_id=actor())
@@ -75,7 +81,7 @@ def act(document_id):
             if not source['evidence'] or request.form.get('both_parts')!='yes':
                 raise ValueError('Bitte am Original bestätigen, dass der Scan beide Gesprächsteile derselben Person enthält.')
             service.attach_evidence(db,document_id,path=Path(source['evidence']['stored_path']),filename=source['evidence']['original_filename'],directory=Path(current_app.config['STORAGE_ROOT'])/'return_evidence',shared_from=source['id'],**common)
-            flash('Gemeinsamer Scan zugeordnet. Die Unterschriftenprüfung bleibt je Gesprächsteil separat offen.','success')
+            flash('Gemeinsamer Scan zugeordnet. '+_after_scan(db,document_id),'success')
         elif action=='attach':
             incoming_id=request.form.get('import_id','')
             if incoming_id:
@@ -92,16 +98,14 @@ def act(document_id):
                     upload.save(temporary)
                     service.attach_evidence(db,document_id,path=temporary,filename=upload.filename,directory=directory,**common)
                 finally:temporary.unlink(missing_ok=True)
-            flash('Scan zugeordnet. '+service.view(db,document_id)['signature_label']+'.','success')
-        elif action in ('confirmed','missing','requested'):
-            service.inspect_signatures(db,document_id,action=action,reason=request.form.get('reason',''),employee_signed=request.form.get('employee_signed')=='yes',manager_signed=request.form.get('manager_signed')=='yes',content_matches=request.form.get('content_matches')=='yes',requested_at=request.form.get('requested_at',''),recipient=request.form.get('recipient',''),**common)
-            flash('Prüfentscheidung gespeichert. Es wurde keine Nachricht versendet.','success')
+            flash('Scan zugeordnet. '+_after_scan(db,document_id),'success')
         elif action=='handoff':
+            role=service.view(db,document_id)['due_file']
             service.handoff(db,document_id,directory=Path(current_app.config['DOSSIER_HANDOFF_ROOT']),**common)
-            flash('PDF im konfigurierten Übergabeordner bereitgestellt: '+str(current_app.config['DOSSIER_HANDOFF_ROOT'])+'. Die Ablage im Personaldossier durch den RPA-Roboter ist damit noch nicht bestätigt.','success')
+            flash(service.FILE_LABELS.get(role,'PDF')+' im konfigurierten Übergabeordner bereitgestellt: '+str(current_app.config['DOSSIER_HANDOFF_ROOT'])+'. Die Ablage im Personaldossier durch den RPA-Roboter ist damit noch nicht bestätigt.','success')
         elif action=='clarify':
-            service.clarify_failed_handoff(db,document_id,reason=request.form.get('reason',''),not_delivered=request.form.get('not_delivered')=='yes',**common)
-            flash('Übergabe geklärt. Die gespeicherte Unterschriftenprüfung bleibt erhalten.','success')
+            service.clarify_failed_handoff(db,document_id,reason=request.form.get('reason',''),not_delivered=request.form.get('not_delivered')=='yes',file_role=request.form.get('file_role') or None,**common)
+            flash('Übergabe geklärt. Die Datei kann erneut bereitgestellt werden.','success')
         else:raise ValueError('Bitte eine gültige Aktion auswählen.')
     except (ValueError,LookupError,OSError) as exc:
         db.rollback();flash(str(exc),'error')

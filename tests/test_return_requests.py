@@ -272,6 +272,25 @@ class FailureTest(RequestFixture, unittest.TestCase):
                          [('failed', 'outlook_unavailable')])
         self.assertIn('3 Nachforderungen an 3 Führungskräfte vorbereiten', self.page())
 
+    def test_outlook_error_after_handing_over_is_unclear_not_failed(self):
+        # The adapter wraps every COM error; it marks those after which the mail may exist.
+        ids = self.three()
+        failure = OutlookUnavailableError('Senden fehlgeschlagen')
+        failure.outcome_uncertain = True
+        self.outlook.failures[1] = failure
+        with self.assertLogs('webapp.services.return_requests', 'ERROR'):
+            html = self.start('send')
+        self.assertEqual(len(self.outlook.calls), 1)
+        self.assertIn('1 mit unklarem Ausgang; bitte in Outlook prüfen.', html)
+        self.assertNotIn('fehlgeschlagen: Outlook nicht verfügbar', html)
+        self.assertEqual([(row['status'], row['error_code']) for row in self.messages()], [('processing', '')])
+        self.assertEqual(sorted(str(self.state(item)) for item in ids), ['None', 'None', 'processing'])
+        # The next batch leaves that manager alone until HR has looked into Outlook.
+        self.outlook.failures.clear()
+        self.start('send')
+        self.assertEqual(len(self.outlook.calls), 3)
+        self.assertEqual(len(set(self.outlook.recipients())), 3)
+
     def test_unconfirmed_encryption_stops_the_batch(self):
         ids = self.three()
         self.outlook.failures[1] = EncryptionVerificationError('nicht verschlüsselt')

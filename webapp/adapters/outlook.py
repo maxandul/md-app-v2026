@@ -23,7 +23,14 @@ class ForwardOutcomeUnknownError(RuntimeError):
 
 
 class OutlookUnavailableError(RuntimeError):
-    """Outlook beziehungsweise pywin32 steht nicht zur Verfügung."""
+    """Outlook beziehungsweise pywin32 steht nicht zur Verfügung.
+
+    ``outcome_uncertain`` ist gesetzt, wenn Outlook erst fehlschlug, nachdem die
+    Nachricht zum Senden übergeben war, oder wenn ein gespeicherter Entwurf nicht
+    mehr entfernt werden konnte: Die Nachricht kann dann trotz Fehler existieren.
+    """
+
+    outcome_uncertain = False
 
 
 class EncryptionVerificationError(RuntimeError):
@@ -197,6 +204,8 @@ class OutlookDraftAdapter:
 
         pythoncom.CoInitialize()
         mail = None
+        save_started = False
+        send_started = False
         try:
             outlook = win32.Dispatch("Outlook.Application")
             mail = outlook.CreateItem(0)
@@ -207,6 +216,7 @@ class OutlookDraftAdapter:
             for attachment in attachments:
                 mail.Attachments.Add(str(attachment.resolve()))
             mail.PropertyAccessor.SetProperty(PR_SECURITY_FLAGS, SECFLAG_ENCRYPTED)
+            save_started = True
             mail.Save()
             security_flags = int(
                 mail.PropertyAccessor.GetProperty(PR_SECURITY_FLAGS) or 0
@@ -222,20 +232,27 @@ class OutlookDraftAdapter:
                 )
             entry_id = str(getattr(mail, "EntryID", "") or "")
             if send_now:
+                send_started = True
                 mail.Send()
             return DraftResult(entry_id=entry_id, encryption_flag_verified=True)
         except (EncryptionVerificationError, FileNotFoundError):
             raise
         except Exception as exc:
+            removed = False
             if mail is not None:
                 try:
                     mail.Delete()
+                    removed = True
                 except Exception:
                     pass
             action = "versendet" if send_now else "als Entwurf erstellt"
-            raise OutlookUnavailableError(
+            error = OutlookUnavailableError(
                 f"Die verschlüsselte Outlook-Nachricht konnte nicht {action} werden: {exc}"
-            ) from exc
+            )
+            # Nach der Übergabe zum Senden ist offen, ob die Nachricht hinausging; ein
+            # gespeicherter Entwurf, der sich nicht entfernen liess, liegt noch in Outlook.
+            error.outcome_uncertain = send_started or (save_started and not removed)
+            raise error from exc
         finally:
             pythoncom.CoUninitialize()
 

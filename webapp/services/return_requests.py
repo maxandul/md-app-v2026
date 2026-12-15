@@ -499,6 +499,24 @@ def _still_open(db, entry_item: dict, entries_by_id: dict, people) -> bool:
         AND m.status IN ('processing','sent_confirmed','draft_created')''', (import_id, item['sha256'])).fetchone()
 
 
+def _keep_unclear(db, batch: dict, message_id: int, documents: int, error: Exception) -> str:
+    """Outlook failed somewhere between creating and sending: the mail may exist.
+
+    The row stays 'processing' («Ausgang unklar», HR decides) and the batch stops instead of
+    repeating the mail.
+    """
+    logger.error('Nachforderung in Outlook fehlgeschlagen (%s)', type(error).__name__)
+    try:
+        with db:
+            decisions._audit(db, batch['user_id'], 'return_request_message', 'hr_return_request_messages',
+                             message_id, {'batch_id': batch['id'], 'status': 'processing',
+                                          'error_code': 'outlook_error', 'documents': documents,
+                                          'mode': batch['mode']}, _stamp())
+    except Exception:
+        decisions._rollback(db)
+    return 'outlook_error'
+
+
 def _send_one(db, batch: dict, group: dict, adapter, entries_by_id: dict, people) -> str:
     """Reserve, send or draft, and record the mail to one manager. Returns a status or error code."""
     items = []
@@ -542,23 +560,16 @@ def _send_one(db, batch: dict, group: dict, adapter, entries_by_id: dict, people
                           body_html=body_html, attachments=[])
         if not getattr(response, 'encryption_flag_verified', False):
             code = 'encryption_unverified'
-    except OutlookUnavailableError:
+    except OutlookUnavailableError as error:
+        # The adapter says whether Outlook failed before anything could exist. If it failed after
+        # handing the mail over, or left a draft behind, the outcome is as open as below.
+        if getattr(error, 'outcome_uncertain', False):
+            return _keep_unclear(db, batch, message_id, len(items), error)
         code = 'outlook_unavailable'
     except EncryptionVerificationError:
         code = 'encryption_unverified'
     except Exception as error:
-        # Outlook failed somewhere between creating and sending: the mail may exist. The row stays
-        # 'processing' («Ausgang unklar», HR decides) and the batch stops instead of repeating it.
-        logger.error('Nachforderung in Outlook fehlgeschlagen (%s)', type(error).__name__)
-        try:
-            with db:
-                decisions._audit(db, batch['user_id'], 'return_request_message', 'hr_return_request_messages',
-                                 message_id, {'batch_id': batch['id'], 'status': 'processing',
-                                              'error_code': 'outlook_error', 'documents': len(items),
-                                              'mode': batch['mode']}, _stamp())
-        except Exception:
-            decisions._rollback(db)
-        return 'outlook_error'
+        return _keep_unclear(db, batch, message_id, len(items), error)
     status = 'failed' if code else ('sent_confirmed' if batch['mode'] == 'send' else 'draft_created')
     stamp = _stamp()
     try:

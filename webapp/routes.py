@@ -25,7 +25,7 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
-from .auth import ROLE_SYSTEM_ADMIN, audit, login_required, system_admin_required
+from .auth import audit, login_required, system_admin_required
 from .db import close_db, connect_database, get_db
 from .services import hr_workflow as workflow
 from .services.mail_schedule import run_scan, schedule_state
@@ -1887,8 +1887,7 @@ def worklist():
 def setup_guide():
     from .services import return_decisions, return_overview
     return render_template('setup_guide.html',active_nav='help',checks=workflow.setup_checks(current_app.config,get_db()),
-        return_rules=return_overview.setup_state(get_db(),return_decisions.ocr_reader()),
-        return_rules_editable=bool(current_app.config.get('AUTH_DISABLED') or (g.user and g.user['role']==ROLE_SYSTEM_ADMIN)))
+        return_rules=return_overview.setup_state(get_db(),return_decisions.ocr_reader()))
 
 
 @bp.get('/hilfe')

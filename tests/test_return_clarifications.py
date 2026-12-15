@@ -88,7 +88,7 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
     """One test per case of the list, from the line to the takeover."""
 
     def test_rating_read_on_the_original(self):
-        item = self.stage('request', rating='')
+        item = self.stage('request', rating='Unbekannt')
         html = self.page()
         self.assertIn('Gesamtbeurteilung am Original ablesen:', html)
         for label in ('A · Vorzüglich', 'B · Sehr gut', 'C · Gut', 'D · Genügend', 'E · Ungenügend'):
@@ -129,8 +129,12 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
         self.assertTrue(state['required'])
 
     def test_decision_of_a_probation_review(self):
-        item = self.stage('probation', employment_continues='', **PROBATION)
-        self.assertEqual(self.entry(item).decision.reason, 'decision_missing')
+        # A scan: the decision is read on the original (a digital form with an empty field only allows a request).
+        item = self.scan('probation', ['Mitarbeitenden-Dialog (MD) - Rückblick auf die Probezeit',
+                                       'Name: Rufname4 Nachname4 PN: 111114',
+                                       'Wird das Arbeitsverhältnis weitergeführt? Bitte wählen'])
+        decision = self.entry(item).decision
+        self.assertEqual((decision.reason, decision.source), ('decision_missing', 'scan_readable'))
         html = self.page()
         self.assertIn('Wird das Arbeitsverhältnis weitergeführt? Am Original ablesen:', html)
         self.assertIn('aria-label="Weiterbeschäftigung"', html)
@@ -145,6 +149,24 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
             JOIN employment_assignments a ON a.id=e.employment_id
             WHERE a.person_number='111114' AND e.event_type='probation_review'""").fetchone()
         self.assertEqual(tuple(event), rules.probation_period(employment))
+
+    def test_empty_field_of_a_digital_form_asks_nothing(self):
+        rating = self.stage('request', rating='')
+        decision = self.stage('probation', employment_continues='', **PROBATION)
+        unknown = self.stage('unknown_rating', rating='Unbekannt', pn='111115', manager='111117')
+        self.assertEqual(self.entry(rating).decision.reason, 'rating_missing')
+        self.assertEqual(self.entry(decision).decision.reason, 'decision_missing')
+        for item in (rating, decision):
+            with self.subTest(item=item):
+                self.assertEqual(self.options(item)['kind'], '')
+                for value in ('B', 'ja'):
+                    self.assertIn('Diese Angabe passt nicht zur offenen Frage.', self.clarify(item, 'answer', value))
+        self.assertEqual(self.count('hr_return_rule_clarifications'), 0)
+        # A value that is there but not recognised is still read on the original.
+        self.assertEqual(self.options(unknown)['kind'], 'rating')
+        html = self.page()
+        self.assertEqual(html.count('Gesamtbeurteilung am Original ablesen:'), 1)
+        self.assertNotIn('Wird das Arbeitsverhältnis weitergeführt? Am Original ablesen:', html)
 
     def test_contradiction_conducted_or_not(self):
         conducted = self.stage('conducted', conducted='Nein', pn='111115', manager='111117')
@@ -349,19 +371,19 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
 
 class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
     def test_take_back(self):
-        item = self.stage('request', rating='')
+        item = self.stage('request', rating='Unbekannt')
         self.clarify(item, 'answer', 'A')
         self.assertEqual(self.group_of(item), overview.CLARIFIED)
         html = self.post(f'/ruecklaeufe/regeln/klaeren/{item}/zuruecknehmen', ausgang='clarified').get_data(as_text=True)
         self.assertIn('Angaben zurückgenommen.', html)
-        self.assertEqual(self.entry(item).decision.reason, 'rating_missing')
+        self.assertEqual(self.entry(item).decision.reason, 'rating_not_recognized')
         self.assertFalse(self.entry(item).clarified)
         self.assertIn('Gesamtbeurteilung am Original ablesen:', self.page())
         self.assertTrue(self.db.execute("SELECT 1 FROM audit_log WHERE action='return_rules_clarification_cleared'"
                                         ).fetchone())
 
     def test_invalid_values_are_refused(self):
-        rating = self.stage('request', rating='')
+        rating = self.stage('request', rating='Unbekannt')
         unnamed = self.stage('unnamed', pn='', manager='111117', employee_name='Niemand Bekannt', marker='x')
         parts = self.stage('several', pn='111111', blank_optional=True)
         refused = [(rating, 'answer', 'F'), (rating, 'answer', 'ja'), (rating, 'person_number', '111113'),
@@ -385,12 +407,12 @@ class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
         self.assertEqual(self.count('hr_return_rule_clarifications'), 0)
 
     def test_stale_clarification_is_ignored_shown_and_removed(self):
-        item = self.stage('request', rating='')
+        item = self.stage('request', rating='Unbekannt')
         self.clarify(item, 'answer', 'C')
         with self.db:
             self.db.execute("UPDATE hr_return_rule_clarifications SET rules_version='2000-01-01.1'")
         entry = self.entry(item)
-        self.assertEqual((entry.clarified, entry.decision.reason), (False, 'rating_missing'))
+        self.assertEqual((entry.clarified, entry.decision.reason), (False, 'rating_not_recognized'))
         self.assertEqual(clarifications.stale_ids(self.db), {item})
         self.assertIn('Die vorgemerkte Angabe gilt nicht mehr', self.page())
         self.assertEqual(decisions.apply_all_accepted(self.db, backup=lambda db: 'x.zip', selection='clarified').counts,
@@ -419,7 +441,7 @@ class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
         self.assertEqual(self.status(unnamed), ['pending'])
 
     def test_clarified_intake_turns_another_one_into_a_competing_version(self):
-        request = self.stage('request', rating='')
+        request = self.stage('request', rating='Unbekannt')
         later = self.stage('later', marker='Andere Fassung')
         self.assertEqual(self.entry(later).decision.reason, 'accepted_rating')
         self.clarify(request, 'answer', 'B')
@@ -429,7 +451,7 @@ class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
     def test_mode_apply_takes_over_clarified_intakes_only_with_the_button(self):
         decisions.set_mode(self.db, 'apply')
         self.use_ocr(None)
-        request = self.stage('request', rating='')
+        request = self.stage('request', rating='Unbekannt')
         self.clarify(request, 'answer', 'B')
         other = self.stage('other', pn='111115', manager='111117')
         self.assertEqual(self.status(request, other), ['pending', 'imported'])
@@ -445,7 +467,7 @@ class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
         self.assertEqual(state['validation_origin'], 'automatic')
 
     def test_clarified_decision_is_computed_again_before_the_takeover(self):
-        item = self.stage('request', rating='')
+        item = self.stage('request', rating='Unbekannt')
         self.clarify(item, 'answer', 'B')
         stored = json.loads(self.db.execute('SELECT decision_json FROM hr_return_rule_clarifications').fetchone()[0])
         with self.db:
@@ -463,7 +485,7 @@ class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
                 VALUES ('hr@example.invalid','x','hr_admin','2026-01-01','2026-01-01')''').lastrowid
         with self.client.session_transaction() as session:
             session.update(user_id=user, session_version=1)
-        item = self.stage('request', rating='')
+        item = self.stage('request', rating='Unbekannt')
         self.clarify(item, 'answer', 'E')
         self.assertEqual(self.db.execute('SELECT user_id FROM hr_return_rule_clarifications').fetchone()[0], user)
         audit = self.db.execute("SELECT user_id,details_json FROM audit_log WHERE action='return_rules_clarified'"
@@ -476,7 +498,7 @@ class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):
 
     def test_counts_and_buttons(self):
         self.stage('review')
-        request = self.stage('request', rating='', pn='111115', manager='111117')
+        request = self.stage('request', rating='Unbekannt', pn='111115', manager='111117')
         self.clarify(request, 'answer', 'C')
         html = self.page()
         self.assertIn('1 eindeutig · 1 geklärt', html)
@@ -536,7 +558,7 @@ class RefreshTest(ClarifyFixture, unittest.TestCase):
     def test_refresh_in_steps_from_the_page_keeps_clarifications(self):
         self.app.config['RETURN_RULES_BATCH_LIMIT'] = 1
         unknown = self.stage('unknown', pn='999999', manager='111116')
-        request = self.stage('request', rating='', pn='111115', manager='111117')
+        request = self.stage('request', rating='Unbekannt', pn='111115', manager='111117')
         self.clarify(request, 'answer', 'B')
         self.add_person()
         with patch.object(decisions, 'refresh_open', return_value={'refreshed': 0, 'changed': 0, 'remaining': True,
@@ -586,7 +608,7 @@ class RefreshTest(ClarifyFixture, unittest.TestCase):
 
 class WithoutMigrationTest(ClarifyFixture, unittest.TestCase):
     def test_pages_work_without_migration_017(self):
-        item = self.stage('request', rating='')
+        item = self.stage('request', rating='Unbekannt')
         with self.db:
             self.db.executescript('''DROP TABLE hr_return_rule_clarifications; DROP TABLE hr_return_rule_run_selections;
                 DROP TABLE hr_return_rule_refresh;''')
@@ -623,7 +645,7 @@ class SameAsManualTest(Fixture, unittest.TestCase):
     def test_rating_given_by_hr(self):
         auto = self.fresh()
         decisions.set_mode(auto.db, 'propose')
-        item = auto.stage('review', blank_optional=True, rating='')
+        item = auto.stage('review', blank_optional=True, rating='Unbekannt')
         clarifications.store(auto.db, item, 'answer', 'B')
         result = decisions.apply_all_accepted(auto.db, backup=lambda db: 'x.zip', selection='clarified')
         self.assertEqual(result.counts, {'applied': 1})
@@ -631,7 +653,7 @@ class SameAsManualTest(Fixture, unittest.TestCase):
         workflow_fixtures.GoalWorkflowTest.tearDown(self.envs.pop())
 
         hand = self.fresh()
-        item = hand.stage('review', blank_optional=True, rating='')
+        item = hand.stage('review', blank_optional=True, rating='Unbekannt')
         employment = hand.db.execute("""SELECT id FROM employment_assignments WHERE person_number='111113'""").fetchone()[0]
         data = {'document_kind': 'review', 'pn': '111113', 'period_start': '2025-01-01', 'period_end': '2025-12-31',
                 'dialog_date': '', 'conducted': '', 'rating': 'B', 'probation': 'nein'}

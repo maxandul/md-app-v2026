@@ -41,6 +41,8 @@ PERSON_UNKNOWN = ('pn_missing', 'pn_filename_only', 'identity_conflict', 'scan_i
                   'person_unknown', 'scan_no_form', 'scan_no_text', 'not_md_document', 'multiple_people',
                   'multiple_document_kinds', 'evaluation_error', 'file_missing', 'file_changed', 'file_unreadable')
 ANSWER_REASONS = ('scan_rating_unreadable', 'rating_missing', 'rating_not_recognized', 'decision_missing')
+# Reasons of a field left empty: on a digital form there is nothing to read on the original.
+EMPTY_ON_FORM = ('rating_missing', 'decision_missing')
 PERSON_REASONS = ('scan_identity_unreadable', 'pn_missing')
 PART_REASONS = ('multiple_parts', 'manager_mismatch')
 MASTER_DATA_TEXT = 'Nach dem nächsten Stammdaten-Import wird neu ausgewertet.'
@@ -285,8 +287,12 @@ def options_for(db, entry, *, item=None) -> dict:
         return _none()
     reason = decision.reason
     if decision.outcome == rules.DUPLICATE:
-        return _none(kind='duplicate', settle='duplicate', settle_label='Als Dublette erledigen')
+        label = 'Erledigen' if reason == 'superseded_incomplete' else 'Als Dublette erledigen'
+        return _none(kind='duplicate', settle='duplicate', settle_label=label)
     if reason in ANSWER_REASONS:
+        if reason in EMPTY_ON_FORM and decision.source == 'digital':
+            # The manager left the field empty: nothing to read on the original, only a request helps.
+            return _none()
         if decision.document_type == 'review':
             return _none(kind='rating', question='Gesamtbeurteilung am Original ablesen:', field='answer',
                          group_label='Gesamtbeurteilung',

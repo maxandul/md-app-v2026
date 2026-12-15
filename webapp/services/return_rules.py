@@ -114,6 +114,7 @@ REASONS = {
     # Dublette
     'duplicate_file': (DUPLICATE, 'Identische Datei bereits vorhanden'),
     'duplicate_content': (DUPLICATE, 'Inhaltlich identisch mit einem anderen Eingang'),
+    'superseded_incomplete': (DUPLICATE, 'Unvollständige Fassung; die vollständige ist übernommen'),
     # Kein MD-Dokument
     'not_md_document': (NOT_MD, 'Kein MD-Formular erkannt'),
     # Datei fehlt oder defekt
@@ -223,6 +224,8 @@ class ExistingDocument:
     sha256: str
     # Content fingerprint of the file it was taken over from, '' when unknown.
     fingerprint: str = ''
+    # Intake (``word_pdf_imports.id``) it was taken over from, 0 when unknown: says which arrived first.
+    import_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -781,11 +784,19 @@ def _evaluate_feedback(db, parsed: dict, common: dict) -> Decision:
     return decide('accepted_feedback', feedback_manager_pn=manager, feedback_cycle_id=chosen['id'], **base)
 
 
-def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = ()) -> tuple[list[Decision], int]:
+def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = (),
+                  import_ids: list[int] | None = None) -> tuple[list[Decision], int]:
     """Apply the rules between returns of one intake run (or the dry run).
 
     Order matters only for which copy counts as the first one. Returns the
     adjusted decisions and the number of parts with both a PDF and a scan.
+
+    ``import_ids`` (the intake of each decision, same order) lets the rules
+    see which of an open return and a document taken over arrived first: a
+    return that still needed a request and arrived *before* a complete
+    version of the same part and source that is taken over now is settled
+    (``superseded_incomplete``). Without them, or when it arrived later, it
+    stays a competing version for HR.
     """
     existing_hashes = {document.sha256 for document in existing}
     result = list(decisions)
@@ -812,12 +823,16 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
         primaries = {}
         # Fingerprints of the documents already taken over for this part, per role.
         taken_over: dict[str, set] = {}
+        # Latest intake a document of this part was taken over from, per role.
+        taken_over_from: dict[str, int] = {}
         for member in members:
             if isinstance(member, ExistingDocument):
                 role = 'scan' if member.source != 'digital' else 'digital'
                 primaries.setdefault(role, ('existing', member.answer))
                 if member.fingerprint:
                     taken_over.setdefault(role, set()).add(member.fingerprint)
+                if member.import_id:
+                    taken_over_from[role] = max(taken_over_from.get(role, 0), member.import_id)
                 continue
             decision = result[member]
             role = 'digital' if decision.source == 'digital' else 'scan'
@@ -831,6 +846,11 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
                 continue
             if first != 'existing' and decision.fingerprint and decision.fingerprint == result[first].fingerprint:
                 result[member] = replace(decision, outcome=DUPLICATE, reason='duplicate_content', detail='')
+                continue
+            own = import_ids[member] if import_ids else 0
+            if first == 'existing' and decision.outcome == REQUEST and own and taken_over_from.get(role, 0) > own:
+                # Incomplete, and a complete version that arrived later is taken over: nothing left to decide.
+                result[member] = replace(decision, outcome=DUPLICATE, reason='superseded_incomplete', detail='')
                 continue
             if first != 'existing' and result[first].outcome != ACCEPTED:
                 # A later version may complete one that still needed a request.
@@ -864,7 +884,8 @@ def existing_documents(db, exclude_ids=(), fingerprints=None) -> list[ExistingDo
     fingerprints = fingerprints or {}
     documents = []
     for row in db.execute("""SELECT d.id,d.case_id,d.document_kind,d.variant,d.sha256,
-            c.overall_rating_code,r.source_role
+            c.overall_rating_code,r.source_role,
+            (SELECT MAX(w.id) FROM word_pdf_imports w WHERE w.official_document_id=d.id) AS import_id
             FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id
             LEFT JOIN hr_return_reviews r ON r.document_id=d.id
             WHERE d.is_current=1 AND d.document_kind IN ('review','outlook') AND d.variant<>'administrative'"""):
@@ -875,5 +896,6 @@ def existing_documents(db, exclude_ids=(), fingerprints=None) -> list[ExistingDo
         documents.append(ExistingDocument(case_id=row['case_id'], part_kind=row['document_kind'],
                                           source='digital' if source == 'digital' else 'scan_readable',
                                           answer=answer or '', sha256=row['sha256'],
-                                          fingerprint=fingerprints.get(row['id'], '')))
+                                          fingerprint=fingerprints.get(row['id'], ''),
+                                          import_id=row['import_id'] or 0))
     return documents

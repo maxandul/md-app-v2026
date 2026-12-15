@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from . import return_clarifications as clarifications
 from . import return_decisions as decisions
+from . import return_requests as requests
 from . import return_rules as rules
 from . import return_runs
 
@@ -17,12 +18,15 @@ from . import return_runs
 # an attempt could not take over.
 STOPPED = 'stopped'
 CLARIFIED = 'clarified'
+# «Nachfordern» with a valid request: waits for the manager, no exception.
+REQUESTED = 'requested'
 GROUPS = {
     # key: (tab label, count word singular, count word plural)
     rules.ACCEPTED: ('Eindeutig', 'eindeutig', 'eindeutig'),
     CLARIFIED: ('Geklärt', 'geklärt', 'geklärt'),
     STOPPED: ('Übernahme nicht möglich', 'Übernahme nicht möglich', 'Übernahme nicht möglich'),
     rules.REQUEST: ('Nachfordern', 'nachfordern', 'nachfordern'),
+    REQUESTED: ('Nachgefordert', 'nachgefordert', 'nachgefordert'),
     rules.ASSIGN: ('Zuordnen', 'zuordnen', 'zuordnen'),
     rules.SCAN_UNREADABLE: ('Scan nicht lesbar', 'Scan nicht lesbar', 'Scan nicht lesbar'),
     rules.DUPLICATE: ('Dubletten', 'Dublette', 'Dubletten'),
@@ -33,6 +37,8 @@ PER_PAGE = 50
 EXCEPTIONS = 'exceptions'
 # Groups that are not exceptions: they wait only for a button.
 READY_GROUPS = (rules.ACCEPTED, CLARIFIED)
+# Groups outside «Alle Ausnahmen»: the ready ones, and those waiting for the manager.
+NOT_EXCEPTIONS = READY_GROUPS + (REQUESTED,)
 
 
 def number(value: int) -> str:
@@ -40,11 +46,14 @@ def number(value: int) -> str:
     return f'{int(value):,}'.replace(',', "'")
 
 
-def group_of(entry: decisions.ResolvedEntry) -> str:
+def group_of(entry: decisions.ResolvedEntry, request_states: dict | None = None) -> str:
     if entry.decision.outcome == rules.ACCEPTED and not decisions.ready_for_takeover(entry):
         return STOPPED
     if entry.decision.outcome == rules.ACCEPTED and entry.clarified:
         return CLARIFIED
+    if entry.decision.outcome == rules.REQUEST and \
+            (request_states or {}).get(entry.import_id, {}).get('status') in requests.VALID:
+        return REQUESTED
     return entry.decision.outcome
 
 
@@ -82,9 +91,28 @@ def _row_label(group: str) -> str:
     return word[0].upper() + word[1:]
 
 
-def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = None) -> list[dict]:
+def _date(value: str) -> str:
+    from .intake_views import date_label
+    return date_label(value)
+
+
+def _request_reason(state: dict) -> str:
+    return f"Nachgefordert am {_date(state['at'])} ({requests.STATUS_TEXTS[state['status']]})"
+
+
+def _excluded_hints(request_plan: dict | None) -> dict:
+    """Why a return to ask for is left out of the mails, shown in its own row."""
+    if not request_plan:
+        return {}
+    return {item['import_id']: f"Nicht nachgefordert: {item['reason_text']}" for item in request_plan['excluded']}
+
+
+def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = None,
+          request_states: dict | None = None, excluded: dict | None = None) -> list[dict]:
     if not entries:
         return []
+    request_states = request_states or {}
+    excluded = excluded or {}
     ids = [entry.import_id for entry in entries]
     marks = ','.join('?' for _ in ids)
     intakes = {row['id']: row for row in db.execute(
@@ -101,7 +129,17 @@ def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = N
     for entry in entries:
         intake = intakes.get(entry.import_id)
         person_number = entry.person_number
-        group = group_of(entry)
+        group = group_of(entry, request_states)
+        request = request_states.get(entry.import_id) if entry.decision.outcome == rules.REQUEST else None
+        unclear = request if request and request['status'] == 'processing' else None
+        if group == REQUESTED:
+            reason = _request_reason(request)
+        elif unclear:
+            reason = requests.UNCLEAR_TEXT
+        elif group == CLARIFIED:
+            reason = 'Durch Angaben von HR eindeutig'
+        else:
+            reason = reason_of(entry)
         options = clarifications.options_for(db, entry, item=intake) if intake and asking \
             else clarifications.no_question()
         searching = bool(search) and search.get('import_id') == entry.import_id and options['search']
@@ -112,8 +150,12 @@ def _rows(db, entries: list[decisions.ResolvedEntry], *, search: dict | None = N
                      'document_type': '' if entry.decision.document_type == 'unknown'
                      else rules.DOCUMENT_TYPES.get(entry.decision.document_type, ''),
                      'group': group, 'group_label': _row_label(group),
-                     'reason': reason_of(entry) if group != CLARIFIED else 'Durch Angaben von HR eindeutig',
-                     'hint': hint_of(entry),
+                     'reason': reason,
+                     'requested': group == REQUESTED,
+                     'unclear_message': unclear['message_id'] if unclear else None,
+                     'unclear_documents': unclear['documents'] if unclear else 0,
+                     'unclear_draft': bool(unclear) and unclear['mode'] == 'draft',
+                     'hint': hint_of(entry) or excluded.get(entry.import_id, ''),
                      'options': options,
                      'given': clarifications.describe(db, entry.clarification) if entry.clarified else [],
                      'stale': entry.import_id in stale,
@@ -137,13 +179,15 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
     if group != EXCEPTIONS and group not in GROUPS:
         raise ValueError('Unbekannte Auswahl.')
     entries = decisions.resolved_decisions(db)
+    request_states = requests.request_state(db)
     counts: dict[str, int] = {}
-    for entry in entries:
-        counts[group_of(entry)] = counts.get(group_of(entry), 0) + 1
+    groups = {entry.import_id: group_of(entry, request_states) for entry in entries}
+    for value in groups.values():
+        counts[value] = counts.get(value, 0) + 1
     if group == EXCEPTIONS:
-        chosen = [entry for entry in entries if group_of(entry) not in READY_GROUPS]
+        chosen = [entry for entry in entries if groups[entry.import_id] not in NOT_EXCEPTIONS]
     else:
-        chosen = [entry for entry in entries if group_of(entry) == group]
+        chosen = [entry for entry in entries if groups[entry.import_id] == group]
     pages = max(1, (len(chosen) + PER_PAGE - 1) // PER_PAGE)
     page = min(max(page or 1, 1), pages)
     ready = counts.get(rules.ACCEPTED, 0)
@@ -151,12 +195,20 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
     settleable = sum(1 for entry in entries if decisions.settleable(entry))
     run = return_runs.active(db)
     unevaluated = decisions.unevaluated_count(db)
-    duplicates = sum(1 for entry in entries if decisions.settleable(entry) and entry.decision.outcome == rules.DUPLICATE)
+    duplicates = sum(1 for entry in entries if decisions.settleable(entry) and entry.decision.outcome == rules.DUPLICATE
+                     and entry.decision.reason != 'superseded_incomplete')
+    superseded = sum(1 for entry in entries if decisions.settleable(entry)
+                     and entry.decision.reason == 'superseded_incomplete')
+    request_batch = requests.active(db) if requests.available(db) else None
+    request_plan = requests.plan(db, entries) if requests.available(db) and not request_batch else None
+    texts = _texts(ready, settleable, duplicates, unevaluated, clarified, superseded)
+    if request_plan and request_plan['messages']:
+        texts.update(_request_texts(request_plan['documents'], request_plan['messages']))
     return {
         'mode': setting,
         'count_text': count_text(counts),
         'counts': counts,
-        'tabs': [(EXCEPTIONS, 'Alle Ausnahmen', len(entries) - ready - clarified)]
+        'tabs': [(EXCEPTIONS, 'Alle Ausnahmen', sum(1 for value in groups.values() if value not in NOT_EXCEPTIONS))]
                 + [(key, labels[0], counts[key]) for key, labels in GROUPS.items() if counts.get(key)],
         'group': group,
         'title': 'Zu prüfen' if group == EXCEPTIONS else GROUPS[group][0],
@@ -168,8 +220,12 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
         'settleable': settleable,
         'settleable_text': number(settleable),
         'unevaluated': unevaluated,
-        'texts': _texts(ready, settleable, duplicates, unevaluated, clarified),
-        'rows': _rows(db, chosen[(page - 1) * PER_PAGE:page * PER_PAGE], search=search),
+        'texts': texts,
+        'rows': _rows(db, chosen[(page - 1) * PER_PAGE:page * PER_PAGE], search=search,
+                      request_states=request_states, excluded=_excluded_hints(request_plan)),
+        'requests': requests.available(db),
+        'request_plan': request_plan,
+        'request_batch': request_progress(request_batch) if request_batch else None,
         'total': len(chosen),
         'page': page,
         'pages': pages,
@@ -177,10 +233,16 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
     }
 
 
-def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clarified: int = 0) -> dict:
+def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clarified: int = 0,
+           superseded: int = 0) -> dict:
     """Button and notice texts, with singular and plural."""
-    others = settleable - duplicates
-    if duplicates and others:
+    others = settleable - duplicates - superseded
+    if superseded and (duplicates or others):
+        settle = f'{number(settleable)} Eingänge erledigen'
+    elif superseded:
+        settle = (f"{number(superseded)} {'unvollständige Fassung' if superseded == 1 else 'unvollständige Fassungen'}"
+                  ' erledigen')
+    elif duplicates and others:
         settle = f'{number(settleable)} Dubletten und Dokumente ohne MD-Formular erledigen'
     elif duplicates:
         settle = f"{number(duplicates)} {'Dublette' if duplicates == 1 else 'Dubletten'} erledigen"
@@ -202,6 +264,22 @@ def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clari
                              + ' Vorher wird eine Datensicherung erstellt.',
         'show_clarified': '1 geklärten anzeigen' if clarified == 1 else f'{number(clarified)} geklärte anzeigen',
     }
+
+
+def _request_texts(documents: int, managers: int) -> dict:
+    """«3 Nachforderungen an 2 Führungskräfte vorbereiten» and the counts of the confirmation."""
+    subject = '1 Nachforderung' if documents == 1 else f'{number(documents)} Nachforderungen'
+    target = '1 Führungskraft' if managers == 1 else f'{number(managers)} Führungskräfte'
+    mails = '1 Mail' if managers == 1 else f'{number(managers)} Mails'
+    return {'request': f'{subject} an {target} vorbereiten',
+            'request_count': f"{mails} mit {'1 Unterlage' if documents == 1 else number(documents) + ' Unterlagen'}"}
+
+
+def request_progress(batch: dict) -> dict:
+    """Text of a request batch going on."""
+    done = batch['messages']
+    return {'id': batch['id'], 'text': f"Nachforderungen werden erstellt … {number(done)} "
+                                      f"{'Mail' if done == 1 else 'Mails'} bisher"}
 
 
 def unevaluated_notice(count: int) -> str:
@@ -247,12 +325,13 @@ def run_result(run: dict) -> dict:
 def settle_result(counts: dict) -> list[str]:
     """Result of «Dubletten und Dokumente ohne MD-Formular erledigen»."""
     lines = []
-    for code in ('settled_duplicate', 'settled_not_md'):
+    settled = ('settled_duplicate', 'settled_not_md', 'settled_superseded')
+    for code in settled:
         if counts.get(code):
             text = decisions.SETTLE_CODES[code]
             lines.append(f"{number(counts[code])} {text[0].lower()}{text[1:]}.")
     for code, count in sorted(counts.items()):
-        if code not in ('settled_duplicate', 'settled_not_md') and count:
+        if code not in settled and count:
             text = decisions.SETTLE_CODES.get(code) or decisions.APPLY_CODES.get(code, code)
             lines.append(f'{number(count)} nicht erledigt: {text}.')
     return lines or ['Es gab nichts zu erledigen.']

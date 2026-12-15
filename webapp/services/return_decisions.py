@@ -121,12 +121,15 @@ HANDOFF_CODES = {
 SETTLE_CODES = {
     'settled_duplicate': 'Als Dublette erledigt',
     'settled_not_md': 'Als «kein MD-Dokument» erledigt',
+    'settled_superseded': 'Als unvollständige Fassung erledigt',
     'not_settleable': 'Weder Dublette noch Dokument ohne MD-Formular',
     'original_unknown': 'Das Original zur Dublette ist nicht auffindbar; bitte von Hand prüfen',
 }
 # Stored results after which an accepted intake is still taken over by a batch:
 # nothing tried yet, or a condition that has passed since.
 RETRY_CODES = ('', 'decision_changed', 'others_unevaluated')
+# Note of an incomplete version closed because the complete one was taken over.
+SUPERSEDED_NOTE = 'Erledigt: vollständige Fassung übernommen (Rücklaufregeln).'
 # Reason confirm_import requires when the submitting manager differs from the part.
 MANAGER_DIFFERS_REASON = ('Automatisch übernommen (Rücklaufregeln): eingereicht von einer anderen Führungskraft '
                           'als im Bestand. Der Gesprächsteil ist auch ohne Führungskraft eindeutig.')
@@ -636,7 +639,7 @@ def resolved_decisions(db) -> list[ResolvedEntry]:
     raw = [clarifications[row['import_id']]['decision'] if row['import_id'] in clarifications else decision_of(row)
            for row in rows]
     existing = rules.existing_documents(db, fingerprints=_taken_over_fingerprints(db))
-    resolved, _pairs = rules.resolve_batch(raw, existing)
+    resolved, _pairs = rules.resolve_batch(raw, existing, [row['import_id'] for row in rows])
     return [ResolvedEntry(row['import_id'], first, decision, row, clarifications.get(row['import_id']))
             for row, first, decision in zip(rows, raw, resolved)]
 
@@ -927,6 +930,7 @@ def _apply_document(db, item, record, decision: rules.Decision, *, handoff_dir, 
         _rollback(db)
     handoff_code = _handoff(db, document_id, handoff_dir, user_id)
     _record_result(db, item['id'], 'applied', handoff_code=handoff_code, document_id=document_id)
+    settle_superseded(db, decision.case_id or part['case_id'], decision.part_kind, user_id=user_id)
     return ApplyResult(item['id'], 'applied', handoff_code, document_id)
 
 
@@ -1436,6 +1440,9 @@ def _settle(db, import_id, *, user_id, by_hr=False) -> ApplyResult:
         _record_result(db, import_id, 'draft')
         return ApplyResult(import_id, 'draft')
     timestamp = now()
+    if decision.reason == 'superseded_incomplete':
+        _close_superseded(db, item, user_id)
+        return ApplyResult(import_id, 'settled_superseded')
     if decision.outcome == rules.DUPLICATE:
         original, known = _duplicate_original(db, entry, entries)
         if not known:
@@ -1458,6 +1465,52 @@ def _settle(db, import_id, *, user_id, by_hr=False) -> ApplyResult:
         return ApplyResult(import_id, 'settled_duplicate')
     _close_not_md(db, item, 'Automatisch: kein MD-Formular erkannt (Rücklaufregeln).', user_id)
     return ApplyResult(import_id, 'settled_not_md')
+
+
+def _close_superseded(db, item, user_id) -> None:
+    """Close an incomplete version the way HR puts an outdated one aside by hand (reversible)."""
+    from .hr_workflow import advance_pdf
+    with db:
+        advance_pdf(db, item['id'], dismissed=1, reason=SUPERSEDED_NOTE)
+        _audit(db, user_id, 'return_rules_superseded', 'word_pdf_import', item['id'],
+               {'reason': 'superseded_incomplete', 'rules_version': RULES_VERSION}, now())
+    _record_result(db, item['id'], 'settled_superseded')
+
+
+def settle_superseded(db, case_id: str, part_kind: str, *, user_id=None) -> int:
+    """After a takeover: close the open incomplete versions of the part it made obsolete. Never raises.
+
+    Only intakes the rules between returns now decide as
+    ``superseded_incomplete`` for this part (they arrived before the version
+    taken over, and still needed a request). A failure leaves them open; they
+    then show up as settleable in the list. Returns the number closed.
+    """
+    closed = 0
+    try:
+        if not case_id or not db.execute('''SELECT 1 FROM hr_return_rule_outcomes o
+                JOIN word_pdf_imports w ON w.id=o.import_id
+                WHERE w.status='pending' AND o.sha256=w.sha256 AND o.case_id=? AND o.part_kind=? AND o.outcome=?
+                LIMIT 1''', (case_id, part_kind, rules.REQUEST)).fetchone():
+            return 0
+        for entry in resolved_decisions(db):
+            decision = entry.decision
+            if decision.reason != 'superseded_incomplete' or decision.case_id != case_id or \
+                    decision.part_kind != part_kind:
+                continue
+            item = db.execute("SELECT * FROM word_pdf_imports WHERE id=? AND status='pending'",
+                              (entry.import_id,)).fetchone()
+            if item is None or item['reviewed_json']:
+                continue
+            try:
+                _close_superseded(db, item, user_id)
+                closed += 1
+            except Exception as error:
+                _rollback(db)
+                logger.error('Unvollständige Fassung nicht erledigt (%s)', type(error).__name__)
+    except Exception as error:
+        _rollback(db)
+        logger.error('Unvollständige Fassungen nicht geprüft (%s)', type(error).__name__)
+    return closed
 
 
 # --- Intake ----------------------------------------------------------------------------------

@@ -83,28 +83,32 @@ class SettingTest(PageFixture, unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(decisions.mode(self.db), 'off')
 
-    def test_only_the_system_administration_changes_the_setting(self):
+    def test_every_hr_account_changes_the_setting(self):
         self.app.config['AUTH_DISABLED'] = False
         ids = {}
         with self.db:
             for role in ('hr_admin', 'system_admin'):
                 ids[role] = self.db.execute('''INSERT INTO app_users(email,password_hash,role,created_at,updated_at)
                     VALUES (?,'x',?,'2026-01-01','2026-01-01')''', (role + '@example.invalid', role)).lastrowid
+        for role, value in (('hr_admin', 'apply'), ('system_admin', 'propose')):
+            with self.subTest(role=role):
+                with self.client.session_transaction() as session:
+                    session.update(user_id=ids[role], session_version=1)
+                html = self.page('/einrichtung')
+                self.assertIn('name="mode"', html)
+                self.assertNotIn('Ändern kann die Systemadministration', html)
+                self.post('/ruecklaeufe/regeln/stufe', mode=value)
+                self.assertEqual(decisions.mode(self.db), value)
+                user = self.db.execute("""SELECT user_id FROM audit_log WHERE action='return_rules_mode_changed'
+                    ORDER BY id DESC""").fetchone()
+                self.assertEqual(user[0], ids[role])
+        # Without a login nothing changes.
         with self.client.session_transaction() as session:
-            session.update(user_id=ids['hr_admin'], session_version=1)
-        html = self.page('/einrichtung')
-        self.assertIn('Ändern kann die Systemadministration.', html)
-        self.assertNotIn('name="mode"', html)
-        response = self.client.post('/ruecklaeufe/regeln/stufe', data={'mode': 'apply', 'csrf_token': self.csrf})
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(decisions.mode(self.db), 'off')
-        with self.client.session_transaction() as session:
-            session.update(user_id=ids['system_admin'], session_version=1)
-        self.assertIn('name="mode"', self.page('/einrichtung'))
-        self.post('/ruecklaeufe/regeln/stufe', mode='apply')
-        self.assertEqual(decisions.mode(self.db), 'apply')
-        user = self.db.execute("SELECT user_id FROM audit_log WHERE action='return_rules_mode_changed'").fetchone()
-        self.assertEqual(user[0], ids['system_admin'])
+            session.clear()
+            session['goal_csrf'] = self.csrf
+        response = self.client.post('/ruecklaeufe/regeln/stufe', data={'mode': 'off', 'csrf_token': self.csrf})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(decisions.mode(self.db), 'propose')
 
     def test_switching_on_with_older_intakes_points_to_the_evaluation(self):
         self.stage('review')

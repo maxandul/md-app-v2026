@@ -374,9 +374,13 @@ class ReturnDecisionsTest(Fixture, unittest.TestCase):
         pdf = self.stage('review')
         scan = self.stage_file(scan_pdf(self.root / 'pair.pdf', SCAN_HEADER), 'Scan_Nachname3_111113.pdf')
         self.assertEqual(self.resolved(scan).reason, 'accepted_rating_from_pdf')
-        self.assertEqual(decisions.apply_accepted(self.db, scan).code, 'pair_not_automatic')
-        self.assertEqual(self.record(scan)['apply_code'], 'pair_not_automatic')
-        self.assertEqual(decisions.apply_accepted(self.db, pdf).code, 'applied')
+        # The PDF is the document, the scan is attached to it as evidence (tests/test_return_pairs.py).
+        result = decisions.apply_accepted(self.db, scan)
+        self.assertEqual((result.code, [value.code for value in result.companions]),
+                         ('settled_scan_attached', ['applied']))
+        self.assertEqual(self.record(scan)['apply_code'], 'settled_scan_attached')
+        self.assertEqual(self.record(pdf)['apply_code'], 'applied')
+        self.assertEqual(decisions.apply_accepted(self.db, pdf).code, 'not_pending')
 
     # --- Errors ---------------------------------------------------------------------------
 

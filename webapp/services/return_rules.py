@@ -866,11 +866,24 @@ def resolve_batch(decisions: list[Decision], existing: list[ExistingDocument] = 
             for member in batch_members:
                 result[member] = replace(result[member], outcome=ASSIGN, reason='rating_conflict', detail='')
             continue
-        if scan != 'existing' and result[scan].reason == 'scan_rating_unreadable' and digital_answer:
-            result[scan] = replace(result[scan], outcome=ACCEPTED, reason='accepted_rating_from_pdf', detail='')
+        if scan != 'existing' and digital_answer and \
+                (result[scan].reason == 'scan_rating_unreadable' or result[scan].outcome == REQUEST):
+            # Not readable, or nothing selected on the scan: the PDF of the same part supplies it.
+            result[scan] = _with_answer(replace(result[scan], outcome=ACCEPTED, reason='accepted_rating_from_pdf',
+                                                detail=''), digital_answer)
         if digital != 'existing' and result[digital].outcome == REQUEST and scan_answer:
-            result[digital] = replace(result[digital], outcome=ACCEPTED, reason='accepted_rating_from_scan', detail='')
+            result[digital] = _with_answer(replace(result[digital], outcome=ACCEPTED,
+                                                   reason='accepted_rating_from_scan', detail=''), scan_answer)
     return result, pairs
+
+
+def _with_answer(decision: Decision, answer: str) -> Decision:
+    """The decision with the rating or employment decision the other file of the same part supplies."""
+    if decision.document_type == 'review':
+        return replace(decision, rating=answer)
+    if decision.document_type == 'probation_review':
+        return replace(decision, employment_decision=answer)
+    return decision
 
 
 def existing_documents(db, exclude_ids=(), fingerprints=None) -> list[ExistingDocument]:
@@ -885,7 +898,8 @@ def existing_documents(db, exclude_ids=(), fingerprints=None) -> list[ExistingDo
     documents = []
     for row in db.execute("""SELECT d.id,d.case_id,d.document_kind,d.variant,d.sha256,
             c.overall_rating_code,r.source_role,
-            (SELECT MAX(w.id) FROM word_pdf_imports w WHERE w.official_document_id=d.id) AS import_id
+            (SELECT MAX(w.id) FROM word_pdf_imports w WHERE w.official_document_id=d.id AND w.sha256=d.sha256)
+                AS import_id
             FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id
             LEFT JOIN hr_return_reviews r ON r.document_id=d.id
             WHERE d.is_current=1 AND d.document_kind IN ('review','outlook') AND d.variant<>'administrative'"""):

@@ -313,7 +313,9 @@ Durchlauf jetzt eintreffen.
       `settled_scan_attached` / `settled_pdf_beside_scan`, Protokolleintrag, Zeile in der
       Zusammenfassung des Laufs. Stufe «Vorschlag»: Hinweis in der Liste, Übernahme mit
       dem Sammelknopf. Ein Abbruch zwischen Übernahme und Anhängen wird am Ende des
-      nächsten Einlesevorgangs vor der Ablage nachgeholt. Von Hand bleiben: abweichende
+      nächsten Einlesevorgangs vor der Ablage nachgeholt. Lässt sich der Scan nicht anhängen
+      und bleibt als Ausnahme offen, wartet das PDF (nicht allein in den Ausgang); mit
+      «Jetzt ablegen» oder sobald der Scan zurückgestellt ist, geht es hinaus. Von Hand bleiben: abweichende
       Beurteilung (`rating_conflict`), Verzicht auf einer Seite, weitere Fassung oder
       zweiter Scan, Angaben von HR oder Prüfentwurf, Dokument mit offener externer Klärung.
 - [ ] Offen beim Auftraggeber: Sollen bei «PDF nach übernommenem Scan» Inhalte aus dem
@@ -334,8 +336,9 @@ Durchlauf jetzt eintreffen.
       das PDF; ein bereits abgelegtes PDF bleibt, der Scan folgt zusätzlich. Ein unklarer
       Übergabestand wird je Datei geklärt. Nachträgliches D/E und ein Scan nach der Ablage
       öffnen keine externe Klärung mehr. Dokumente, die bisher wegen der
-      Unterschriftenprüfung nicht abgelegt wurden, zählen in der Zeile «Jetzt ablegen» mit
-      und werden erst mit diesem Knopf abgelegt (`FILE_BACKLOG_AUTOMATICALLY`). Die Zeile
+      Unterschriftenprüfung nicht abgelegt wurden, werden am Ende des nächsten
+      Einlesevorgangs von selbst abgelegt (Entscheid Auftraggeber; umschaltbar mit
+      `FILE_BACKLOG_AUTOMATICALLY`). Die Zeile
       mit dem Knopf bleibt auch bei Stufe «Aus» sichtbar, solange etwas aussteht.
 - [x] Rest der Tabelle in 3.0: Paare im selben Einlesevorgang und Scan vor PDF (siehe
       «PDF/Scan-Paare ohne HR»).

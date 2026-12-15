@@ -298,7 +298,7 @@ class MigrationTest(ScanFixture, unittest.TestCase):
             self.db.execute(old_view)
             self.db.execute("DELETE FROM schema_migrations WHERE version='019_return_file_handoffs'")
 
-    def test_rows_of_the_old_handoff_are_kept_and_the_backlog_waits_for_the_button(self):
+    def test_rows_of_the_old_handoff_are_kept_and_the_backlog_can_wait_for_the_button(self):
         from webapp.migrations import migrate
         held = self.stage('review', rating='Ungenügend')                 # D/E, held back for the signature check
         staged = self.stage('other', **OTHER)                            # C, PDF handed over
@@ -357,28 +357,29 @@ class MigrationTest(ScanFixture, unittest.TestCase):
             with self.db:
                 self.db.execute('UPDATE hr_return_reviews SET signature_status=?', (value,))
             self.assertEqual(status(), now)
-        # Not filed silently at the end of an intake process, but counted in the line of the list.
-        self.assertEqual(decisions.pending_count(self.db, by_hand=False), 0)
-        self.assertEqual(decisions.file_pending(self.db, self.outbox)['staged'], 0)
-        self.assertEqual(self.filed(), files)
-        self.assertEqual(decisions.pending_count(self.db), 1)
-        self.assertEqual(self.codes(held), ['signature_required'])
-        self.assertIn('früher wegen D oder E zurückgehalten', decisions.HANDOFF_CODES[self.codes(held)[0]])
-        html = self.page()
-        self.assertIn('1 übernommenes Dokument ist noch nicht im Personaldossier-Ausgang.', html)
-        html = self.post('/ruecklaeufe/regeln/ablegen').get_data(as_text=True)
-        self.assertIn('Ablage beendet. 1 im Personaldossier-Ausgang bereitgestellt. '
-                      'Davon trägt 1 den Vermerk «Scan erforderlich».', html)
-        self.assertEqual(self.codes(held), ['staged'])
-        self.assertEqual(len(self.filed()), 3)
-        self.assertNotIn('_HANDSCAN', sorted(set(self.filed()) - set(files))[0])
-        # Nothing twice, the unclear handoff is not repeated.
-        self.assertEqual(decisions.pending_count(self.db), 0)
-        self.assertIn('Es gab nichts abzulegen.', self.post('/ruecklaeufe/regeln/ablegen').get_data(as_text=True))
-        self.assertEqual(len(self.filed()), 3)
-        self.assertEqual(self.state(unclear)['handoffs']['document']['status'], 'uncertain')
+        # Switched off: not filed at the end of an intake process, but counted in the line of the list.
+        with patch.object(decisions, 'FILE_BACKLOG_AUTOMATICALLY', False):
+            self.assertEqual(decisions.pending_count(self.db, by_hand=False), 0)
+            self.assertEqual(decisions.file_pending(self.db, self.outbox)['staged'], 0)
+            self.assertEqual(self.filed(), files)
+            self.assertEqual(decisions.pending_count(self.db), 1)
+            self.assertEqual(self.codes(held), ['signature_required'])
+            self.assertIn('früher wegen D oder E zurückgehalten', decisions.HANDOFF_CODES[self.codes(held)[0]])
+            html = self.page()
+            self.assertIn('1 übernommenes Dokument ist noch nicht im Personaldossier-Ausgang.', html)
+            html = self.post('/ruecklaeufe/regeln/ablegen').get_data(as_text=True)
+            self.assertIn('Ablage beendet. 1 im Personaldossier-Ausgang bereitgestellt. '
+                          'Davon trägt 1 den Vermerk «Scan erforderlich».', html)
+            self.assertEqual(self.codes(held), ['staged'])
+            self.assertEqual(len(self.filed()), 3)
+            self.assertNotIn('_HANDSCAN', sorted(set(self.filed()) - set(files))[0])
+            # Nothing twice, the unclear handoff is not repeated.
+            self.assertEqual(decisions.pending_count(self.db), 0)
+            self.assertIn('Es gab nichts abzulegen.', self.post('/ruecklaeufe/regeln/ablegen').get_data(as_text=True))
+            self.assertEqual(len(self.filed()), 3)
+            self.assertEqual(self.state(unclear)['handoffs']['document']['status'], 'uncertain')
 
-    def test_backlog_is_filed_automatically_when_switched(self):
+    def test_backlog_is_filed_at_the_end_of_the_next_intake_process(self):
         held = self.stage('review', rating='Ungenügend')
         with self.db:
             self.db.execute("UPDATE hr_return_rule_outcomes SET handoff_code='signature_required' WHERE import_id=?",
@@ -386,10 +387,16 @@ class MigrationTest(ScanFixture, unittest.TestCase):
         self.rewind()
         from webapp.migrations import migrate
         migrate(self.db)
-        self.assertEqual(self.end_of_intake()['staged'], 0)
-        with patch.object(decisions, 'FILE_BACKLOG_AUTOMATICALLY', True):
-            self.assertEqual(self.end_of_intake()['staged'], 1)
+        with patch.object(decisions, 'FILE_BACKLOG_AUTOMATICALLY', False):
+            self.assertEqual(self.end_of_intake()['staged'], 0)
+        self.assertTrue(decisions.FILE_BACKLOG_AUTOMATICALLY)
+        result = self.end_of_intake()
+        self.assertEqual((result['staged'], result['scan_required']), (1, 1))
         self.assertEqual(self.codes(held), ['staged'])
+        self.assertNotIn('_HANDSCAN', self.filed()[0])
+        # Once: nothing more at the next one.
+        self.assertEqual(self.end_of_intake()['staged'], 0)
+        self.assertEqual(len(self.filed()), 1)
 
 
 class PagesTest(ScanFixture, unittest.TestCase):

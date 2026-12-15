@@ -127,7 +127,7 @@ HANDOFF_CODES = {
     'pending': 'Ablage folgt am Ende des Einlesevorgangs',
     'staged': 'im Personaldossier-Ausgang bereitgestellt',
     # Only results stored before the visual check of the signatures was abolished.
-    'signature_required': 'früher wegen D oder E zurückgehalten; wird mit «Jetzt ablegen» abgelegt',
+    'signature_required': 'früher wegen D oder E zurückgehalten; wird am Ende des nächsten Einlesevorgangs oder mit «Jetzt ablegen» abgelegt',
     'handoff_failed': 'Bereitstellung fehlgeschlagen; die Übernahme gilt trotzdem',
 }
 SETTLE_CODES = {
@@ -180,9 +180,10 @@ STAGED_EVALUATION_BUDGET = 3
 # Results of ``file_pending`` per document; «pending» stays when the outbox was not reachable.
 FILING_CODES = ('staged', 'handoff_failed')
 # Documents held back before the visual check of the signatures was abolished (migration 019,
-# ``hr_return_filing_backlog``). False: only «Jetzt ablegen» files them, they are counted in its
-# line. True: the end of every intake process files them too.
-FILE_BACKLOG_AUTOMATICALLY = False
+# ``hr_return_filing_backlog``). True: the end of the next intake process files them like any
+# other document (decided by the client). False: only «Jetzt ablegen» files them; they are
+# counted in its line either way.
+FILE_BACKLOG_AUTOMATICALLY = True
 # Errors before the copy that a later attempt can overcome: the outbox or an original was not
 # readable, the database was busy, or another Outlook or filing step held the shared lock.
 TRANSIENT_ERRORS = (OSError, sqlite3.OperationalError, LockBusyError)
@@ -1317,6 +1318,7 @@ def _pending_documents(db, *, by_hand: bool) -> list[tuple[int | None, int]]:
       ``FILE_BACKLOG_AUTOMATICALLY``.
 
     A file whose handoff is unclear or failed is never taken here: HR clarifies it on the page.
+    Neither, unless ``by_hand``, the PDF of a pair whose scan is still an open intake.
     """
     result: dict[int, int | None] = {}
     for row in db.execute("""SELECT import_id,applied_document_id FROM hr_return_rule_outcomes
@@ -1339,7 +1341,21 @@ def _pending_documents(db, *, by_hand: bool) -> list[tuple[int | None, int]]:
         for row in db.execute(due + ' AND s.document_id IN (SELECT document_id FROM hr_return_filing_backlog) '
                               'ORDER BY s.document_id'):
             result.setdefault(row['document_id'], row['import_id'])
-    return [(import_id, document_id) for document_id, import_id in result.items()]
+    # The PDF of a pair waits while its scan is still an open intake (attaching failed, HR
+    # decides): else the PDF would go out alone and the scan in addition later. «Jetzt ablegen»
+    # (``by_hand``) files it all the same.
+    held = set() if by_hand else _waiting_for_scan(db)
+    return [(import_id, document_id) for document_id, import_id in result.items() if document_id not in held]
+
+
+def _waiting_for_scan(db) -> set[int]:
+    """Documents whose PDF is due while the scan of the same part is known and still open (A)."""
+    return {row[0] for row in db.execute('''SELECT p.official_document_id FROM word_pdf_imports p
+        JOIN word_pdf_imports s ON s.id=CASE WHEN json_valid(p.reviewed_json)
+            THEN json_extract(p.reviewed_json,'$._rules.pair_scan') END
+        JOIN hr_return_status v ON v.document_id=p.official_document_id AND v.due_file='document'
+        WHERE p.status='imported' AND p.reviewed_json LIKE '%pair_scan%' AND s.status='pending'
+            AND NOT EXISTS(SELECT 1 FROM workflow_pdf_state w WHERE w.import_id=s.id AND w.dismissed=1)''')}
 
 
 def pending_count(db, *, by_hand: bool = True) -> int:

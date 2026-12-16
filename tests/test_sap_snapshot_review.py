@@ -24,17 +24,15 @@ class SapSnapshotReviewTest(unittest.TestCase):
         values.update(updates)
         return sap.deactivate_missing(self.db,**values)
 
-    def test_field_differences_visible_in_list_and_bulk_review_without_individual_navigation(self):
+    def test_field_differences_visible_in_history_without_individual_navigation(self):
         frame=self.frame()
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','BsGrd']=80
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','Anredeschlüssel']='Frau'
-        batch=self.preview(frame);row=self.row(batch)
+        batch=self.preview(frame)
         page=self.client.get('/stammdaten/abgleich',query_string={'batch_id':batch})
         self.assertIn('100 % → 80 %',page.text)
         self.assertIn('leer → Frau',page.text)
-        selected=self.client.post('/stammdaten/abgleich/auswahl',data={'csrf_token':self.csrf,'selected':f"{row['id']}:{row['revision']}"})
-        self.assertIn('100 % → 80 %',selected.text)
-        self.assertIn('name="keep_dialogs"',selected.text)
+        self.assertIn('Noch nicht übernommen',page.text)
         self.assertEqual(self.db.execute("SELECT employment_degree FROM employees WHERE pn='111113'").fetchone()[0],'100')
 
     def test_cosmetic_changes_can_close_followup_in_one_explicit_batch_confirmation(self):
@@ -42,9 +40,8 @@ class SapSnapshotReviewTest(unittest.TestCase):
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','OE Bez.']='Abteilung umbenannt'
         batch=self.preview(frame);row=self.row(batch)
         cases=[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')]
-        self.client.post('/stammdaten/abgleich/uebernehmen',data={'csrf_token':self.csrf,
-            'selected':f"{row['id']}:{row['revision']}",'checked':'yes','keep_dialogs':'yes',
-            'review_context_'+str(row['id']):sap.context_token(self.db,'111113')})
+        sap.apply(self.db,{row['id']:row['revision']},reason='',keep_dialogs=True,
+            review_contexts={row['id']:sap.context_token(self.db,'111113')})
         self.assertEqual(self.row(batch)['followup_status'],'done')
         self.assertEqual(cases,[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM hr_sap_decisions WHERE change_id=? AND action='followup_done'",(row['id'],)).fetchone()[0],1)
@@ -77,10 +74,10 @@ class SapSnapshotReviewTest(unittest.TestCase):
 
     def test_absent_person_never_rendered_as_cleared_field_values(self):
         batch=self.missing()
-        page=self.client.get('/stammdaten/abgleich',query_string={'batch_id':batch,'state':'missing'})
-        self.assertIn('Austritt: nicht bekannt',page.text)
-        self.assertIn('Bisherige Daten bleiben erhalten',page.text)
-        self.assertIn('/fehlende/auswahl',page.text)
+        page=self.client.get('/stammdaten/abgleich',query_string={'batch_id':batch,'kind':'missing'})
+        self.assertIn('Fehlt in der Datei. Austritt: nicht bekannt.',page.text)
+        self.assertNotIn('→ leer',page.text)
+        self.assertNotIn('/fehlende/auswahl',page.text)
         self.assertEqual(sap_views.comparison(json.loads(self.row(batch)['before_json']),{}),[])
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
 
@@ -103,8 +100,8 @@ class SapSnapshotReviewTest(unittest.TestCase):
         from webapp.db import init_db
         init_db(self.db)
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],0)
-        page=self.client.get('/stammdaten/abgleich',query_string={'batch_id':batch,'state':'missing'})
-        self.assertIn('Nicht mehr im aktuellen Bestand bestätigt',page.text)
+        page=self.client.get('/stammdaten/abgleich',query_string={'batch_id':batch,'kind':'missing'})
+        self.assertIn('Fehlt in der Datei; als ausgetreten vermerkt.',page.text)
         with self.assertRaises(ValueError):self.deactivate(batch)
 
     def test_deactivation_requires_confirmation_current_snapshot_and_context(self):
@@ -149,21 +146,6 @@ class SapSnapshotReviewTest(unittest.TestCase):
         new=cycles.create_cycle(self.db,review_year=2027,sap_import_id=imported)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM dialog_cases WHERE cycle_id=? AND employee_pn='111113'",(new,)).fetchone()[0],0)
         self.assertEqual(self.db.execute('SELECT active FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0],1)
-
-    def test_missing_routes_require_csrf_and_confirmation_and_show_exact_selection(self):
-        batch=self.missing();row=self.row(batch)
-        values={'selected':f"{row['id']}:{row['revision']}",'batch_id':batch,'state':'missing'}
-        self.assertEqual(self.client.post('/stammdaten/abgleich/fehlende/auswahl',data=values).status_code,400)
-        page=self.client.post('/stammdaten/abgleich/fehlende/auswahl',data={**values,'csrf_token':self.csrf})
-        self.assertIn('1 fehlende Person(en)',page.text)
-        self.assertIn('Es wird kein Austrittsdatum gesetzt',page.text)
-        self.assertIn('context_'+str(row['id']),page.text)
-        context=sap.context_token(self.db,'111113')
-        values.update(csrf_token=self.csrf,reason='Exportumfang geprüft',**{'context_'+str(row['id']):context})
-        self.client.post('/stammdaten/abgleich/fehlende/bestaetigen',data=values)
-        self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
-        self.client.post('/stammdaten/abgleich/fehlende/bestaetigen',data={**values,'checked':'yes'})
-        self.assertEqual(sap.snapshot(self.db,'111113')['active'],0)
 
     def test_manager_identifiers_and_all_permission_fields_are_compared(self):
         before={'person':{},'active':1,'employments':[{'assignment_number':'1','managers':['1'],'manager_names':['Gleicher Name'],

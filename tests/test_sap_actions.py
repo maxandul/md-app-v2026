@@ -192,6 +192,40 @@ class SapActionsTest(SapGroupsFixture, unittest.TestCase):
         self.assertEqual(self.manager_of_part(pn, 'outlook'), old)
         self.assertEqual(self.change(pn)['followup_status'], 'open')
 
+    def test_manager_change_without_suggestion_is_closed_in_its_group_and_moves_nothing(self):
+        self.with_cycle()
+        pn, waiting = EMPLOYEES[0], EMPLOYEES[1]
+        new = self.new_manager_for(pn)
+        rows = changed(changed(stock_rows(), pn, **{'Dir. Vorgesetzter (PN)': new}),
+                       waiting, **{'Dir. Vorgesetzter (PN)': self.new_manager_for(waiting)})
+        rows += [sap_row(pn, new, **{'Ans.': '2'}), sap_row(waiting, self.new_manager_for(waiting), **{'Ans.': '2'})]
+        self.upload(rows)
+        shown = self.groups()['manager_change']['rows']
+        self.assertEqual({r['person_number']: r['choices'] for r in shown}, {pn: ('wait', 'seen'), waiting: ('wait', 'seen')})
+        managers = {kind: part['manager_pn'] for kind, part in self.parts_of(pn).items()}
+        # A suggestion that the row does not offer is stale, not carried out.
+        response = self.post('manager_change', [r for r in shown if r['person_number'] == pn], {pn: 'all_new'})
+        self.assertIn('0 Entscheide übernommen, 1 inzwischen geändert und noch offen.', response.text)
+        self.assertEqual(self.change(pn)['followup_status'], 'open')
+        response = self.post('manager_change', shown, {pn: 'seen'})
+        self.assertIn('1 Entscheid übernommen.', response.text)
+        row = self.change(pn)
+        self.assertEqual(row['followup_status'], 'done')
+        self.assertEqual(self.decisions(row['id'], 'followup_seen')[0]['decision'], 'seen')
+        self.assertEqual({kind: part['manager_pn'] for kind, part in self.parts_of(pn).items()}, managers)
+        self.assertEqual(self.change(waiting)['followup_status'], 'open')
+        # A part changed since the page was shown makes the closing stale.
+        shown = self.groups()['manager_change']['rows']
+        current = parts.resolve(self.db, self.case_of(waiting), 'outlook')
+        with self.db:
+            parts.write_assignment(self.db, self.case_of(waiting), kind='outlook', manager_pn=self.new_manager_for(waiting),
+                                   form_org_source=current['form_org_source'], period_start=current['period_start'],
+                                   period_end=current['period_end'], expected_revision=current['responsibility_revision'],
+                                   reason='Test: von Hand geändert')
+        response = self.post('manager_change', shown, {waiting: 'seen'})
+        self.assertIn('1 inzwischen geändert und noch offen', response.text)
+        self.assertEqual(self.change(waiting)['followup_status'], 'open')
+
     def test_sent_outlook_moved_to_the_new_manager_is_offered_to_them_again(self):
         """The dispatch to the earlier manager does not cover the part for the new one (``part_delivery``)."""
         self.with_cycle()

@@ -29,6 +29,7 @@ REASONS = {
     (overview.MANAGER_CHANGE, overview.SUGGEST): 'Führungswechsel: Vorschlag übernommen',
     (overview.MANAGER_CHANGE, overview.ALL_NEW): 'Führungswechsel: alle offenen Teile an die neue Führungskraft',
     (overview.MANAGER_CHANGE, overview.KEEP): 'Führungswechsel: alles bei der bisherigen Führungskraft gelassen',
+    (overview.MANAGER_CHANGE, overview.SEEN): 'Führungswechsel ohne Vorschlag: Gespräche bleiben, wie sie sind',
     (overview.OTHER_CHANGES, overview.SEEN): 'Gespräche bleiben, wie sie sind',
     (overview.EARLIER, overview.ARCHIVE): 'Frühere Gesprächsfolge als geprüft abgelegt',
 }
@@ -41,6 +42,7 @@ ACTIONS = {
     (overview.MANAGER_CHANGE, overview.SUGGEST): 'followup_manager',
     (overview.MANAGER_CHANGE, overview.ALL_NEW): 'followup_manager',
     (overview.MANAGER_CHANGE, overview.KEEP): 'followup_manager',
+    (overview.MANAGER_CHANGE, overview.SEEN): 'followup_seen',
     (overview.OTHER_CHANGES, overview.SEEN): 'followup_seen',
     (overview.EARLIER, overview.ARCHIVE): 'followup_archived',
 }
@@ -79,6 +81,8 @@ def check(group: str, entries) -> None:
     if group not in {g for g, _ in ACTIONS}:
         raise ValueError('Unbekannte Gruppe.')
     allowed = set(overview.CHOICES[group]) | {overview.WAIT}
+    if group == overview.MANAGER_CHANGE:
+        allowed |= set(overview.NO_SUGGESTION_CHOICES)
     if not entries:
         raise ValueError('Keine Entscheide gewählt.')
     if any(e.choice not in allowed for e in entries):
@@ -140,9 +144,16 @@ def move_part(db, part, target, user_id):
 
 
 def decide_manager(db, row, shown, entry, user_id):
-    """Move the parts of one manager change as decided; ``shown`` is its row as the page builds it now."""
-    if not shown['new_manager'] or shown['basis'] != entry.basis:
+    """Move the parts of one manager change as decided; ``shown`` is its row as the page builds it now.
+
+    A row without a suggestion only offers ``seen``: it closes the follow-up and moves nothing.
+    """
+    if shown['basis'] != entry.basis or entry.choice not in shown['choices']:
         return 'stale'
+    if entry.choice == overview.SEEN:
+        close_followup(db, row['id'])
+        record(db, row, overview.MANAGER_CHANGE, entry.choice, user_id, {'new_manager': ''})
+        return 'decided'
     facts = shown['facts']
     targets = overview.manager_targets(facts['parts'], shown['new_manager'], facts['active'], entry.choice)
     changes, blocked = [], {}

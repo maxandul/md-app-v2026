@@ -234,12 +234,6 @@ def change_query(batch_id=None,*,q='',state='open'):
     return ' FROM hr_sap_changes WHERE '+' AND '.join(where),params
 
 
-def eligible_changes(db,batch_id,*,q='',state='open'):
-    if batch_id is None:raise ValueError('Bitte zuerst einen einzelnen SAP-Export öffnen.')
-    base,params=change_query(batch_id,q=q,state=state)
-    return db.execute('SELECT *'+base+' AND '+APPLICABLE+' ORDER BY last_name,first_name,id',params).fetchall()
-
-
 def changes(db,batch_id=None,*,q='',state='open',page=1,page_size=25):
     base,params=change_query(batch_id,q=q,state=state)
     total=db.execute('SELECT COUNT(*)'+base,params).fetchone()[0]

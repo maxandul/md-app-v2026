@@ -140,11 +140,18 @@ class SapOverviewTest(SapGroupsFixture, unittest.TestCase):
         rows.append(sap_row(pn, new, **{'Ans.': '2'}))
         self.upload(rows)
         row = self.row_of('manager_change', pn)
-        self.assertEqual((row['choices'], row['suggestion']), ((), ''))
+        # No suggestion: the row stays open or HR closes it; the parts are changed on their own page.
+        self.assertEqual((row['choices'], row['suggestion']), (('wait', 'seen'), 'wait'))
+        self.assertTrue(row['basis'])
         self.assertIn('Mehrere Anstellungen', row['text'])
         page = self.client.get('/stammdaten/abgleich').text
-        self.assertIn('Einzeln entscheiden', page)
-        self.assertNotIn('name="choice_%d"' % row['change_id'], page)
+        self.assertNotIn('Einzeln entscheiden', page)
+        self.assertIn('name="choice_%d"' % row['change_id'], page)
+        self.assertIn('<option value="wait" selected>Offen lassen</option>', page)
+        self.assertIn('<option value="seen">Gespräche bleiben, wie sie sind</option>', page)
+        self.assertNotIn('<option value="suggest"', page)
+        self.assertIn('Zuständigkeit ändern', page)
+        self.assertIn(f'/arbeit/dialogteile/{self.case_of(pn)}/outlook', page)
         # A new manager who is not active in the stock gives no suggestion either.
         other = EMPLOYEES[1]
         target = self.change_manager(other)
@@ -241,6 +248,88 @@ class SapOverviewTest(SapGroupsFixture, unittest.TestCase):
         self.assertNotEqual(rows[0]['change_id'], first)
 
 
+class SapHistoryTest(SapGroupsFixture, unittest.TestCase):
+    """«Verlauf und Suche» is information only; what waits links into its group."""
+
+    def history(self, **query):
+        page = self.client.get('/stammdaten/abgleich', query_string=query).text
+        start = page.index('id="verlauf"')
+        return page[start:page.index('</details>', start)]
+
+    def test_history_holds_no_form_but_the_search(self):
+        self.with_cycle()
+        rows = changed(stock_rows(), EMPLOYEES[8], **{'OE Bez.': 'Neue OE'})
+        rows += [sap_row(EMPLOYEES[4], self.employee_manager(EMPLOYEES[4]), **{'OE Bez.': 'Andere OE'})]
+        self.upload([row for row in rows if row['ID_NO_ZERO'] != EMPLOYEES[3]])
+        for query in ({}, {'state': 'all'}, {'state': 'waiting'}, {'batch_id': self.latest_batch()['id']}):
+            with self.subTest(query=query):
+                history = self.history(**query)
+                self.assertEqual(history.count('<form'), 1)
+                self.assertIn('<form method="get" role="search"', history)
+                for removed in ('method="post"', 'type="checkbox"', 'name="selected"', 'auswählen', 'Prüfen</th>'):
+                    self.assertNotIn(removed, history)
+        history = self.history(state='all', q=EMPLOYEES[8])
+        self.assertIn('Ans. 1 · OE: Testbereich → Neue OE', history)
+        self.assertIn('Übernommen am ', history)
+        self.assertIn(', automatisch', history)
+        self.assertIn('Original</a>', history)
+        self.assertIn('Übernommen: ', history)
+
+    def test_unchanged_people_show_only_when_asked_for(self):
+        self.with_cycle()
+        self.upload(changed(stock_rows(), EMPLOYEES[8], **{'OE Bez.': 'Neue OE'}))
+        batch = self.latest_batch()['id']
+        history = self.history(batch_id=batch)
+        self.assertIn('1 Einträge', history)
+        self.assertIn('ohne unveränderte Personen', history)
+        self.assertNotIn('<p>Unverändert.</p>', history)
+        self.assertNotIn('<p>Unverändert.</p>', self.history(q=EMPLOYEES[0]))
+        asked = self.history(batch_id=batch, kind='unchanged')
+        self.assertIn('<p>Unverändert.</p>', asked)
+        self.assertNotIn('ohne unveränderte Personen', asked)
+        self.assertNotIn('Neue OE', asked)
+
+    def test_waiting_rows_link_into_their_group(self):
+        self.with_cycle()
+        rows = changed(stock_rows(), EMPLOYEES[0], **{'Dir. Vorgesetzter (PN)': self.new_manager_for(EMPLOYEES[0])})
+        rows += [sap_row(EMPLOYEES[4], self.employee_manager(EMPLOYEES[4]), **{'OE Bez.': 'Andere OE'})]
+        self.upload([row for row in rows if row['ID_NO_ZERO'] != EMPLOYEES[3]])
+        history = self.history(state='waiting')
+        self.assertIn('3 Einträge', history)
+        for code in ('conflict', 'missing', 'manager_change'):
+            self.assertIn(f'<a href="#gruppe-{code}">Wartet auf Entscheid</a>', history)
+        self.assertNotIn('Übernommen am', history)
+        # Once decided, the row is done and links nowhere.
+        conflict = self.row_of('conflict', EMPLOYEES[4])
+        self.client.post('/stammdaten/abgleich/entscheide/conflict', data=MultiDict([
+            ('csrf_token', self.csrf), ('row', f"{conflict['change_id']}:{conflict['revision']}"),
+            (f"choice_{conflict['change_id']}", 'keep')]))
+        history = self.history(state='done', q=EMPLOYEES[4])
+        self.assertIn('Erledigt am ', history)
+        self.assertIn('Bisherigen Stand behalten', history)
+        self.assertNotIn('#gruppe-conflict', history)
+        page = self.client.get(f"/stammdaten/abgleich/person/{conflict['change_id']}").text
+        self.assertIn('Bisherigen Stand behalten: Widerspruch in der Datei', page)
+
+    def test_removed_addresses_answer_cleanly(self):
+        self.with_cycle()
+        self.upload([row for row in stock_rows() if row['ID_NO_ZERO'] != EMPLOYEES[3]])
+        row = self.row_of('missing', EMPLOYEES[3])
+        for path in ('/auswahl', '/uebernehmen', '/fehlende/auswahl', '/fehlende/bestaetigen'):
+            with self.subTest(path=path):
+                response = self.client.post('/stammdaten/abgleich' + path, data={
+                    'csrf_token': self.csrf, 'selected': f"{row['change_id']}:{row['revision']}", 'checked': 'yes',
+                    'reason': 'Test'})
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(self.client.get('/stammdaten/abgleich' + path).status_code, 404)
+        detail = f"/stammdaten/abgleich/person/{row['change_id']}"
+        self.assertEqual(self.client.get(detail).status_code, 200)
+        self.assertEqual(self.client.post(detail, data={'csrf_token': self.csrf, 'action': 'retain', 'reason': 'Test',
+                                                        'revision': row['revision']}).status_code, 405)
+        self.assertEqual(self.change(EMPLOYEES[3])['data_status'], 'pending')
+        self.assertEqual(self.employee(EMPLOYEES[3])['active'], 1)
+
+
 class SapOverviewVolumeTest(SapGroupsFixture, unittest.TestCase):
     """2'500 people, 150 open follow-ups and 60 missing: page and one group decision."""
     PEOPLE = 2500
@@ -277,6 +366,13 @@ class SapOverviewVolumeTest(SapGroupsFixture, unittest.TestCase):
         groups = self.groups()
         self.assertEqual((groups['manager_change']['total'], groups['other_changes']['total'], groups['missing']['total']),
                          (75, 75, 60))
+        started = time.perf_counter()
+        response = self.client.get('/stammdaten/abgleich', query_string={'state': 'waiting', 'page': 3})
+        history_seconds = time.perf_counter() - started
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('210 Einträge · Seite 3 von 9', response.text)
+        self.assertIn('<a href="#gruppe-', response.text)
+        self.assertLess(history_seconds, self.LIMIT_SECONDS)
         form = [('csrf_token', self.csrf)]
         for row in groups['manager_change']['rows']:
             form += [('row', f"{row['change_id']}:{row['revision']}"), (f"choice_{row['change_id']}", row['suggestion']),
@@ -284,7 +380,8 @@ class SapOverviewVolumeTest(SapGroupsFixture, unittest.TestCase):
         started = time.perf_counter()
         response = self.client.post('/stammdaten/abgleich/entscheide/manager_change', data=MultiDict(form), follow_redirects=True)
         decide_seconds = time.perf_counter() - started
-        print(f'\nSAP overview {self.PEOPLE}: page {page_seconds:.2f}s, 75 manager changes decided {decide_seconds:.2f}s')
+        print(f'\nSAP overview {self.PEOPLE}: page {page_seconds:.2f}s, history {history_seconds:.2f}s, '
+              f'75 manager changes decided {decide_seconds:.2f}s')
         self.assertIn('75 Entscheide übernommen.', response.text)
         self.assertNotIn('manager_change', self.groups())
         self.assertLess(page_seconds, self.LIMIT_SECONDS)

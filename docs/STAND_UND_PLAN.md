@@ -536,6 +536,10 @@ verschiedene Personen, ist die Person nicht eindeutig.
 - [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe,
       danach Direktversand. Der Versand gilt damit als dokumentiert.
 - [ ] Angehalten werden nur Empfänger ohne Mailadresse oder ohne zuständige Führungskraft.
+- [ ] Erinnert wird nur, was versendet wurde: Heute schlägt die Erinnerung auch Teile vor,
+      die nie versendet wurden (Frist abgelaufen, Durchlauf ohne Versand).
+- [ ] Nach dem ersten Versand kommen neue Personen nicht mehr von selbst in den Durchlauf;
+      klären, ob sie als Vorschlag erscheinen sollen.
 
 ### Phase 5 – Oberfläche ordnen
 

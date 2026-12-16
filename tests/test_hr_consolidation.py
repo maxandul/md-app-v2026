@@ -52,7 +52,7 @@ class ConsolidationTest(unittest.TestCase):
 
     def test_old_years_are_open_by_default_even_when_cycle_is_closed(self):
         with self.db:self.db.execute("UPDATE cycles SET status='abgeschlossen',review_year=2020,outlook_year=2021 WHERE id=?",(self.cycle_id,))
-        rows=views.work(self.db,kind='Gesprächsteil',year=2020)['rows']
+        rows=views.work(self.db,kind='Gesprächsteil',state='waiting',year=2020)['rows']
         self.assertTrue(any(r['person_number']==self.person_pn() for r in rows))
         self.assertTrue(views.parts(self.db,person=self.person_pn(),year=2020)['total'])
 
@@ -180,7 +180,7 @@ class ConsolidationTest(unittest.TestCase):
         self.db.set_trace_callback(statements.append)
         start=time.perf_counter()
         people=views.people(self.db,q='Volumenperson',page_number=2,page_size=25)
-        work=views.work(self.db,q='Volumenperson',kind='Gesprächsteil',page_number=2,page_size=100)
+        work=views.work(self.db,q='Volumenperson',kind='Gesprächsteil',state='waiting',page_number=2,page_size=100)
         elapsed=time.perf_counter()-start
         self.db.set_trace_callback(None)
         self.assertEqual(people['total'],1000);self.assertEqual(len(people['rows']),25)
@@ -190,13 +190,13 @@ class ConsolidationTest(unittest.TestCase):
 
     def test_task_start_links_and_name_based_manager_filter(self):
         page=self.client.get('/start')
-        self.assertIn('Was möchtest du erledigen?',page.text)
+        self.assertIn('<h1>Heute</h1>',page.text)
         self.assertIn('Alte Ziele übernehmen',page.text)
         self.assertIn('data-chapters="off"',page.text)
         self.assertNotIn('aria-label="Arbeitsbereiche"',page.text)
         manager=self.db.execute("SELECT first_name,last_name FROM employees WHERE pn='111116'").fetchone()
         name=manager['first_name']+' '+manager['last_name']
-        rows=views.work(self.db,kind='Gesprächsteil',manager=name)['rows']
+        rows=views.work(self.db,kind='Gesprächsteil',state='waiting',manager=name)['rows']
         self.assertTrue(rows)
         self.assertTrue(all(r['manager_pn']=='111116' for r in rows))
         self.assertTrue(all(r['responsible_name']==name for r in rows))

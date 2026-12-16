@@ -36,6 +36,16 @@ class SapStagingTest(unittest.TestCase):
     def apply(self,batch,pns=('111113',)):
         return sap.apply(self.db,{self.row(batch,pn)['id']:self.row(batch,pn)['revision'] for pn in pns},reason='Originalexport und Auswirkungen an der Person geprüft')
 
+    def sent(self):
+        """A sent package of another case: the cycle no longer follows the master data by itself (``cycle_follow``)."""
+        other=self.db.execute('SELECT case_id,manager_pn FROM dialog_cases WHERE cycle_id=? AND case_id<>? ORDER BY id LIMIT 1',(self.cycle_id,self.case_id)).fetchone()
+        with self.db:
+            package=self.db.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,source_fingerprint,manifest_json,created_at)
+                VALUES (?,?,?,?,?,?,?,?)''',('test-sent',self.cycle_id,other['manager_pn'],'nicht-vorhanden.zip','0'*64,'x',
+                json.dumps({'manager_pn':other['manager_pn'],'documents':[{'case_id':other['case_id'],'kind':'review'}]}),'2026-11-01T10:00:00+00:00')).lastrowid
+            self.db.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,created_at,updated_at)
+                VALUES (?,?,?,?,?,'sent_confirmed',?,?)''',(package,'hr@example.invalid','fk@example.invalid','Test','','2026-11-01T10:00:00+00:00','2026-11-01T10:00:00+00:00'))
+
     def manual(self,**updates):
         values=dict(employee_pn='111113',assignment_number='1',manager_pn='111116',event_type='interim',required_scope='review_only',
             review_year=2025,period_start='2025-03-01',period_end='2025-08-31',reason='Separates unterjähriges Gespräch bestätigt',cycle_id=self.cycle_id)
@@ -94,6 +104,7 @@ class SapStagingTest(unittest.TestCase):
         self.assertEqual(self.row(batch,'111115')['category'],'unchanged')
 
     def test_partial_application_preserves_missing_people_cases_and_history(self):
+        self.sent()
         frame=self.frame();frame=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();frame['OE Bez.']='Neue OE'
         cases=[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')]
         active=[tuple(r) for r in self.db.execute("SELECT pn,active FROM employees WHERE pn<>'111113'")]
@@ -109,6 +120,16 @@ class SapStagingTest(unittest.TestCase):
         init_db(self.db)
         self.assertEqual(cases,[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')])
         self.assertIn('kein vollständiger',self.db.execute('SELECT warnings_json FROM sap_imports WHERE id=?',(imported,)).fetchone()[0].lower())
+
+    def test_hand_path_lets_a_cycle_without_dispatch_follow(self):
+        old=self.db.execute('SELECT manager_pn FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0]
+        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');self.apply(batch)
+        self.assertNotEqual(old,'111114')
+        self.assertEqual(self.db.execute('SELECT active FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0],0)
+        active=self.db.execute("SELECT manager_pn FROM dialog_cases WHERE employee_pn='111113' AND active=1 AND cycle_id=?",(self.cycle_id,)).fetchall()
+        self.assertEqual([r[0] for r in active],['111114'])
+        self.assertEqual({r['manager_pn'] for r in self.db.execute("SELECT manager_pn FROM hr_resolved_obligations WHERE employee_pn='111113' AND active=1")},{'111114'})
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='cycle_followed'").fetchone()[0],1)
 
     def test_manual_responsibility_survives_sap_manager_change_without_false_dates(self):
         parts.assign(self.db,self.case_id,kind='review',manager_pn='111114',form_org_source='manager',period_start='2025-01-01',period_end='2025-08-31',expected_revision=0,reason='Bisherige Führungskraft bleibt für Rückblick zuständig')
@@ -152,6 +173,7 @@ class SapStagingTest(unittest.TestCase):
         self.assertEqual(sap.snapshot(self.db,'111113')['employments'][0]['entry_date'],'2025-03-01')
 
     def test_stale_comparison_requires_explicit_refresh_and_audits_prior_basis(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();row=self.row(batch)
         with self.db:self.db.execute("UPDATE employees SET email='changed@example.invalid' WHERE pn='111113'")
         with self.assertRaisesRegex(ValueError,'veraltet'):self.apply(batch)
@@ -169,6 +191,7 @@ class SapStagingTest(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0],1)
 
     def test_repeated_application_and_unchanged_manual_difference_create_no_duplicate_work(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();self.apply(batch);count=self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0]
         self.assertIsNone(self.apply(batch));self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0],count)
         frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','OE Bez.']='Neue OE';frame['Unverwendete Exportnotiz']='anderer Dateicontainer'
@@ -184,6 +207,7 @@ class SapStagingTest(unittest.TestCase):
         self.assertIsNone(self.row(batch)['superseded_by'])
 
     def test_followup_closure_detects_intervening_part_change(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();self.apply(batch);row=self.row(batch);token=sap.context_token(self.db,'111113')
         part=parts.resolve(self.db,self.case_id,'outlook')
         parts.assign(self.db,self.case_id,kind='outlook',manager_pn='111114',form_org_source='employee',period_start=part['period_start'],period_end=part['period_end'],expected_revision=part['responsibility_revision'],reason='Neue Zuständigkeit bewusst festgelegt')

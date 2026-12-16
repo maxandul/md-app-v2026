@@ -73,6 +73,52 @@ def _suggest_scope(exit_date: str, probation_end: str, review_year: int) -> tupl
     return "full", "Standardfall gemäss SAP-Stammdaten."
 
 
+def planned_lines(connection: sqlite3.Connection, sap_import_id: int) -> list[sqlite3.Row]:
+    """The reporting lines a cycle opened on this import plans a conversation for.
+
+    Active people under an active manager; the employment falls back to the
+    person's main employment, then to «1».
+    """
+    return connection.execute(
+        """
+        SELECT rl.employee_pn, rl.manager_pn,
+               COALESCE(NULLIF(rl.employment_assignment, ''), NULLIF(e.employment_assignment, ''), '1') AS employment_assignment,
+               e.exit_date, e.probation_end
+        FROM reporting_lines rl
+        JOIN employees e ON e.pn = rl.employee_pn
+        JOIN employees manager ON manager.pn = rl.manager_pn AND manager.active = 1
+        WHERE rl.sap_import_id = ? AND e.active = 1
+        ORDER BY rl.manager_pn, e.last_name, e.first_name, e.pn
+        """,
+        (sap_import_id,),
+    ).fetchall()
+
+
+def count_lines(lines) -> dict[tuple[str, str], int]:
+    """Lines per (employee, manager): several employments under one manager get distinct case ids."""
+    counts: dict[tuple[str, str], int] = {}
+    for line in lines:
+        key = (line["employee_pn"], line["manager_pn"])
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def planned_case_id(review_year: int, line, line_counts) -> str:
+    case_id = f"{review_year}-{line['manager_pn']}-{line['employee_pn']}"
+    if line_counts[(line["employee_pn"], line["manager_pn"])] > 1:
+        case_id += f"-{line['employment_assignment']}"
+    return case_id
+
+
+def free_case_id(connection: sqlite3.Connection, case_id: str) -> str:
+    """``case_id``, or with the first free suffix «-2», «-3» … where it is taken."""
+    candidate, suffix = case_id, 2
+    while connection.execute("SELECT 1 FROM dialog_cases WHERE case_id = ?", (candidate,)).fetchone():
+        candidate = f"{case_id}-{suffix}"
+        suffix += 1
+    return candidate
+
+
 def repair_probation_boundary(connection: sqlite3.Connection) -> int:
     """Korrigiert unbestätigte Jahresfälle am 30. Juni, ohne Rückläufe zu verändern."""
     from .sap_staging import available
@@ -147,28 +193,11 @@ def create_cycle(
         raise ValueError(f"Der Jahresprozess {review_year}/{review_year + 1} existiert bereits.") from exc
     cycle_id = int(cursor.lastrowid)
 
-    lines = connection.execute(
-        """
-        SELECT rl.employee_pn, rl.manager_pn,
-               COALESCE(NULLIF(rl.employment_assignment, ''), NULLIF(e.employment_assignment, ''), '1') AS employment_assignment,
-               e.exit_date, e.probation_end
-        FROM reporting_lines rl
-        JOIN employees e ON e.pn = rl.employee_pn
-        JOIN employees manager ON manager.pn = rl.manager_pn AND manager.active = 1
-        WHERE rl.sap_import_id = ? AND e.active = 1
-        ORDER BY rl.manager_pn, e.last_name, e.first_name, e.pn
-        """,
-        (sap_import_id,),
-    ).fetchall()
-    line_counts: dict[tuple[str, str], int] = {}
-    for line in lines:
-        key = (line["employee_pn"], line["manager_pn"])
-        line_counts[key] = line_counts.get(key, 0) + 1
+    lines = planned_lines(connection, sap_import_id)
+    line_counts = count_lines(lines)
     for line in lines:
         scope, reason = _suggest_scope(line["exit_date"], line["probation_end"], review_year)
-        case_id = f"{review_year}-{line['manager_pn']}-{line['employee_pn']}"
-        if line_counts[(line["employee_pn"], line["manager_pn"])] > 1:
-            case_id += f"-{line['employment_assignment']}"
+        case_id = planned_case_id(review_year, line, line_counts)
         connection.execute(
             """
             INSERT INTO dialog_cases (
@@ -198,7 +227,7 @@ def synchronize_cycle_with_import(
     """Gleicht einen offenen Durchlauf mit einem neueren vollständigen SAP-Import ab."""
     from .sap_staging import available as staged
     if staged(connection):
-        # Applied master data and MD decisions have separate lifecycles.
+        # With the SAP staging, a cycle follows the master data in the takeover itself (``cycle_follow``).
         return {"added":0,"reactivated":0,"deactivated":0}
     cycle = connection.execute(
         "SELECT * FROM cycles WHERE id = ?", (cycle_id,)
@@ -229,23 +258,8 @@ def synchronize_cycle_with_import(
             JOIN document_obligations o ON o.dialog_event_id=e.id
             JOIN hr_part_responsibilities p ON p.obligation_id=o.id WHERE dc.cycle_id=?''',(cycle_id,))}
     protected_employments = {(r['employee_pn'],r['employment_assignment']) for r in protected.values()}
-    lines = connection.execute(
-        """
-        SELECT rl.employee_pn, rl.manager_pn,
-               COALESCE(NULLIF(rl.employment_assignment, ''), NULLIF(e.employment_assignment, ''), '1') AS employment_assignment,
-               e.exit_date, e.probation_end
-        FROM reporting_lines rl
-        JOIN employees e ON e.pn = rl.employee_pn
-        JOIN employees manager ON manager.pn = rl.manager_pn AND manager.active = 1
-        WHERE rl.sap_import_id = ? AND e.active = 1
-        ORDER BY rl.manager_pn, e.last_name, e.first_name, e.pn
-        """,
-        (sap_import_id,),
-    ).fetchall()
-    line_counts: dict[tuple[str, str], int] = {}
-    for line in lines:
-        key = (line["employee_pn"], line["manager_pn"])
-        line_counts[key] = line_counts.get(key, 0) + 1
+    lines = planned_lines(connection, sap_import_id)
+    line_counts = count_lines(lines)
 
     connection.execute(
         """
@@ -278,16 +292,7 @@ def synchronize_cycle_with_import(
                 (scope, reason, timestamp, existing[key]["id"]),
             )
             continue
-        case_id = f"{cycle['review_year']}-{line['manager_pn']}-{line['employee_pn']}"
-        if line_counts[(line["employee_pn"], line["manager_pn"])] > 1:
-            case_id += f"-{line['employment_assignment']}"
-        base_case_id = case_id
-        suffix = 2
-        while connection.execute(
-            "SELECT 1 FROM dialog_cases WHERE case_id = ?", (case_id,)
-        ).fetchone():
-            case_id = f"{base_case_id}-{suffix}"
-            suffix += 1
+        case_id = free_case_id(connection, planned_case_id(cycle["review_year"], line, line_counts))
         connection.execute(
             """
             INSERT INTO dialog_cases (

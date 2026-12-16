@@ -217,12 +217,33 @@ class TakeoverFixture:
     def employee(self, pn):
         return self.db.execute('SELECT * FROM employees WHERE pn=?', (pn,)).fetchone()
 
-    def with_cycle(self):
-        """Initial import and a cycle, so that every employee has open required parts."""
+    def with_cycle(self, sent=True):
+        """Initial import and a cycle, so that every employee has open required parts.
+
+        ``sent``: one part of the cycle was already sent, so the cycle no longer follows the
+        master data by itself (``cycle_follow``) and changes wait for a decision.
+        """
         self.upload(stock_rows())
         import_id = self.result()['import_id']
         self.cycle_id = cycles.create_cycle(self.db, review_year=2025, sap_import_id=import_id)
         self.db.commit()
+        if sent:
+            self.dispatch(self.cycle_id)
+
+    def dispatch(self, cycle_id, status='sent_confirmed'):
+        """A package of the cycle in Outlook or sent: the review of the top manager's own case (else the first case)."""
+        case_id = self.scalar('SELECT case_id FROM dialog_cases WHERE cycle_id=? ORDER BY employee_pn<>?,id LIMIT 1',
+                              (cycle_id, TOP))
+        moment = '2026-11-01T10:00:00+00:00'
+        with self.db:
+            package = self.db.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,
+                source_fingerprint,manifest_json,created_at) VALUES (?,?,?,?,?,?,?,?)''',
+                (f'test-dispatch-{cycle_id}-{status}', cycle_id, MANAGERS[0], 'nicht-vorhanden.zip', '0' * 64, 'x',
+                 json.dumps({'manager_pn': MANAGERS[0], 'documents': [{'case_id': case_id, 'kind': 'review'}]}), moment)).lastrowid
+            self.db.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,
+                created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)''',
+                (package, 'hr@example.invalid', MANAGERS[0] + '@example.invalid', 'Test', '', status, moment, moment))
+        return package
 
     def case_of(self, pn):
         return self.scalar('SELECT case_id FROM dialog_cases WHERE employee_pn=?', (pn,))
@@ -521,8 +542,9 @@ class TakeoverVolumeTest(TakeoverFixture, unittest.TestCase):
         result = sap.apply_clear(self.db, batch)
         first = (staged - started, time.perf_counter() - staged)
         self.assertEqual(result.applied['new'], self.PEOPLE)
-        cycles.create_cycle(self.db, review_year=2025, sap_import_id=result.import_id)
+        cycle_id = cycles.create_cycle(self.db, review_year=2025, sap_import_id=result.import_id)
         self.db.commit()
+        self.dispatch(cycle_id)  # a cycle with a dispatch: changes open follow-ups instead of following
         for index in range(0, self.PEOPLE, 20):  # 5 %: manager changes and cosmetic changes
             key = 'Dir. Vorgesetzter (PN)' if index % 40 == 0 else 'OE Bez.'
             value = managers[(index // 20 + 3) % len(managers)] if key != 'OE Bez.' else 'Neue OE'

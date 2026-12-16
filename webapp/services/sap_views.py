@@ -113,6 +113,9 @@ def takeover_view(result):
         headline='Keine neuen oder geänderten Angaben gegenüber dem Bestand; es wurde nichts übernommen.'
     # What waits for a decision is not repeated here: the groups of the page count it live.
     exited=result.get('exited') or 0
+    from .cycle_follow import sentences,settled_sentence
+    follow=sentences(result.get('follow'))+[settled_sentence(result.get('settled') or 0)]
     return dict(outcome=result['outcome'],headline=headline,exited=exited_text(exited) if exited else '',
+        follow=[line for line in follow if line],
         notices=[NOTICE_TEXTS[code](count) for code,count in (result.get('notices') or {}).items() if code in NOTICE_TEXTS and count],
         stop=stop_sentences(result.get('stop') or (),result.get('stop_numbers') or {}) if result['outcome']=='stopped' else [])

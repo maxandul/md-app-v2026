@@ -527,7 +527,7 @@ verschiedene Personen, ist die Person nicht eindeutig.
 - [x] Nach einer Neuzuordnung steht ein bereits versendeter Gesprächsteil für die neue
       Führungskraft wieder zum Versand bereit; erinnert wird sie erst nach bestätigtem
       Versand an sie.
-- [ ] Ein Durchlauf, aus dem noch nichts versendet wurde, folgt dem neuen SAP-Stand
+- [x] Ein Durchlauf, aus dem noch nichts versendet wurde, folgt dem neuen SAP-Stand
       (nur Gespräche ohne Versand, Rücklauf oder Handentscheid).
 - [ ] Alte Handwege des Abgleichs (Auswahl, Prüfseite, Einzelentscheid mit Begründung) entfernen.
 

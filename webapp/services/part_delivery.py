@@ -8,8 +8,9 @@ reminded of it before. A return, or an Outlook step still open for the part
 (whoever it goes to), keeps it covered as before; the responsibility of such
 a part cannot be changed anyway (``part_changes.plan``).
 
-``outputs`` reads the outputs holding the parts; ``covering`` and
-``sent_elsewhere`` decide on them and read nothing.
+``outputs`` reads the outputs holding the parts; ``covering`` (is the part
+reserved or delivered?) and ``sent_elsewhere`` (was it sent, but not to the
+responsible manager?) decide on them and read nothing.
 """
 from __future__ import annotations
 
@@ -74,5 +75,13 @@ def covering(held, manager_pn, obligation_status):
 
 
 def sent_elsewhere(held, manager_pn, obligation_status) -> bool:
-    """Sent to another manager only: the responsible manager never received the part."""
-    return covering(held, manager_pn, obligation_status) is None and any(o['status'] == SENT for o in held)
+    """Sent to another manager, not yet to the responsible one, and not returned.
+
+    Asks for the confirmed dispatch, not for ``covering``: an output merely
+    prepared for the responsible manager, or still open in Outlook, reserves
+    the part but has not reached them.
+    """
+    if obligation_status in RETURNED:
+        return False
+    sent = [o for o in held if o['status'] == SENT]
+    return bool(sent) and all(o['manager_pn'] != manager_pn for o in sent)

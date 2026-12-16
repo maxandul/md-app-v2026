@@ -521,9 +521,12 @@ verschiedene Personen, ist die Person nicht eindeutig.
       versendete Unterlagen, je mit Standardvorschlag: Gruppen auf einer Seite, Vorschlag je
       Zeile vorausgewählt, ein Knopf je Gruppe. Fehlende Personen werden nur bei vergangenem
       Austrittsdatum ohne offene Gesprächsteile von selbst als ausgetreten vermerkt.
-- [ ] «Heute», Aufgabenliste, Durchlaufseite und Hilfe zählen Entscheide statt Dateien.
-- [ ] Nach einer Neuzuordnung steht ein bereits versendeter Gesprächsteil für die neue
-      Führungskraft wieder zum Versand bereit.
+- [x] «Heute», Aufgabenliste, Durchlaufseite und Hilfe zählen Entscheide statt Dateien.
+      Die Durchlaufseite warnt, wie viele aktive Personen ohne zuständige Führungskraft
+      kein Gespräch erhalten würden.
+- [x] Nach einer Neuzuordnung steht ein bereits versendeter Gesprächsteil für die neue
+      Führungskraft wieder zum Versand bereit; erinnert wird sie erst nach bestätigtem
+      Versand an sie.
 - [ ] Ein Durchlauf, aus dem noch nichts versendet wurde, folgt dem neuen SAP-Stand
       (nur Gespräche ohne Versand, Rücklauf oder Handentscheid).
 - [ ] Alte Handwege des Abgleichs (Auswahl, Prüfseite, Einzelentscheid mit Begründung) entfernen.

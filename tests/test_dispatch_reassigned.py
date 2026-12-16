@@ -42,6 +42,16 @@ class RuleTest(unittest.TestCase):
         for status in part_delivery.OUTLOOK_OPEN:
             self.assertEqual(part_delivery.covering([sent, self.out(status, OLD)], NEW, 'open')['status'], status)
 
+    def test_output_not_yet_sent_to_the_responsible_manager_is_no_delivery(self):
+        sent = self.out('sent_confirmed', OLD)
+        for status in ('prepared',) + part_delivery.OUTLOOK_OPEN:
+            held = [sent, self.out(status, NEW)]
+            self.assertEqual(part_delivery.covering(held, NEW, 'open')['status'], status)
+            self.assertTrue(part_delivery.sent_elsewhere(held, NEW, 'open'), status)
+        self.assertFalse(part_delivery.sent_elsewhere([sent, self.out('sent_confirmed', NEW)], NEW, 'open'))
+        for status in part_delivery.RETURNED:
+            self.assertFalse(part_delivery.sent_elsewhere([sent], NEW, status), status)
+
     def test_cancelled_and_nothing_never_cover(self):
         self.assertIsNone(part_delivery.covering([self.out('cancelled', NEW)], NEW, 'open'))
         self.assertIsNone(part_delivery.covering([], NEW, 'open'))
@@ -197,6 +207,21 @@ class ReminderTest(Fixture, unittest.TestCase):
         groups, excluded = self.reminded()
         self.assertIn(outlook, groups[NEW])
         self.assertNotIn(outlook, excluded)
+
+    def test_new_manager_is_not_reminded_while_their_output_is_only_prepared_or_a_draft(self):
+        self.send_stage(OLD)
+        outlook = self.listed()['obligation_id']
+        self.move()
+        for mode in (None, 'draft'):
+            with self.subTest(mode=mode):
+                self.send_stage(NEW, mode=mode) if mode is None else dispatch.dispatch_word_packages(
+                    self.db, cycle_id=self.cycle_id, package_ids=[self.listed()['covered']['package_id']],
+                    template_paths=self.paths, sender_email='hr@example.invalid', adapter=FakeOutlook(),
+                    delivery_mode=mode)
+                self.assertEqual(self.listed()['covered']['manager_pn'], NEW)
+                groups, excluded = self.reminded()
+                self.assertEqual(excluded.get(outlook), 'not_delivered')
+                self.assertNotIn(outlook, groups.get(NEW, set()))
 
     def test_never_sent_part_is_reminded_as_before(self):
         outlook = self.listed()['obligation_id']

@@ -2,16 +2,19 @@
 
 Every number is taken from the function or query of the page its line links to
 (``hr_views.task_counts`` for /arbeit, ``return_overview.group_of`` for the
-intake page, ``inspect_sap_upload`` for the SAP page, the reminder query for the
-reminder page). Nothing is stored; the facts live for one request.
+intake page, ``sap_overview.counts`` for the comparison page, ``inspect_sap_upload``
+for the SAP export page, the reminder query for the reminder page). Nothing is
+stored; the facts live for one request.
 """
 from datetime import date
 
 from . import hr_views
 from .return_overview import number
 
+MASTER_DATA = 'Stammdaten'
 # Kinds of the task list shown as one line «Zu entscheiden» (open tasks, linked to /arbeit).
-# PDF intakes and the SAP file have lines of their own, from the pages where HR settles them.
+# PDF intakes, the master data comparison (``MASTER_DATA``) and the SAP file have lines of
+# their own, from the pages where HR settles them.
 DECIDE_KINDS = (
     ('Rücklauf', ('Rücklauf: Ablage im Personaldossier oder Nachweis klären',
                   'Rückläufe: Ablage im Personaldossier oder Nachweis klären')),
@@ -21,7 +24,7 @@ DECIDE_KINDS = (
     ('Gesprächsteil', ('Ausblick nach der Probezeit entscheiden', 'Ausblicke nach der Probezeit entscheiden')),
     ('Feedback', ('Feedbacksammlung bündeln oder Übergabe fortsetzen',
                   'Feedbacksammlungen bündeln oder Übergabe fortsetzen')),
-    ('Stammdaten', ('SAP-Abgleich mit offenen Änderungen prüfen', 'SAP-Abgleiche mit offenen Änderungen prüfen')),
+    (MASTER_DATA, None),
     ('Zuordnung', ('Gespräch einem Durchlauf zuordnen', 'Gespräche einem Durchlauf zuordnen')),
 )
 EMPTY = {'decide': 'Nichts zu entscheiden.', 'waiting': 'Keine ausstehenden Rückmeldungen.',
@@ -33,6 +36,17 @@ def line(key, count, texts, endpoint, sub=False, note='', **args):
     text = texts if isinstance(texts, str) else texts[0] if count == 1 else texts[1]
     return {'key': key, 'count': count, 'count_text': number(count), 'text': text, 'endpoint': endpoint,
             'args': args, 'sub': sub, 'note': note}
+
+
+def master_data_lines(counts) -> list:
+    """Lines of the comparison page: decisions over all groups, a file awaiting confirmation.
+
+    The notice of people without a responsible manager is no decision and has no line here.
+    """
+    page = 'sap_work.index'
+    return [line('sap_decisions', counts['decisions'], ('Entscheid im Stammdaten-Abgleich', 'Entscheide im Stammdaten-Abgleich'),
+                 page, _anchor='zu-entscheiden'),
+            line('sap_waiting', 1 if counts['waiting'] else 0, 'SAP-Datei wartet auf deine Bestätigung', page)]
 
 
 def reminder_counts(db, cycles, today=None) -> dict:
@@ -110,8 +124,11 @@ def overview(db, *, template_paths=None, today=None) -> dict:
                       for state in ('ready', 'attention')} for cycle_id in order}
 
     decide = list(intakes['decide'])
-    decide += [line('open:' + kind, task(kind, 'open'), texts, 'hr.work', state='open', kind=kind)
-               for kind, texts in DECIDE_KINDS]
+    for kind, texts in DECIDE_KINDS:
+        if kind == MASTER_DATA:
+            decide += master_data_lines(facts['master_data'])
+        else:
+            decide.append(line('open:' + kind, task(kind, 'open'), texts, 'hr.work', state='open', kind=kind))
     from . import reminder_batches
     decide.append(line('reminders_unclear', len(reminder_batches.unclear(db)),
                        ('Erinnerung mit unklarem Sendestand klären', 'Erinnerungen mit unklarem Sendestand klären'),

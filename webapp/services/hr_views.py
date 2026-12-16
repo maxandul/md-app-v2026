@@ -49,8 +49,25 @@ def intake_state(intakes, import_id):
 def task_facts(db, template_paths=None):
     """What the task list needs beside SQL, computed once per request and never kept longer."""
     from .sap_export import inspect_sap_upload
+    from .sap_overview import counts
     return {'template_paths':template_paths,'goal_states':{},'intakes':intake_groups(db),
-            'sap':{c['id']:inspect_sap_upload(db,c['id']) for c in db.execute('SELECT id FROM cycles')}}
+            'sap':{c['id']:inspect_sap_upload(db,c['id']) for c in db.execute('SELECT id FROM cycles')},
+            'master_data':counts(db)}
+
+def master_data_tasks(counts):
+    """Tasks of the SAP comparison page: one per group with rows to decide, one for a file awaiting confirmation.
+
+    The notice ``no_manager`` is no decision and no task. Codes and numbers come from
+    ``sap_overview.counts``; nothing of the request enters the SQL.
+    """
+    from . import sap_overview
+    statements=[task_select('Stammdaten','sap_group',quoted(code),sap_overview.TITLES[code],"'Stammdaten-Abgleich'",'(SELECT 1)',
+                    context=quoted(f"{sap_overview.number(n)} {'Entscheid' if n==1 else 'Entscheide'}"))
+                for code,n in counts['groups'].items() if n and code!=sap_overview.NO_MANAGER]
+    if counts['waiting']:
+        statements.append(task_select('Stammdaten','sap','b.id','SAP-Datei wartet auf deine Bestätigung','b.original_filename',
+            'hr_sap_batches b','b.id='+str(int(counts['waiting'])),stamp='b.created_at'))
+    return statements
 
 def task_query(db, template_paths=None, facts=None):
     facts=facts or task_facts(db,template_paths)
@@ -101,9 +118,7 @@ def task_query(db, template_paths=None, facts=None):
         task_select('Feedback','feedback','s.cycle_id','Feedback bündeln / Nachtrag prüfen',"e.first_name||' '||e.last_name",
             '(SELECT cycle_id,manager_pn,COUNT(*) AS n FROM word_feedback_submissions WHERE bundle_id IS NULL GROUP BY cycle_id,manager_pn) s JOIN employees e ON e.pn=s.manager_pn JOIN cycles c ON c.id=s.cycle_id',
             context="s.n||' geprüfte Eingänge'",cycle_id='s.cycle_id',manager_pn='s.manager_pn',year='c.review_year'),
-        task_select('Stammdaten','sap','b.id','SAP-Abgleich und Folgen prüfen','b.original_filename','hr_sap_batches b',
-            "EXISTS(SELECT 1 FROM hr_sap_changes x WHERE x.batch_id=b.id AND x.superseded_by IS NULL AND ((x.data_status='pending' AND x.category<>'unchanged') OR x.followup_status='open'))",
-            stamp='b.created_at'),
+        *master_data_tasks(facts['master_data']),
         task_select('Zuordnung','unassigned','d.id','Ereignis einem Durchlauf zuordnen',"p.first_name||' '||p.last_name",
             'dialog_events d JOIN employment_assignments e ON e.id=d.employment_id JOIN persons p ON p.person_number=e.person_number',
             "d.cycle_id IS NULL AND d.status<>'cancelled'",stamp='d.created_at',person_number='e.person_number',org_unit='e.org_unit',year='d.review_year'),

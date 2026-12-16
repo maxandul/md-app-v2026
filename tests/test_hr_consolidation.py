@@ -119,6 +119,15 @@ class ConsolidationTest(unittest.TestCase):
         self.assertEqual(result['page'],1);self.assertEqual(result['page_size'],25)
         self.assertEqual(views.work(self.db,q="' OR 1=1 --",state='all')['total'],0)
 
+    def test_master_data_tasks_one_per_group_with_decisions(self):
+        counts={'groups':{'conflict':0,'missing':1234,'manager_change':2,'other_changes':0,'earlier':0,'no_manager':7},
+                'decisions':1236,'no_manager':7,'waiting':None}
+        rows=[dict(r) for r in self.db.execute(' UNION ALL '.join(views.master_data_tasks(counts)))]
+        self.assertEqual([(r['kind'],r['target'],r['record_id'],r['title'],r['context'],r['state']) for r in rows],
+            [('Stammdaten','sap_group','missing','Fehlen in der Datei',"1'234 Entscheide",'open'),
+             ('Stammdaten','sap_group','manager_change','Führungswechsel bei offenen Unterlagen','2 Entscheide','open')])
+        self.assertEqual(views.master_data_tasks({**counts,'groups':{'no_manager':7}}),[])
+
     def test_operational_counts_use_part_form_org_and_document_state(self):
         self.assign('outlook')
         part=self.db.execute("SELECT form_org_unit FROM hr_resolved_obligations WHERE case_id=? AND document_kind='outlook'",(self.case_id,)).fetchone()[0]

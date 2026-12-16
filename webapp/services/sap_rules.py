@@ -7,11 +7,11 @@ A verdict says whether the row is taken over at once (``apply``) or waits for
 a decision of HR (``hold``), whether a follow-up check of the conversations is
 opened (``open``) or not (``none``), and why, always as fixed codes:
 
-* ``conflict`` / ``missing`` / ``excluded`` hold the row. A person missing from
-  the export is never set inactive automatically.
-* ``manager_email_removed`` holds a row whose file empties the mail address of
-  a manager who still has open conversation parts: an empty cell must not
-  delete an address that is needed.
+* ``conflict`` / ``missing`` / ``excluded`` hold the row.
+* ``exited``: a person missing from the export is marked as left (``exit``)
+  only when every active employment in the stock has an exit date in the past
+  and the person has no open required conversation part, neither as employee
+  nor as manager. Every other missing person is held.
 * ``new``, ``unchanged`` and cosmetic changes are taken over without follow-up.
 * A structural change (``sap_views.structural_change``) opens a follow-up only
   when the person has open required conversation parts as employee; the codes
@@ -23,6 +23,9 @@ opened (``open``) or not (``none``), and why, always as fixed codes:
 Notices are counted only and never hold a row: ``no_manager`` marks an active
 person who has no active responsible manager after the takeover; the next
 cycle would silently plan no conversation for that person.
+``manager_email_kept`` marks a row whose file empties the mail address of a
+manager who still has open conversation parts: the row is taken over, but the
+address in the stock is kept (``effective_after``).
 
 ``file_stop`` decides whether the whole file needs one confirmation before
 anything is taken over.
@@ -30,12 +33,14 @@ anything is taken over.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 from .sap_views import structural_change
 
 
 APPLY = 'apply'
 HOLD = 'hold'
+EXIT = 'exit'
 
 FOLLOWUP_NONE = 'none'
 FOLLOWUP_OPEN = 'open'
@@ -44,7 +49,9 @@ FOLLOWUP_OPEN = 'open'
 CONFLICT = 'conflict'
 MISSING = 'missing'
 EXCLUDED = 'excluded'
-MANAGER_EMAIL_REMOVED = 'manager_email_removed'
+
+# Reason to mark a missing person as left without a decision.
+EXITED = 'exited'
 
 # Reasons for an open follow-up after a structural change.
 MANAGER_CHANGED = 'manager_changed'
@@ -55,6 +62,7 @@ MANAGER_LEAVES = 'manager_leaves'
 
 # Notices; counted, never a reason to hold.
 NO_MANAGER = 'no_manager'
+MANAGER_EMAIL_KEPT = 'manager_email_kept'
 
 # File stop: the file waits for one confirmation.
 STOP_MISSING_COLUMNS = 'missing_columns'
@@ -67,9 +75,9 @@ MISSING_SHARE_LIMIT = 0.10        # missing people / active people in the stock
 NEW_SHARE_LIMIT = 0.20            # new people / people in the file
 EMAIL_REMOVED_SHARE_LIMIT = 0.05  # emptied mail addresses / people in the stock
 
-HOLD_REASONS = (CONFLICT, MISSING, MANAGER_EMAIL_REMOVED, EXCLUDED)
+HOLD_REASONS = (CONFLICT, MISSING, EXCLUDED)
 FOLLOWUP_REASONS = (MANAGER_CHANGED, EXIT_OR_INACTIVE, DATES_CHANGED, EMPLOYMENT_CHANGED, MANAGER_LEAVES)
-NOTICES = (NO_MANAGER,)
+NOTICES = (NO_MANAGER, MANAGER_EMAIL_KEPT)
 STOP_CODES = (STOP_MISSING_COLUMNS, STOP_MANY_MISSING, STOP_MANY_NEW, STOP_MANY_EMAILS_REMOVED)
 
 
@@ -95,17 +103,22 @@ class FileStop:
 
 
 def judge(category: str, before: dict, after: dict, issues=(), facts: PersonFacts = PersonFacts(),
-          known_people=frozenset()) -> Verdict:
+          known_people=frozenset(), today: str = '') -> Verdict:
     """The verdict for one row; ``known_people`` are the people active after the takeover."""
     if category == 'excluded':
         return Verdict(HOLD, FOLLOWUP_NONE, (EXCLUDED,))
     if category == 'missing' or not after:
+        if category == 'missing' and has_left(before, today) and not (
+                facts.open_parts_as_employee or facts.open_parts_as_manager):
+            return Verdict(EXIT, FOLLOWUP_NONE, (EXITED,))
         return Verdict(HOLD, FOLLOWUP_NONE, (MISSING,))
     if category == 'conflict' or any(issue.get('blocking') for issue in issues):
         return Verdict(HOLD, FOLLOWUP_NONE, (CONFLICT,))
+    notices = ()
     if category == 'changed' and email_removed(before, after) and facts.open_parts_as_manager:
-        return Verdict(HOLD, FOLLOWUP_NONE, (MANAGER_EMAIL_REMOVED,))
-    notices = (NO_MANAGER,) if without_manager(after, known_people) else ()
+        notices += (MANAGER_EMAIL_KEPT,)
+    if without_manager(after, known_people):
+        notices += (NO_MANAGER,)
     if category == 'changed' and structural_change(before, after):
         kinds = change_kinds(before, after)
         reasons = kinds if facts.open_parts_as_employee else ()
@@ -123,6 +136,24 @@ def email_removed(before: dict, after: dict) -> bool:
     old = (before.get('person') or {}).get('email') or ''
     new = (after.get('person') or {}).get('email') or ''
     return bool(str(old).strip()) and not str(new).strip()
+
+
+def effective_after(verdict: Verdict, before: dict, after: dict) -> dict:
+    """The value to write: the file's value, with the stock's mail address where it is kept."""
+    if MANAGER_EMAIL_KEPT not in verdict.notices:
+        return after
+    person = {**after['person'], 'email': before['person']['email']}
+    return {**after, 'person': person}
+
+
+def has_left(before: dict, today: str = '') -> bool:
+    """An active person whose active employments in the stock all have an exit date in the past."""
+    if not before or not before.get('active'):
+        return False
+    today = today or date.today().isoformat()
+    employments = before.get('employments') or []
+    current = [e for e in employments if e.get('active', 1)] or employments
+    return bool(current) and all(e.get('exit_date') and str(e['exit_date'])[:10] < today for e in current)
 
 
 def without_manager(after: dict, known_people) -> bool:
@@ -154,8 +185,8 @@ def change_kinds(before: dict, after: dict) -> tuple[str, ...]:
         kinds.add(DATES_CHANGED)
     reactivated = (not before.get('active') and after.get('active')) or any(
         not old[a].get('active') and new[a].get('active') for a in common)
-    if old.keys() != new.keys() or reactivated or any(
-            old[a].get('employment_degree') != new[a].get('employment_degree') for a in common):
+    # The employment degree alone concerns no document (``structural_change`` does not list it).
+    if old.keys() != new.keys() or reactivated:
         kinds.add(EMPLOYMENT_CHANGED)
     order = (MANAGER_CHANGED, EXIT_OR_INACTIVE, DATES_CHANGED, EMPLOYMENT_CHANGED)
     return tuple(code for code in order if code in kinds) or (EMPLOYMENT_CHANGED,)

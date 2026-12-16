@@ -86,11 +86,27 @@ class RulesTest(unittest.TestCase):
         moved = person(employments=[employment(managers=('700002',))])
         self.assertEqual(self.judge('changed', person(), moved, MANAGER_OPEN), rules.Verdict('apply', 'none'))
 
-    def test_emptied_email_of_manager_with_open_parts_is_held(self):
+    def test_emptied_email_of_manager_with_open_parts_is_kept_with_a_notice(self):
         verdict = self.judge('changed', person(), person(email=''), MANAGER_OPEN)
-        self.assertEqual(verdict, rules.Verdict('hold', 'none', ('manager_email_removed',)))
-        self.assertEqual(self.judge('changed', person(), person(email=''), OPEN).action, 'apply')
-        self.assertEqual(self.judge('changed', person(), person(email='neu@example.invalid'), MANAGER_OPEN).action, 'apply')
+        self.assertEqual(verdict, rules.Verdict('apply', 'none', (), ('manager_email_kept',)))
+        self.assertEqual(rules.effective_after(verdict, person(), person(email='')), person())
+        employee = self.judge('changed', person(), person(email=''), OPEN)
+        self.assertEqual((employee.action, employee.notices), ('apply', ()))
+        self.assertEqual(rules.effective_after(employee, person(), person(email='')), person(email=''))
+        self.assertEqual(self.judge('changed', person(), person(email='neu@example.invalid'), MANAGER_OPEN).notices, ())
+
+    def test_missing_person_is_marked_as_left_only_with_a_past_exit_and_no_open_parts(self):
+        left = person(employments=[employment(exit='2026-06-30')])
+        today = '2026-12-16'
+        verdict = rules.judge('missing', left, {}, (), rules.PersonFacts(), KNOWN, today)
+        self.assertEqual(verdict, rules.Verdict('exit', 'none', ('exited',)))
+        for before, facts in ((left, OPEN), (left, MANAGER_OPEN), (person(), rules.PersonFacts()),
+                              (person(employments=[employment(exit='2026-12-16')]), rules.PersonFacts()),
+                              (person(employments=[employment(exit='2026-06-30'), employment('2')]), rules.PersonFacts())):
+            with self.subTest(before=before, facts=facts):
+                self.assertEqual(rules.judge('missing', before, {}, (), facts, KNOWN, today).reasons, ('missing',))
+        inactive_second = person(employments=[employment(exit='2026-06-30'), employment('2', active=0)])
+        self.assertEqual(rules.judge('missing', inactive_second, {}, (), rules.PersonFacts(), KNOWN, today).action, 'exit')
 
     def test_person_without_known_manager_gets_a_notice(self):
         for employments in ([employment(managers=())], [employment(managers=('799999',))]):
@@ -273,7 +289,7 @@ class TakeoverFlowTest(TakeoverFixture, unittest.TestCase):
         self.assertEqual(self.part_state(case_id), before)
         self.assertEqual(cases, [tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases ORDER BY id')])
         # The open follow-up is the one task left for the export.
-        self.assertIn('1 Gesprächsfolge zu prüfen', self.client.get('/stammdaten/abgleich').text)
+        self.assertIn('<strong>Führungswechsel bei offenen Unterlagen</strong> · 1', self.client.get('/stammdaten/abgleich').text)
 
     def test_manager_change_without_open_parts_has_no_followup(self):
         self.with_cycle()
@@ -291,7 +307,8 @@ class TakeoverFlowTest(TakeoverFixture, unittest.TestCase):
         rows = [row for row in rows if row['ID_NO_ZERO'] != EMPLOYEES[3]]
         rows.append(sap_row(EMPLOYEES[4], self.employee_manager(EMPLOYEES[4]), **{'OE Bez.': 'Widersprechende OE'}))
         response = self.upload(rows)
-        self.assertIn('2 warten auf einen Entscheid.', response.text)
+        self.assertIn('<strong>Widersprüche in der Datei</strong> · 1', response.text)
+        self.assertIn('<strong>Fehlen in der Datei</strong> · 1', response.text)
         self.assertEqual(self.change(EMPLOYEES[2])['data_status'], 'applied')
         for pn, category in ((EMPLOYEES[3], 'missing'), (EMPLOYEES[4], 'conflict')):
             row = self.change(pn)
@@ -306,24 +323,44 @@ class TakeoverFlowTest(TakeoverFixture, unittest.TestCase):
         self.assertEqual(self.scalar('SELECT COUNT(*) FROM reporting_lines WHERE sap_import_id=? AND employee_pn=?',
                                      (imported, EMPLOYEES[3])), 1)
 
-    def test_emptied_mail_address_of_a_manager_with_open_parts_is_held(self):
+    def test_emptied_mail_address_of_a_manager_with_open_parts_is_kept(self):
         self.with_cycle()
+        address = MANAGERS[0] + '@example.invalid'
+        imports = self.scalar('SELECT COUNT(*) FROM sap_imports')
+        backups = len(list((self.root / 'backup').glob('*.zip')))
+        # A file that only empties the address writes nothing, but counts the notice.
+        response = self.upload(changed(stock_rows(), MANAGERS[0], **{'lange ID/Nummer': None}))
+        self.assertEqual(self.result()['outcome'], 'nothing')
+        self.assertEqual((self.result()['held'], self.result()['notices']), ({}, {'manager_email_kept': 1}))
+        self.assertEqual(self.scalar('SELECT COUNT(*) FROM sap_imports'), imports)
+        self.assertEqual(len(list((self.root / 'backup').glob('*.zip'))), backups)
+        self.assertEqual(self.employee(MANAGERS[0])['email'], address)
+        self.assertEqual(self.change(MANAGERS[0])['category'], 'unchanged')
+        self.assertIn('Bei 1 Führungskraft mit offenen Unterlagen wurde die leere Mailadresse nicht übernommen.', response.text)
+        # The next file empties it again beside other changes: taken over, address kept, counted again.
         rows = changed(stock_rows(), MANAGERS[0], **{'lange ID/Nummer': None})
-        rows = changed(rows, EMPLOYEES[5], **{'lange ID/Nummer': None})
+        rows = changed(rows, EMPLOYEES[5], **{'lange ID/Nummer': None, 'OE Bez.': 'Neue OE'})
         response = self.upload(rows)
-        self.assertEqual(self.change(MANAGERS[0])['data_status'], 'pending')
-        self.assertEqual(self.employee(MANAGERS[0])['email'], MANAGERS[0] + '@example.invalid')
+        row = self.change(MANAGERS[0])
+        self.assertEqual((row['data_status'], row['category']), ('applied', 'unchanged'))
+        self.assertEqual(self.employee(MANAGERS[0])['email'], address)
+        self.assertEqual(json.loads(row['after_json'])['person']['email'], address)
+        details = json.loads(self.scalar("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='auto_apply'", (row['id'],)))
+        self.assertEqual((details['applied']['person']['email'], details['notices']), (address, ['manager_email_kept']))
         self.assertEqual(self.change(EMPLOYEES[5])['data_status'], 'applied')
         self.assertEqual(self.employee(EMPLOYEES[5])['email'], '')
-        self.assertEqual(self.result()['held'], {'manager_email_removed': 1})
-        self.assertIn('Mailadresse die Datei leeren würde', response.text)
+        result = self.result()
+        self.assertEqual((result['outcome'], result['held'], result['recompared']), ('applied', {}, 0))
+        self.assertEqual(result['notices'], {'manager_email_kept': 1})
+        self.assertEqual(result['applied'], {'unchanged': 40, 'changed': 1, 'new': 0})
+        self.assertIn('wurde die leere Mailadresse nicht übernommen', response.text)
 
     def test_person_without_responsible_manager_is_counted(self):
         self.with_cycle()
         response = self.upload(changed(stock_rows(), EMPLOYEES[6], **{'Dir. Vorgesetzter (PN)': '799999'}))
         self.assertEqual(self.result()['notices'], {'no_manager': 1})
         self.assertEqual(self.change(EMPLOYEES[6])['data_status'], 'applied')
-        self.assertIn('1 Person ohne zuständige Führungskraft', response.text)
+        self.assertIn('<strong>Ohne zuständige Führungskraft</strong> · 1', response.text)
 
     def test_team_of_an_inactive_manager_counts_as_without_responsible_manager(self):
         self.with_cycle()
@@ -345,6 +382,28 @@ class TakeoverFlowTest(TakeoverFixture, unittest.TestCase):
         details = json.loads(self.db.execute(
             "SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='auto_apply'", (change['id'],)).fetchone()[0])
         self.assertIn('manager_leaves', details['reasons'])
+
+    def test_team_of_a_held_new_manager_counts_as_without_responsible_manager(self):
+        self.with_cycle()
+        new_manager = '730001'
+        rows = stock_rows() + [sap_row(new_manager, TOP), sap_row(new_manager, TOP, Nachname='Anders')]
+        rows = changed(rows, EMPLOYEES[4], **{'Dir. Vorgesetzter (PN)': new_manager})
+        self.upload(rows)
+        self.assertEqual(self.change(new_manager)['data_status'], 'pending')
+        self.assertEqual(self.change(new_manager)['category'], 'conflict')
+        self.assertIsNone(self.employee(new_manager))
+        self.assertEqual(self.change(EMPLOYEES[4])['data_status'], 'applied')
+        self.assertEqual(self.result()['notices'], {'no_manager': 1})
+
+    def test_employment_degree_alone_opens_no_followup_and_names_no_kind(self):
+        self.assertEqual(self.judge_degree(OPEN), rules.Verdict('apply', 'none'))
+        both = person(employments=[employment(degree=80, managers=('700002',))])
+        self.assertEqual(rules.judge('changed', person(), both, (), OPEN, frozenset({'700002'})).reasons,
+                         ('manager_changed',))
+
+    def judge_degree(self, facts):
+        return rules.judge('changed', person(), person(employments=[employment(degree=80)]), (), facts,
+                           frozenset({'700001'}))
 
     def test_missing_columns_stop_until_the_one_confirmation(self):
         self.with_cycle()

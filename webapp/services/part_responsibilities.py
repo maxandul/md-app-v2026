@@ -80,32 +80,41 @@ def assign(connection, case_id, *, kind, manager_pn, form_org_source, period_sta
                 period_start=period_start,period_end=period_end,expected_revision=expected_revision,reason=reason)
             if preview['fingerprint']!=expected_change_context:raise ValueError('Die Grundlage hat sich inzwischen geändert. Bitte eine neue Änderungsvorschau prüfen.')
             if preview['blockers']:raise ValueError(' '.join(preview['blockers']))
-        part=resolve(connection,case_id,kind)
-        if kind=='review' and part['event_type']!='probation_review':
-            validate_review_period(period_start,period_end,part['review_year'],part['entry_date'],part['exit_date'])
-        if part['responsibility_revision']!=expected_revision:
-            raise ValueError('Die Zuständigkeit wurde inzwischen geändert. Bitte neu laden.')
-        manager=connection.execute('SELECT org_unit,first_name,last_name,email FROM employees WHERE pn=?',(manager_pn,)).fetchone()
-        if not manager:
-            raise ValueError('Bitte eine Führungskraft aus der Liste wählen.')
-        org=part['employee_org_unit'] if form_org_source=='employee' else manager['org_unit']
-        connection.execute('''INSERT INTO hr_part_responsibilities
-            (obligation_id,manager_pn,form_org_source,form_org_unit,period_start,period_end,revision,reason,user_id,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(obligation_id) DO UPDATE SET manager_pn=excluded.manager_pn,
-            form_org_source=excluded.form_org_source,form_org_unit=excluded.form_org_unit,
-            period_start=excluded.period_start,period_end=excluded.period_end,revision=excluded.revision,
-            reason=excluded.reason,user_id=excluded.user_id,updated_at=excluded.updated_at''',
-            (part['obligation_id'],manager_pn,form_org_source,org,period_start,period_end,expected_revision+1,reason.strip(),user_id,stamp()))
-        from .sap_staging import available as staged
-        if staged(connection):connection.execute("UPDATE hr_part_responsibilities SET origin='manual' WHERE obligation_id=?",(part['obligation_id'],))
-        event=connection.execute('''INSERT INTO hr_goal_events(case_id,action,details_json,user_id,created_at)
-            VALUES (?,'responsibility_changed',?,?,?)''',(case_id,json.dumps({'kind':kind,'before':part,'manager_pn':manager_pn,'org_unit':org,'period_start':period_start,'period_end':period_end,'reason':reason,'manager_name':manager['first_name']+' '+manager['last_name'],'recipient_email':manager['email'],'change_request':change_request},ensure_ascii=False),user_id,stamp()))
+        event_id=write_assignment(connection,case_id,kind=kind,manager_pn=manager_pn,form_org_source=form_org_source,
+            period_start=period_start,period_end=period_end,expected_revision=expected_revision,reason=reason,
+            user_id=user_id,change_request=change_request)
         connection.commit()
-        return event.lastrowid
+        return event_id
     except Exception:
         connection.rollback()
         raise
+
+
+def write_assignment(connection, case_id, *, kind, manager_pn, form_org_source, period_start, period_end,
+                     expected_revision, reason, user_id=None, change_request=''):
+    """The write of ``assign`` inside a transaction the caller holds (and its lock); returns the event id."""
+    part=resolve(connection,case_id,kind)
+    if kind=='review' and part['event_type']!='probation_review':
+        validate_review_period(period_start,period_end,part['review_year'],part['entry_date'],part['exit_date'])
+    if part['responsibility_revision']!=expected_revision:
+        raise ValueError('Die Zuständigkeit wurde inzwischen geändert. Bitte neu laden.')
+    manager=connection.execute('SELECT org_unit,first_name,last_name,email FROM employees WHERE pn=?',(manager_pn,)).fetchone()
+    if not manager:
+        raise ValueError('Bitte eine Führungskraft aus der Liste wählen.')
+    org=part['employee_org_unit'] if form_org_source=='employee' else manager['org_unit']
+    connection.execute('''INSERT INTO hr_part_responsibilities
+        (obligation_id,manager_pn,form_org_source,form_org_unit,period_start,period_end,revision,reason,user_id,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(obligation_id) DO UPDATE SET manager_pn=excluded.manager_pn,
+        form_org_source=excluded.form_org_source,form_org_unit=excluded.form_org_unit,
+        period_start=excluded.period_start,period_end=excluded.period_end,revision=excluded.revision,
+        reason=excluded.reason,user_id=excluded.user_id,updated_at=excluded.updated_at''',
+        (part['obligation_id'],manager_pn,form_org_source,org,period_start,period_end,expected_revision+1,reason.strip(),user_id,stamp()))
+    from .sap_staging import available as staged
+    if staged(connection):connection.execute("UPDATE hr_part_responsibilities SET origin='manual' WHERE obligation_id=?",(part['obligation_id'],))
+    event=connection.execute('''INSERT INTO hr_goal_events(case_id,action,details_json,user_id,created_at)
+        VALUES (?,'responsibility_changed',?,?,?)''',(case_id,json.dumps({'kind':kind,'before':part,'manager_pn':manager_pn,'org_unit':org,'period_start':period_start,'period_end':period_end,'reason':reason,'manager_name':manager['first_name']+' '+manager['last_name'],'recipient_email':manager['email'],'change_request':change_request},ensure_ascii=False),user_id,stamp()))
+    return event.lastrowid
 
 
 def assign_review(connection,case_id,**kwargs):

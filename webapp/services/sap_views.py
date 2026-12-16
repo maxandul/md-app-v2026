@@ -76,13 +76,15 @@ def people(value):
     return number(value)+(' Person' if value==1 else ' Personen')
 
 
-HELD_TEXTS={
-    'conflict':lambda n:people(n)+' mit widersprüchlichen Angaben',
-    'missing':lambda n:'Bisher aktiv, fehlen in der Datei: '+people(n)+' (niemand wird automatisch inaktiv gesetzt)',
-    'manager_email_removed':lambda n:people(n)+' mit offenen Gesprächsteilen als Führungskraft, deren Mailadresse die Datei leeren würde',
-    'excluded':lambda n:number(n)+' nicht übernommene Einträge',
+# Notices of the takeover itself; people without a manager are listed live in their group.
+NOTICE_TEXTS={
+    'manager_email_kept':lambda n:f"Bei {number(n)} {'Führungskraft' if n==1 else 'Führungskräften'} mit offenen Unterlagen "
+                                  'wurde die leere Mailadresse nicht übernommen.',
 }
-NOTICE_TEXTS={'no_manager':lambda n:people(n)+' ohne zuständige Führungskraft'}
+
+
+def exited_text(value):
+    return f"{number(value)} {'ausgetretene Person' if value==1 else 'ausgetretene Personen'} vermerkt."
 
 
 def stop_sentences(codes,numbers):
@@ -101,8 +103,6 @@ def stop_sentences(codes,numbers):
 def takeover_view(result):
     """Short lines for the stored result of the last automatic takeover; None without one."""
     if not result:return None
-    held=result.get('held') or {}
-    waiting=sum(held.values())
     if result['outcome']=='applied':
         applied=result.get('applied') or {}
         headline=(f"Übernommen: {number(applied.get('unchanged',0))} unverändert, {number(applied.get('changed',0))} geändert, "
@@ -111,10 +111,8 @@ def takeover_view(result):
         headline='Noch nicht übernommen: Diese Datei braucht eine Bestätigung.'
     else:
         headline='Keine neuen oder geänderten Angaben gegenüber dem Bestand; es wurde nichts übernommen.'
-    if waiting:headline+=f" {number(waiting)} {'wartet' if waiting==1 else 'warten'} auf einen Entscheid."
-    followups=result.get('followups') or 0
-    return dict(outcome=result['outcome'],headline=headline,
-        followups=f"{number(followups)} {'Gesprächsfolge' if followups==1 else 'Gesprächsfolgen'} zu prüfen (strukturelle Änderung bei offenen Gesprächsteilen)." if followups else '',
-        held=[HELD_TEXTS[code](count) for code,count in held.items() if code in HELD_TEXTS and count],
+    # What waits for a decision is not repeated here: the groups of the page count it live.
+    exited=result.get('exited') or 0
+    return dict(outcome=result['outcome'],headline=headline,exited=exited_text(exited) if exited else '',
         notices=[NOTICE_TEXTS[code](count) for code,count in (result.get('notices') or {}).items() if code in NOTICE_TEXTS and count],
         stop=stop_sentences(result.get('stop') or (),result.get('stop_numbers') or {}) if result['outcome']=='stopped' else [])

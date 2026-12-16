@@ -103,7 +103,7 @@ def retain(db, change_id):
 
 
 def decide_missing(db, row, choice, user_id, facts):
-    """``left``: inactive like ``deactivate_missing``; a follow-up only with open parts. ``stay``: retained."""
+    """``left``: inactive (``sap_staging.mark_inactive``); a follow-up only with open parts. ``stay``: retained."""
     pn = row['person_number']
     current = staging.snapshot(db, pn)
     if not current or not current.get('active') or staging.encode(current) != row['before_json']:

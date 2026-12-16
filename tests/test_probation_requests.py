@@ -257,14 +257,13 @@ class ProbationRequestsTest(unittest.TestCase):
 
     def test_real_sap_manager_change_preserves_request_and_known_transfer(self):
         from tests import test_sap_staging as sap_fixtures
-        from webapp.services import sap_staging
         id=self.apply(manager_pn='111114',form_org_source='manager');record=dict(self.record(id))
         before=[parts.resolve(self.db,record['review_case_id'],'review'),parts.resolve(self.db,record['outlook_case_id'],'outlook')]
         frame=sap_fixtures.SapStagingTest.frame(self)
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','Dir. Vorgesetzter (PN)']='111114'
         batch=sap_fixtures.SapStagingTest.preview(self,frame)
-        row=sap_fixtures.SapStagingTest.row(self,batch)
-        imported=sap_staging.apply(self.db,{row['id']:row['revision']},reason='Neuen SAP-Stand für fiktiven Übertritt geprüft')
+        imported=sap_fixtures.SapStagingTest.take_over(self,batch)
+        self.assertEqual(sap_fixtures.SapStagingTest.row(self,batch)['data_status'],'applied')
         for p in before:
             current=parts.resolve(self.db,p['case_id'],p['kind'])
             for key in ('manager_pn','form_org_unit','period_start','period_end','responsibility_revision'):

@@ -1,10 +1,10 @@
 """The open exceptions of the SAP comparison, in groups with a suggestion per row.
 
 Read live over all exports: rows not superseded by a newer comparison. A few
-set queries serve the whole page; nothing is evaluated per person with
-``sap_staging.impacts``. Groups, decisions and blocker codes are fixed codes;
-the sentences of a row are built here from the facts, so the page and the
-actions (``sap_actions``) see the same suggestion.
+set queries serve the whole page; nothing is evaluated per person. Groups,
+decisions and blocker codes are fixed codes; the sentences of a row are built
+here from the facts, so the page and the actions (``sap_actions``) see the
+same suggestion.
 
 Groups, in page order:
 

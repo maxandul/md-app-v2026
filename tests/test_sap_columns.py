@@ -13,10 +13,20 @@ class SapColumnsTest(unittest.TestCase):
     frame = fixtures.SapStagingTest.frame
     preview = fixtures.SapStagingTest.preview
     row = fixtures.SapStagingTest.row
+    take_over = fixtures.SapStagingTest.take_over
 
-    def apply_row(self, batch, pn='111113', **options):
-        row = self.row(batch, pn)
-        return sap.apply(self.db, {row['id']: row['revision']}, reason='Spaltenumfang geprüft', **options)
+    def confirm_partial(self, batch):
+        """A file without some columns waits for the one confirmation, then is taken over."""
+        result = sap.apply_clear(self.db, batch)
+        self.assertIn('missing_columns', result.stop)
+        self.assertNotEqual(result.outcome, 'applied')
+        return self.take_over(batch, confirmed=True)
+
+    def with_position(self, frame, value='Neue Funktion'):
+        """A real change of 111113, so that the takeover writes the person at all."""
+        frame = frame.copy()
+        frame.loc[frame['ID_NO_ZERO'].astype(str) == '111113', 'Plans. Bez.'] = value
+        return frame
 
     def test_every_optional_column_can_be_absent_without_creating_false_changes(self):
         with self.db:
@@ -32,9 +42,7 @@ class SapColumnsTest(unittest.TestCase):
                 row = self.row(batch)
                 self.assertEqual(json.loads(row['after_json']), before)
                 self.assertEqual(row['category'], 'unchanged')
-                with self.assertRaisesRegex(ValueError, 'ausdrücklich bestätigen'):
-                    self.apply_row(batch)
-                self.apply_row(batch, allow_missing_columns=True)
+                self.confirm_partial(batch)
                 self.assertEqual(sap.snapshot(self.db, '111113'), before)
 
     def test_only_identity_columns_are_required_and_new_people_remain_assignable(self):
@@ -43,7 +51,8 @@ class SapColumnsTest(unittest.TestCase):
         batch = self.preview(frame)
         row = self.row(batch, '999991')
         self.assertEqual(row['category'], 'new')
-        self.apply_row(batch, '999991', allow_missing_columns=True)
+        self.assertIsNotNone(self.confirm_partial(batch))
+        self.assertEqual(self.row(batch, '999991')['data_status'], 'applied')
         after = sap.snapshot(self.db, '999991')
         self.assertEqual(after['person']['first_name'], '')
         self.assertEqual(after['employments'][0]['assignment_number'], '1')
@@ -79,7 +88,7 @@ class SapColumnsTest(unittest.TestCase):
         self.assertNotEqual(partial, complete)
         self.assertEqual(self.row(partial)['category'], 'unchanged')
         self.assertEqual(self.row(complete)['category'], 'changed')
-        self.apply_row(complete)
+        self.take_over(complete)
         self.assertEqual(sap.snapshot(self.db, '111113')['person']['salutation'], '')
 
     def test_missing_columns_preserve_each_employment_independently(self):
@@ -88,10 +97,15 @@ class SapColumnsTest(unittest.TestCase):
         second['Ans.'] = '2'; second['OE Bez.'] = 'Andere OE'; second['Dir. Vorgesetzter (PN)'] = '111114'
         import pandas as pd
         frame = pd.concat([frame, second], ignore_index=True)
-        full = self.preview(frame, 'multiple.xlsx'); self.apply_row(full)
+        full = self.preview(frame, 'multiple.xlsx'); self.take_over(full)
         before = sap.snapshot(self.db, '111113')
-        partial = self.preview(frame.drop(columns=['OE Bez.', 'Dir. Vorgesetzter (PN)', 'Eintritt']), 'multiple-partial.xlsx')
-        self.apply_row(partial, allow_missing_columns=True)
+        self.assertEqual(len(before['employments']), 2)
+        partial = self.with_position(frame).drop(columns=['OE Bez.', 'Dir. Vorgesetzter (PN)', 'Eintritt'])
+        partial = self.preview(partial, 'multiple-partial.xlsx')
+        self.assertEqual(self.row(partial)['category'], 'changed')
+        self.confirm_partial(partial)
+        for employment in before['employments']:
+            employment['position'] = 'Neue Funktion'
         self.assertEqual(sap.snapshot(self.db, '111113'), before)
 
     def test_incomplete_permission_columns_preserve_the_complete_prior_set(self):
@@ -99,13 +113,15 @@ class SapColumnsTest(unittest.TestCase):
         for col, value in {'Beginn Bewilligung': '2026-01-01', 'Ende Bewilligung': '2027-12-31',
                            'Bewilligung': 'Nebenbeschäftigung', 'Bewilligung für': 'Verein'}.items():
             frame[col] = value
-        batch = self.preview(frame); self.apply_row(batch)
+        batch = self.preview(frame); self.take_over(batch)
         before = sap.snapshot(self.db, '111113')
         self.assertTrue(before['employments'][0]['permissions'])
-        partial = frame.drop(columns=['Ende Bewilligung'])
+        partial = self.with_position(frame).drop(columns=['Ende Bewilligung'])
         partial['Bewilligung für'] = 'Andere Tätigkeit'
         batch = self.preview(partial, 'partial-permissions.xlsx')
-        self.apply_row(batch, allow_missing_columns=True)
+        self.assertEqual(self.row(batch)['category'], 'changed')
+        self.confirm_partial(batch)
+        before['employments'][0]['position'] = 'Neue Funktion'
         self.assertEqual(sap.snapshot(self.db, '111113'), before)
 
     def test_missing_entry_column_still_validates_preserved_entry_against_new_exit(self):
@@ -113,30 +129,33 @@ class SapColumnsTest(unittest.TestCase):
         frame.loc[frame['ID_NO_ZERO'].astype(str) == '111113', 'Austritt'] = '2010-01-01'
         batch = self.preview(frame)
         self.assertEqual(self.row(batch)['category'], 'conflict')
-        with self.assertRaisesRegex(ValueError, 'widersprüchlichen'):
-            self.apply_row(batch, allow_missing_columns=True)
+        before = sap.snapshot(self.db, '111113')
+        self.take_over(batch, confirmed=True)
+        self.assertEqual(self.row(batch)['data_status'], 'pending')
+        self.assertEqual(sap.snapshot(self.db, '111113'), before)
 
-    def test_recomparison_refreshes_preserved_values_and_rejects_stale_selection(self):
-        batch=self.preview(self.frame().drop(columns=['Anredeschlüssel']))
+    def test_recomparison_refreshes_preserved_values(self):
+        batch=self.preview(self.with_position(self.frame()).drop(columns=['Anredeschlüssel']))
         row=self.row(batch)
         with self.db:self.db.execute("UPDATE employees SET salutation='herr' WHERE pn='111113'")
-        with self.assertRaisesRegex(ValueError,'veraltet'):
-            self.apply_row(batch,allow_missing_columns=True)
-        sap.resolve(self.db,row['id'],revision=row['revision'],action='recompare',reason='Bestand neu geprüft',
-                    token=sap.context_token(self.db,'111113'))
+        result=sap.apply_clear(self.db,batch,confirmed=True)
+        self.assertEqual((result.outcome,result.recompared),('applied',1))
         refreshed=self.row(batch)
+        self.assertGreater(refreshed['revision'],row['revision'])
         self.assertEqual(json.loads(refreshed['after_json'])['person']['salutation'],'herr')
-        self.assertEqual(refreshed['category'],'unchanged')
-        self.apply_row(batch,allow_missing_columns=True)
+        self.assertEqual(refreshed['category'],'changed')
         self.assertEqual(sap.snapshot(self.db,'111113')['person']['salutation'],'herr')
+        self.assertEqual(sap.snapshot(self.db,'111113')['employments'][0]['position'],'Neue Funktion')
 
     def test_missing_degree_column_does_not_reactivate_previous_inactive_assignment(self):
         with self.db:
             self.db.execute("UPDATE employees SET active=0 WHERE pn='111113'")
             self.db.execute("UPDATE employment_assignments SET active=0 WHERE person_number='111113'")
-        batch=self.preview(self.frame().drop(columns=['BsGrd']))
-        self.apply_row(batch,allow_missing_columns=True)
+        batch=self.preview(self.with_position(self.frame()).drop(columns=['BsGrd']))
+        self.assertEqual(self.row(batch)['category'],'changed')
+        self.confirm_partial(batch)
         after=sap.snapshot(self.db,'111113')
+        self.assertEqual(after['employments'][0]['position'],'Neue Funktion')
         self.assertEqual(after['active'],0)
         self.assertEqual(after['employments'][0]['active'],0)
 

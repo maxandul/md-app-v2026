@@ -1,7 +1,7 @@
 """Task context never substitutes for SAP, conversation or delivery decisions."""
 import unittest
 from tests import test_sap_staging as fixtures
-from webapp.services import planning_views, sap_staging as sap
+from webapp.services import planning_views, sap_overview, sap_staging as sap
 
 
 class PlanningViewsTest(unittest.TestCase):
@@ -11,7 +11,7 @@ class PlanningViewsTest(unittest.TestCase):
     preview=fixtures.SapStagingTest.preview
     row=fixtures.SapStagingTest.row
     changed=fixtures.SapStagingTest.changed
-    apply=fixtures.SapStagingTest.apply
+    take_over=fixtures.SapStagingTest.take_over
     sent=fixtures.SapStagingTest.sent
 
     def test_cycle_plan_is_read_only_and_keeps_conversation_and_shipping_separate(self):
@@ -38,7 +38,7 @@ class PlanningViewsTest(unittest.TestCase):
 
     def test_stale_import_invalid_year_and_unknown_context_are_rejected(self):
         old=self.db.execute('SELECT MAX(id) FROM sap_imports').fetchone()[0]
-        batch=self.changed();self.apply(batch)
+        batch=self.changed();self.assertIsNotNone(self.take_over(batch))
         self.client.post('/durchlauf',data={'csrf_token':self.csrf,'review_year':'2027','sap_import_id':old})
         self.assertIsNone(self.db.execute('SELECT 1 FROM cycles WHERE review_year=2027').fetchone())
         current=self.db.execute('SELECT MAX(id) FROM sap_imports').fetchone()[0]
@@ -47,32 +47,25 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(self.client.get('/durchlauf?cycle_id=999999').status_code,404)
         self.assertEqual(self.client.get('/stammdaten/abgleich?plan_cycle=999999').status_code,404)
 
-    def test_followup_filter_and_counts_follow_canonical_status(self):
-        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        batch=self.changed();row=self.row(batch)
-        self.assertEqual(planning_views.sap_progress(self.db,batch)['followup_open'],0)
-        pending=sap.changes(self.db,batch,state='data')['total']
-        self.assertGreaterEqual(pending,1)
-        self.apply(batch)
-        self.assertEqual(sap.changes(self.db,batch,state='data')['total'],pending-1)
-        self.assertEqual(sap.changes(self.db,batch,state='followup')['total'],1)
-        self.assertEqual(planning_views.sap_progress(self.db,batch)['followup_open'],1)
-        row=self.row(batch)
-        sap.resolve(self.db,row['id'],revision=row['revision'],action='followup_done',reason='Keine Änderung am Gesprächsauftrag nötig',token=sap.context_token(self.db,row['person_number']))
-        self.assertEqual(sap.changes(self.db,batch,state='followup')['total'],0)
-
     def test_superseded_preview_is_history_and_not_an_open_followup(self):
         self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        first=self.changed();self.apply(first)
-        second=self.changed(field='OE Bez.',value='Nochmals neue OE',name='second.xlsx');self.apply(second)
-        self.assertEqual(planning_views.sap_progress(self.db,first)['followup_open'],0)
-        self.assertEqual(planning_views.sap_progress(self.db,second)['followup_open'],1)
-        self.assertEqual(sap.changes(self.db,first,state='followup')['total'],0)
+        # Manager changes open a follow-up (``sap_rules``); a new OE alone would not.
+        first=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');self.take_over(first)
+        self.assertEqual(self.row(first)['followup_status'],'open')
+        second=self.changed(field='Dir. Vorgesetzter (PN)',value='111117',name='second.xlsx');self.take_over(second)
+        def open_followups(batch):
+            return self.db.execute("""SELECT COUNT(*) FROM hr_sap_changes WHERE batch_id=? AND superseded_by IS NULL
+                AND data_status='applied' AND followup_status='open'""",(batch,)).fetchone()[0]
+        self.assertEqual(open_followups(first),0)
+        self.assertEqual(open_followups(second),1)
+        self.assertEqual(self.row(first)['superseded_by'],self.row(second)['id'])
+        shown=[r['change_id'] for g in sap_overview.overview(self.db)['groups'] for r in g['rows'] if r['person_number']=='111113']
+        self.assertEqual(shown,[self.row(second)['id']])
 
     def test_names_use_export_manager_and_do_not_change_live_assignments(self):
         frame=self.frame()
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111116','Rufname']='VorgesetzteNeu'
-        batch=self.preview(frame);rows=sap.changes(self.db,batch,state='all')['rows']
+        batch=self.preview(frame);rows=[dict(r) for r in self.db.execute('SELECT * FROM hr_sap_changes WHERE batch_id=?',(batch,))]
         before=self.db.total_changes
         planning_views.named_snapshots(self.db,rows)
         person=next(r for r in rows if r['person_number']=='111113')
@@ -104,7 +97,8 @@ class PlanningViewsTest(unittest.TestCase):
 
     def test_under_year_event_returns_to_followup_without_closing_it(self):
         self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        batch=self.changed();self.apply(batch);row=self.row(batch)
+        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');self.take_over(batch);row=self.row(batch)
+        self.assertEqual(row['followup_status'],'open')
         back=f"/stammdaten/abgleich/person/{row['id']}?plan_cycle={self.cycle_id}"
         form=self.client.get('/dialoge',query_string={'back':back,'person':'Nachname3 Rufname3','next_year':2025})
         self.assertIn('Zurück zur aufrufenden Aufgabe',form.text)

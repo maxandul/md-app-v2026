@@ -150,6 +150,21 @@ class PlanTest(BatchFixture, unittest.TestCase):
         self.assertIn('Früherer Sendestand unklar: 5 Unterlagen', self.reminder_page('&abstand=0'))
         self.assertTrue(all(row['manager_pn'] == unclear for row in self.plan(gap_days=0)['excluded']))
 
+    def test_open_intake_holds_back_the_person_hr_named_not_the_one_of_the_file_name(self):
+        from webapp.services import return_clarifications as clarifications
+        item = self.stage('named', pn='', manager='111116', filename='Rückblick_2025_Nachname2_111112.pdf')
+
+        def held():
+            people = {row['person'] for row in self.plan()['excluded'] if row['reason'] == 'pending_intake'}
+            return sorted(people)
+
+        self.assertEqual(held(), ['Rufname2 Nachname2'])
+        # HR says in the line that the document is of another person; the intake stays open until taken over.
+        clarifications.store(self.db, item, 'person_number', '111113')
+        self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports WHERE id=?', (item,)).fetchone()[0],
+                         'pending')
+        self.assertEqual(held(), ['Rufname3 Nachname3'])
+
     def test_open_intake_without_person_holds_back_nobody(self):
         self.letter()
         self.assertEqual(self.excluded(), {})
@@ -443,6 +458,26 @@ class FailureTest(BatchFixture, unittest.TestCase):
         self.assertEqual((batch['pause_code'], batch['finished_at'], self.mails.calls, self.rows()),
                          ('technical_error', '', [], []))
         # «Weiter» goes on: every manager gets the mail once.
+        self.assertIn('3 Mails gesendet (15 Unterlagen).', self.proceed(batch['id']))
+        self.assertEqual(sorted(self.mails.recipients()), MANAGERS)
+
+    def test_one_technical_error_among_sent_mails_holds_the_batch_too(self):
+        from unittest.mock import patch
+        reserve, calls = batches._reserve, []
+
+        def failing_once(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError('Datenbank gesperrt')
+            return reserve(*args, **kwargs)
+
+        with patch.object(batches, '_reserve', side_effect=failing_once), \
+                self.assertLogs('webapp.services.reminder_batches', 'ERROR'):
+            html = self.begin('send')
+        self.assertIn('Ein technischer Fehler ist aufgetreten. Der Stapel ist angehalten.', html)
+        batch = batches.active(self.db)
+        self.assertEqual((batch['pause_code'], batch['finished_at'], len(self.mails.calls)), ('technical_error', '', 2))
+        # «Weiter» reminds the manager left out, and nobody twice.
         self.assertIn('3 Mails gesendet (15 Unterlagen).', self.proceed(batch['id']))
         self.assertEqual(sorted(self.mails.recipients()), MANAGERS)
 

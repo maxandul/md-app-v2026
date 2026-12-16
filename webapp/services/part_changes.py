@@ -8,6 +8,12 @@ from .form_data import validate_review_period
 from .person_display import enrich
 
 OPEN=('processing','draft_created','failed')
+# Fixed codes beside the blocker texts, in the same order.
+NOT_ACTIVE='not_active'
+RETURN_PRESENT='return_present'
+OUTLOOK_OPEN='outlook_open'
+REMINDER_OPEN='reminder_open'
+REMINDER_MAIL='reminder_mail'
 REMINDER_MAIL_OPEN='Eine Erinnerung für diesen Teil ist in Arbeit oder ihr Ausgang ist unklar. Zuerst auf der Seite «Erinnern» klären.'
 
 
@@ -80,18 +86,20 @@ def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,ex
         'period_start':period_start,'period_end':period_end,'reason':reason.strip()}
     changed=[k for k in ('manager_pn','form_org_source','form_org_unit','period_start','period_end') if proposed[k]!=part[k]]
     if not changed:raise ValueError('Die Auswahl entspricht bereits der bestehenden Zuordnung. Es wird keine Änderung gespeichert.')
-    blockers=[];impact=value['effects']
+    blockers=[];codes=[];impact=value['effects']
+    def block(code,text):
+        codes.append(code);blockers.append(text)
     if not part['active'] or not part['required'] or part['event_status'] in ('cancelled','no_md'):
-        blockers.append('Dieser Gesprächsteil ist nicht mehr als aktiver Auftrag vorgesehen.')
+        block(NOT_ACTIVE,'Dieser Gesprächsteil ist nicht mehr als aktiver Auftrag vorgesehen.')
     if part['obligation_status'] in ('complete','received','review','scan_pending') or impact['evidence']:
-        blockers.append('Ein Rücklauf liegt vor oder ein Eingang ist noch ungeklärt. Zuerst den konkreten Eingang bzw. Korrekturbedarf prüfen.')
+        block(RETURN_PRESENT,'Ein Rücklauf liegt vor oder ein Eingang ist noch ungeklärt. Zuerst den konkreten Eingang bzw. Korrekturbedarf prüfen.')
     if any(r['status'] in OPEN for r in impact['files']):
-        blockers.append('Für diesen Teil ist ein Outlook-Vorgang offen. Tatsächlichen Versand zuerst bestätigen oder einen nicht versandten Entwurf in Outlook löschen und hier klären.')
+        block(OUTLOOK_OPEN,'Für diesen Teil ist ein Outlook-Vorgang offen. Tatsächlichen Versand zuerst bestätigen oder einen nicht versandten Entwurf in Outlook löschen und hier klären.')
     if any(r['status'] in ('prepared','draft_created','failed') and not r['resolution'] for r in impact['reminders']):
-        blockers.append('Ein Erinnerungsvorgang für diesen Teil ist noch offen. Zuerst dessen tatsächlichen Outlook-Stand klären.')
+        block(REMINDER_OPEN,'Ein Erinnerungsvorgang für diesen Teil ist noch offen. Zuerst dessen tatsächlichen Outlook-Stand klären.')
     if impact['reminder_mails']:
-        blockers.append(REMINDER_MAIL_OPEN)
-    value.update(proposal=proposed,changed_fields=changed,blockers=blockers)
+        block(REMINDER_MAIL,REMINDER_MAIL_OPEN)
+    value.update(proposal=proposed,changed_fields=changed,blockers=blockers,blocker_codes=codes)
     value['fingerprint']=digest(value)
     return value
 

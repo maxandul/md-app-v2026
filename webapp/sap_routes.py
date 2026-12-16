@@ -1,4 +1,4 @@
-"""SAP upload with automatic takeover of clear rows; held rows, follow-ups and hand decisions."""
+"""SAP upload with automatic takeover of clear rows; group decisions on the exceptions; older hand paths."""
 import json
 import logging
 from io import BytesIO
@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint,abort,current_app,flash,redirect,render_template,request,send_file,session,url_for
 from .db import get_db
 from .goal_routes import protect,actor
-from .services import sap_staging as service, planning_views, sap_views
+from .services import sap_staging as service, planning_views, sap_views, sap_overview, sap_actions
 from .services.intake_views import date_label
 
 logger=logging.getLogger(__name__)
@@ -77,13 +77,37 @@ def index():
     # The result line shows the opened export, otherwise the last uploaded one.
     shown=batch or db.execute('SELECT * FROM hr_sap_batches ORDER BY id DESC LIMIT 1').fetchone()
     takeover=sap_views.takeover_view(service.last_result(json.loads(shown['summary_json']))) if shown else None
-    return render('sap/index.html',progress=planning_views.sap_progress(db,batch_id),batch=batch,summary=json.loads(batch['summary_json']) if batch else None,categories=categories,missing_mode=filters['state']=='missing',
+    return render('sap/index.html',overview=sap_overview.overview(db),batch=batch,summary=json.loads(batch['summary_json']) if batch else None,categories=categories,missing_mode=filters['state']=='missing',
         takeover=takeover,takeover_batch=shown,
         batches=db.execute('''SELECT b.*,COUNT(c.id) AS people,SUM(c.data_status='applied') AS applied,
             SUM(c.category='conflict') AS conflicts FROM hr_sap_batches b LEFT JOIN hr_sap_changes c ON c.batch_id=b.id
             GROUP BY b.id ORDER BY b.id DESC LIMIT 50''').fetchall(),filters=filters,
         page_url=lambda p:url_for('sap_work.index',batch_id=batch_id,plan_cycle=request.args.get('plan_cycle',type=int),**{**filters,'page':p}),
         **data)
+
+
+@bp.post('/entscheide/<group>')
+def decide_group(group):
+    """The decisions of one group of exceptions; a backup first where master data may change."""
+    back=url_for('sap_work.index',plan_cycle=request.form.get('plan_cycle',type=int))
+    try:entries=sap_actions.entries_from(request.form,group)
+    except ValueError:abort(400)
+    try:sap_actions.check(group,entries)
+    except ValueError as exc:
+        flash(str(exc),'error');return redirect(back)
+    db=get_db()
+    if sap_actions.writes(group,entries):
+        try:backup_before_takeover(db)
+        except Exception:
+            logger.warning('SAP decisions: backup failed, nothing decided')
+            flash('Die Sicherung vor den Entscheiden ist fehlgeschlagen. Es wurde nichts geändert. Bitte den Speicherort der Sicherungen prüfen und erneut versuchen.','error')
+            return redirect(back)
+    try:result=sap_actions.decide(db,group,entries,user_id=actor())
+    except ValueError as exc:
+        flash(str(exc),'error');return redirect(back)
+    if result.wrote:refresh_return_rules()
+    flash(sap_actions.message(result),'info' if result.stale or result.blocked else 'success')
+    return redirect(back)
 
 
 @bp.post('/upload')

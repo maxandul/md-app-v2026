@@ -345,14 +345,19 @@ def open_import(db,batch,summary,rows,*,label,note,now):
     return import_id
 
 
-def write_change(db,row,import_id,missing,user_id,now,*,preserve_unchanged=True):
-    """Write one row into the master data; returns the prior and the written value."""
-    pn=row['person_number'];before=json.loads(row['before_json']);value=preserve_missing(before,json.loads(row['after_json']),missing)
+def write_change(db,row,import_id,missing,user_id,now,*,preserve_unchanged=True,after=None,category=None):
+    """Write one row into the master data; returns the prior and the written value.
+
+    ``after`` and ``category`` replace the stored proposal where the takeover
+    writes a different value than the file (``sap_rules.effective_after``).
+    """
+    pn=row['person_number'];before=json.loads(row['before_json'])
+    value=preserve_missing(before,after if after is not None else json.loads(row['after_json']),missing)
     if before:
         known={e['assignment_number'] for e in value['employments']}
         value['employments'].extend(e for e in before['employments'] if e['assignment_number'] not in known)
         # An unchanged row changes no field a part reads; freezing its parts is then optional.
-        if preserve_unchanged or row['category']!='unchanged':preserve_parts(db,pn,user_id)
+        if preserve_unchanged or (category or row['category'])!='unchanged':preserve_parts(db,pn,user_id)
     write_person(db,pn,value,import_id,now)
     db.execute('INSERT INTO hr_sap_observations(sap_import_id,person_number,snapshot_json,created_at) VALUES (?,?,?,?) ON CONFLICT(sap_import_id,person_number) DO UPDATE SET snapshot_json=excluded.snapshot_json',(import_id,pn,encode(snapshot(db,pn)),now))
     return before,value
@@ -433,17 +438,28 @@ def deactivate_missing(db,selection,*,contexts,checked,reason,user_id=None):
             raise ValueError('Der Originalexport fehlt oder wurde verändert. Bitte die Quelle klären.')
         now=stamp()
         for row in rows:
-            pn=row['person_number'];before=snapshot(db,pn)
-            preserve_parts(db,pn,user_id)
-            db.execute('UPDATE employees SET active=0,updated_at=? WHERE pn=?',(now,pn))
-            db.execute('UPDATE persons SET active=0,updated_at=? WHERE person_number=?',(now,pn))
-            db.execute('UPDATE employment_assignments SET active=0,updated_at=? WHERE person_number=?',(now,pn))
+            pn=row['person_number']
+            before,after=mark_inactive(db,pn,user_id,now)
             followup='open' if impacts(db,pn) else 'none'
             db.execute("UPDATE hr_sap_changes SET data_status='applied',followup_status=?,revision=revision+1 WHERE id=?",(followup,row['id']))
-            decision(db,row,'deactivate_missing',reason,user_id,{'before':before,'after':snapshot(db,pn),
+            decision(db,row,'deactivate_missing',reason,user_id,{'before':before,'after':after,
                 'batch_id':batch['id'],'absence_confirmed_at':now,'exit_date_inferred':False})
         db.commit();return len(rows)
     except Exception:db.rollback();raise
+
+
+def mark_inactive(db,pn,user_id,now):
+    """Set a person missing from the export inactive in the open transaction.
+
+    Saves the parts first; infers no exit date and removes no history.
+    Returns the snapshots before and after.
+    """
+    before=snapshot(db,pn)
+    preserve_parts(db,pn,user_id)
+    db.execute('UPDATE employees SET active=0,updated_at=? WHERE pn=?',(now,pn))
+    db.execute('UPDATE persons SET active=0,updated_at=? WHERE person_number=?',(now,pn))
+    db.execute('UPDATE employment_assignments SET active=0,updated_at=? WHERE person_number=?',(now,pn))
+    return before,snapshot(db,pn)
 
 
 def recompare(db,row,missing):
@@ -486,6 +502,7 @@ def resolve(db,change_id,*,revision,action,reason,token,user_id=None):
 
 AUTO_REASON='Automatisch übernommen: eindeutig'
 AUTO_RECOMPARE_REASON='Automatisch neu verglichen: Bestand seit der Vorschau geändert'
+AUTO_EXIT_REASON='Automatisch als ausgetreten vermerkt: Austrittsdatum vergangen, keine offenen Gesprächsteile'
 AUTO_KEY='auto'
 # Hand-checked definition of an open required part (``hr_views.people`` / ``managers``).
 OPEN_PART="o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived')"
@@ -503,10 +520,26 @@ class ClearResult:
     stop: tuple = ()
     stop_numbers: dict = field(default_factory=dict)
     recompared: int = 0
+    exited: int = 0
 
     def to_dict(self):
         value=asdict(self);value['stop']=list(self.stop)
         return value
+
+
+@dataclass(frozen=True)
+class TakeoverPlan:
+    """What a takeover of the pending rows would do; read only."""
+    rows: list
+    verdicts: dict
+    values: dict      # change id -> (category, value) to write for the rows taken over
+    chosen: list      # rows taken over
+    exits: list       # missing rows marked as left
+    kept: dict        # change id -> (category, encoded value) where the takeover writes other than the file
+
+    @property
+    def writes(self):
+        return bool(self.exits) or any(self.values[r['id']][0] in ('new','changed') for r in self.chosen)
 
 
 def part_facts(db):
@@ -518,10 +551,29 @@ def part_facts(db):
     return employees,managers
 
 
+def plan_takeover(db,batch,rows,*,today=''):
+    """Verdicts and the values to write for the pending rows of one export."""
+    verdicts=judge_rows(db,batch,rows,today=today)
+    values,kept={},{}
+    for row in rows:
+        verdict=verdicts[row['id']]
+        if verdict.action!=sap_rules.APPLY:continue
+        before,after=json.loads(row['before_json']),json.loads(row['after_json'])
+        value=sap_rules.effective_after(verdict,before,after)
+        category=row['category']
+        if value is not after:
+            category='unchanged' if value==before else 'changed'
+            kept[row['id']]=(category,encode(value))
+        values[row['id']]=(category,value)
+    chosen=[r for r in rows if r['id'] in values]
+    exits=[r for r in rows if verdicts[r['id']].action==sap_rules.EXIT]
+    return TakeoverPlan(rows,verdicts,values,chosen,exits,kept)
+
+
 def has_changes(db,batch_id):
-    """Whether the export still holds a new or changed row that a takeover could write."""
-    return bool(db.execute("""SELECT 1 FROM hr_sap_changes WHERE batch_id=? AND superseded_by IS NULL
-        AND data_status='pending' AND category IN ('new','changed') LIMIT 1""",(batch_id,)).fetchone())
+    """Whether a takeover of the export would write: a new or changed row, or a person marked as left."""
+    batch=db.execute('SELECT * FROM hr_sap_batches WHERE id=?',(batch_id,)).fetchone()
+    return bool(batch) and plan_takeover(db,batch,pending_rows(db,batch_id)).writes
 
 
 def last_result(summary):
@@ -546,20 +598,27 @@ def refresh_stale(db,batch,rows,user_id):
     return count
 
 
-def judge_rows(db,batch,rows):
+def judge_rows(db,batch,rows,*,today=''):
     """One ``sap_rules`` verdict per row, with the person facts read in a few set queries."""
     employees,managers=part_facts(db)
     values={row['id']:(json.loads(row['before_json']),json.loads(row['after_json'])) for row in rows}
-    # Who is active once the export is taken over: the file where it names a person, else the stock.
-    named={row['person_number']:bool(values[row['id']][1].get('active')) for row in rows if values[row['id']][1]}
-    known={pn for pn,active in named.items() if active}
-    known|={r[0] for r in db.execute('SELECT pn FROM employees WHERE active=1') if r[0] not in named}
-    verdicts={}
+    def judged(known):
+        verdicts={}
+        for row in rows:
+            pn=row['person_number'];before,after=values[row['id']]
+            facts=sap_rules.PersonFacts(open_parts_as_employee=pn in employees,open_parts_as_manager=pn in managers)
+            verdicts[row['id']]=sap_rules.judge(row['category'],before,after,json.loads(row['issues_json']),facts,known,today)
+        return verdicts
+    # Who is active once the export is taken over: the file only for the rows it really writes,
+    # the stock for every held row. The action of a verdict never depends on this set.
+    known={r[0] for r in db.execute('SELECT pn FROM employees WHERE active=1')}
+    first=judged(frozenset())
     for row in rows:
-        pn=row['person_number'];before,after=values[row['id']]
-        facts=sap_rules.PersonFacts(open_parts_as_employee=pn in employees,open_parts_as_manager=pn in managers)
-        verdicts[row['id']]=sap_rules.judge(row['category'],before,after,json.loads(row['issues_json']),facts,known)
-    return verdicts
+        action=first[row['id']].action
+        if action==sap_rules.APPLY:
+            (known.add if values[row['id']][1].get('active') else known.discard)(row['person_number'])
+        elif action==sap_rules.EXIT:known.discard(row['person_number'])
+    return judged(known)
 
 
 def stop_check(db,batch,rows,missing):
@@ -588,13 +647,21 @@ def pending_rows(db,batch_id):
         AND data_status='pending' ORDER BY person_number,id""",(batch_id,)).fetchall()
 
 
+def keep_values(db,plan):
+    """Store the value actually taken over where it differs from the file (kept mail address)."""
+    for change_id,(category,value) in plan.kept.items():
+        db.execute('UPDATE hr_sap_changes SET after_json=?,category=?,revision=revision+1 WHERE id=?',(value,category,change_id))
+
+
 @serialized_goal_delivery
-def apply_clear(db,batch_id,*,user_id=None,confirmed=False):
+def apply_clear(db,batch_id,*,user_id=None,confirmed=False,today=''):
     """Take over every clear row of one export in one transaction; hold the rest as pending.
 
     Stale rows are compared afresh instead of stopping the takeover. A file
     that lacks columns or deviates strongly from the stock waits for one
-    confirmation (``confirmed``); until then nothing is written.
+    confirmation (``confirmed``); until then nothing is written. A missing
+    person whose exit date has passed and who has no open part is marked as
+    left (``sap_rules.EXIT``).
     """
     db.execute('BEGIN IMMEDIATE')
     try:
@@ -602,38 +669,46 @@ def apply_clear(db,batch_id,*,user_id=None,confirmed=False):
         if not batch:raise ValueError('Dieser SAP-Export ist nicht vorhanden.')
         recompared=refresh_stale(db,batch,pending_rows(db,batch_id),user_id)
         rows=pending_rows(db,batch_id)
-        verdicts=judge_rows(db,batch,rows)
-        held,notices=tally(rows,verdicts)
-        chosen=[r for r in rows if verdicts[r['id']].action==sap_rules.APPLY]
-        if not any(r['category'] in ('new','changed') for r in chosen):
+        plan=plan_takeover(db,batch,rows,today=today)
+        held,notices=tally(rows,plan.verdicts)
+        if not plan.writes:
             # Nothing to write: no empty import; the result of an earlier takeover stays shown.
-            result=ClearResult('nothing',held=held,recompared=recompared)
+            # The stop codes still say whether the file was a partial export.
+            keep_values(db,plan)
+            stop=stop_check(db,batch,rows,json.loads(batch['summary_json']).get('missing_columns',[]))
+            result=ClearResult('nothing',held=held,notices=notices,recompared=recompared,stop=stop.codes if stop else ())
             if (last_result(json.loads(batch['summary_json'])) or {}).get('outcome')!='applied':store_result(db,batch,result)
             db.commit();return result
         missing,summary=check_source(batch,allow_missing_columns=True)
         stop=stop_check(db,batch,rows,missing)
         if stop and not confirmed:
-            result=ClearResult('stopped',held=held,stop=stop.codes,stop_numbers=stop.numbers,recompared=recompared)
+            result=ClearResult('stopped',held=held,notices=notices,stop=stop.codes,stop_numbers=stop.numbers,recompared=recompared)
             store_result(db,batch,result)
             db.commit();return result
         now=stamp()
-        import_id=open_import(db,batch,summary,chosen,label=f"Automatische Übernahme ({len(chosen)} Personen): ",now=now,
+        import_id=open_import(db,batch,summary,plan.chosen,label=f"Automatische Übernahme ({len(plan.chosen)} Personen): ",now=now,
             note='Eindeutige Daten automatisch übernommen; angehaltene und fehlende Einträge bleiben separat offen. Kein vollständiger SAP-Gesamtabgleich.')
         applied={'unchanged':0,'changed':0,'new':0};followups=0
-        for row in chosen:
-            verdict=verdicts[row['id']]
-            before,value=write_change(db,row,import_id,missing,user_id,now,preserve_unchanged=False)
+        for row in plan.chosen:
+            verdict=plan.verdicts[row['id']];category,value=plan.values[row['id']]
+            before,written=write_change(db,row,import_id,missing,user_id,now,preserve_unchanged=False,after=value,category=category)
             settle_change(db,row,import_id,verdict.followup)
-            decision(db,row,'auto_apply',AUTO_REASON,user_id,{'before':before,'applied':value,'import_id':import_id,
+            decision(db,row,'auto_apply',AUTO_REASON,user_id,{'before':before,'applied':written,'import_id':import_id,
                 'missing_columns':missing,'confirmed':bool(confirmed),'followup':verdict.followup,
                 'reasons':list(verdict.reasons),'notices':list(verdict.notices)})
-            applied[row['category']]+=1
+            applied[category]+=1
             followups+=verdict.followup==sap_rules.FOLLOWUP_OPEN
+        keep_values(db,plan)
+        for row in plan.exits:
+            before,after=mark_inactive(db,row['person_number'],user_id,now)
+            db.execute("UPDATE hr_sap_changes SET data_status='applied',followup_status='none',revision=revision+1 WHERE id=?",(row['id'],))
+            decision(db,row,'auto_deactivate',AUTO_EXIT_REASON,user_id,{'before':before,'after':after,'batch_id':batch['id'],
+                'import_id':import_id,'reasons':list(plan.verdicts[row['id']].reasons),'exit_date_inferred':False})
         close_import(db,import_id)
         result=ClearResult('applied',applied=applied,followups=followups,held=held,notices=notices,
-            import_id=import_id,stop=stop.codes if stop else (),recompared=recompared)
+            import_id=import_id,stop=stop.codes if stop else (),recompared=recompared,exited=len(plan.exits))
         store_result(db,batch,result)
         db.commit()
-        logger.info('SAP takeover: import %s, %s rows applied, %s held',import_id,len(chosen),sum(held.values()))
+        logger.info('SAP takeover: import %s, %s rows applied, %s marked as left, %s held',import_id,len(plan.chosen),len(plan.exits),sum(held.values()))
         return result
     except Exception:db.rollback();raise

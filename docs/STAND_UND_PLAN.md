@@ -533,9 +533,9 @@ verschiedene Personen, ist die Person nicht eindeutig.
       fehlender Personen und Einzelentscheid mit Begründung. «Verlauf und Suche» ist reine Auskunft,
       die Personenseite zeigt nur Vorher/Nachher und den Verlauf. Ein Führungswechsel ohne Vorschlag
       wird in seiner Gruppe entschieden («Gespräche bleiben, wie sie sind» oder offen lassen).
-- [ ] Service-Reste der alten Handwege entfernen (`sap_staging.apply`, `deactivate_missing`, `resolve`,
-      `changes`, `change_query`, `context_token`, `impacts`, `planning_views.sap_progress`) und die Tests,
-      die sie noch als Gerüst benutzen, auf Upload und Gruppenentscheid umstellen.
+- [x] Service-Reste der alten Handwege entfernt (`sap_staging.apply`, `deactivate_missing`, `resolve`,
+      `changes`, `change_query`, `context_token`, `impacts`, `planning_views.sap_progress`); die Tests,
+      die sie noch als Gerüst benutzten, laufen über Upload und Gruppenentscheid.
 
 ### Phase 4 – Versand ohne Einzelprüfung
 

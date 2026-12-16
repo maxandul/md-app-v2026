@@ -11,7 +11,7 @@ from tests.test_word_dispatch import FakeOutlook
 from tests.e2_pdf_factory import form_pdf
 from webapp.services import case_requirements as work, part_responsibilities as parts
 from webapp.services import word_pdf_imports as pdfs, word_dispatch, word_packages, person_corrections
-from webapp.services import reminders, hr_views, hr_workflow, part_queries, sap_staging, return_review
+from webapp.services import reminders, hr_views, hr_workflow, part_queries, return_review
 
 
 class CaseRequirementsTest(unittest.TestCase):
@@ -21,6 +21,7 @@ class CaseRequirementsTest(unittest.TestCase):
     preview=sap_fixtures.SapStagingTest.preview
     row=sap_fixtures.SapStagingTest.row
     changed=sap_fixtures.SapStagingTest.changed
+    take_over=sap_fixtures.SapStagingTest.take_over
 
     def proposal(self,**changes):
         value=dict(action='waive',reason='Austritt nach Jahresversand; Folgejahr-Ausblick entfällt',effective_date=date.today().isoformat())
@@ -95,8 +96,8 @@ class CaseRequirementsTest(unittest.TestCase):
     def test_sap_import_preserves_individual_decision(self):
         self.decide()
         batch=self.changed(value='Neue OE nach Fallentscheid')
-        row=self.row(batch)
-        sap_staging.apply(self.db,{row['id']:row['revision']},reason='Fiktiven neuen SAP-Stand geprüft')
+        self.assertIsNotNone(self.take_over(batch))
+        self.assertEqual(self.row(batch)['data_status'],'applied')
         part=parts.resolve(self.db,self.case_id,'outlook')
         self.assertFalse(part['required'])
         self.assertEqual(work.override(self.db,part['obligation_id'])['mode'],'waived')

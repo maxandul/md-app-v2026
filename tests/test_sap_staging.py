@@ -12,6 +12,7 @@ from tests import test_word_packages as old_fixtures
 from tests import test_word_pdf_imports as pdf_fixtures
 from webapp.db import init_db
 from webapp.services import sap_staging as sap,part_responsibilities as parts,dialog_events,cycles,word_packages,word_dispatch
+from webapp.services import sap_actions as actions
 from webapp.services import word_pdf_imports as pdfs
 from webapp.services.cockpit import cockpit_overview
 
@@ -33,8 +34,9 @@ class SapStagingTest(unittest.TestCase):
         frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113',field]=value
         return self.preview(frame,name)
 
-    def apply(self,batch,pns=('111113',)):
-        return sap.apply(self.db,{self.row(batch,pn)['id']:self.row(batch,pn)['revision'] for pn in pns},reason='Originalexport und Auswirkungen an der Person geprüft')
+    def take_over(self,batch,*,confirmed=False):
+        """The takeover of the upload (``apply_clear``); returns the import id, or None when nothing was written."""
+        return sap.apply_clear(self.db,batch,confirmed=confirmed).import_id
 
     def sent(self):
         """A sent package of another case: the cycle no longer follows the master data by itself (``cycle_follow``)."""
@@ -81,20 +83,28 @@ class SapStagingTest(unittest.TestCase):
     def test_old_incomplete_preview_requires_refresh_and_keeps_existing_salutation(self):
         with self.db:self.db.execute("UPDATE employees SET salutation='frau' WHERE pn='111113'")
         before=sap.snapshot(self.db,'111113')
+        # One real change, so that the takeover writes and checks the source at all.
         incomplete=self.frame().drop(columns=['Anredeschlüssel'])
+        incomplete.loc[incomplete['ID_NO_ZERO'].astype(str)=='111113','OE Bez.']='Neue OE'
         path=self.root/'old-incomplete.xlsx';incomplete.to_excel(path,index=False)
         batch=sap.stage(self.db,path,original_filename=path.name)
         # Emulate the saved state of an old preview that lacked column metadata.
         summary=json.loads(self.db.execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(batch,)).fetchone()[0])
         summary.pop('column_policy');summary.pop('missing_columns')
         with self.db:self.db.execute('UPDATE hr_sap_batches SET summary_json=? WHERE id=?',(json.dumps(summary),batch))
-        with self.assertRaisesRegex(ValueError,'erneut hochladen'):self.apply(batch)
+        with self.assertRaisesRegex(ValueError,'erneut hochladen'):self.take_over(batch)
+        self.assertEqual(sap.snapshot(self.db,'111113'),before)
         self.assertEqual(sap.stage(self.db,path,original_filename=path.name),batch)
         row=self.row(batch)
         self.assertEqual(json.loads(row['after_json'])['person']['salutation'],'frau')
-        with self.assertRaisesRegex(ValueError,'ausdrücklich bestätigen'):self.apply(batch)
-        sap.apply(self.db,{row['id']:row['revision']},reason='Fehlende Spalte geprüft',allow_missing_columns=True)
+        # The missing column waits for the one confirmation of the file.
+        result=sap.apply_clear(self.db,batch)
+        self.assertEqual((result.outcome,result.stop),('stopped',('missing_columns',)))
         self.assertEqual(sap.snapshot(self.db,'111113'),before)
+        self.take_over(batch,confirmed=True)
+        after=sap.snapshot(self.db,'111113')
+        self.assertEqual(after['person'],before['person'])
+        self.assertEqual(after['employments'][0]['org_unit'],'Neue OE')
 
     def test_empty_salutation_changes_only_people_with_existing_value(self):
         with self.db:self.db.execute("UPDATE employees SET salutation='frau' WHERE pn='111113'")
@@ -105,11 +115,14 @@ class SapStagingTest(unittest.TestCase):
 
     def test_partial_application_preserves_missing_people_cases_and_history(self):
         self.sent()
-        frame=self.frame();frame=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();frame['OE Bez.']='Neue OE'
+        # A new OE and a new entry date: the date is a structural change, so a follow-up opens (``sap_rules``).
+        frame=self.frame();frame=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();frame['OE Bez.']='Neue OE';frame['Eintritt']='2020-05-04'
         cases=[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')]
         active=[tuple(r) for r in self.db.execute("SELECT pn,active FROM employees WHERE pn<>'111113'")]
         old=parts.resolve(self.db,self.case_id)
-        batch=self.preview(frame);imported=self.apply(batch)
+        # Everyone else is missing from the file: the takeover waits for the one confirmation.
+        batch=self.preview(frame);self.assertIsNone(self.take_over(batch))
+        imported=self.take_over(batch,confirmed=True)
         self.assertIsNotNone(imported);self.assertEqual(self.db.execute("SELECT org_unit FROM employees WHERE pn='111113'").fetchone()[0],'Neue OE')
         self.assertEqual(cases,[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')])
         self.assertEqual(active,[tuple(r) for r in self.db.execute("SELECT pn,active FROM employees WHERE pn<>'111113'")])
@@ -121,9 +134,9 @@ class SapStagingTest(unittest.TestCase):
         self.assertEqual(cases,[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')])
         self.assertIn('kein vollständiger',self.db.execute('SELECT warnings_json FROM sap_imports WHERE id=?',(imported,)).fetchone()[0].lower())
 
-    def test_hand_path_lets_a_cycle_without_dispatch_follow(self):
+    def test_takeover_lets_a_cycle_without_dispatch_follow(self):
         old=self.db.execute('SELECT manager_pn FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0]
-        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');self.apply(batch)
+        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');self.take_over(batch)
         self.assertNotEqual(old,'111114')
         self.assertEqual(self.db.execute('SELECT active FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0],0)
         active=self.db.execute("SELECT manager_pn FROM dialog_cases WHERE employee_pn='111113' AND active=1 AND cycle_id=?",(self.cycle_id,)).fetchall()
@@ -134,7 +147,7 @@ class SapStagingTest(unittest.TestCase):
     def test_manual_responsibility_survives_sap_manager_change_without_false_dates(self):
         parts.assign(self.db,self.case_id,kind='review',manager_pn='111114',form_org_source='manager',period_start='2025-01-01',period_end='2025-08-31',expected_revision=0,reason='Bisherige Führungskraft bleibt für Rückblick zuständig')
         original=dict(self.db.execute('SELECT * FROM hr_part_responsibilities').fetchone())
-        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');imported=self.apply(batch)
+        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');imported=self.take_over(batch)
         self.assertEqual(original,dict(self.db.execute('SELECT * FROM hr_part_responsibilities WHERE obligation_id=?',(original['obligation_id'],)).fetchone()))
         dates=self.db.execute('SELECT valid_from,valid_to FROM manager_assignments WHERE sap_import_id=?',(imported,)).fetchall()
         self.assertTrue(dates);self.assertTrue(all(tuple(r)==('','') for r in dates))
@@ -142,19 +155,22 @@ class SapStagingTest(unittest.TestCase):
 
     def test_conflicting_manager_and_dates_cannot_be_applied_but_other_people_can(self):
         frame=self.frame();copy=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();copy['Dir. Vorgesetzter (PN)']='111114'
+        frame.loc[frame['ID_NO_ZERO'].astype(str)=='111115','OE Bez.']='Neue OE'
         frame=pd.concat([frame,copy],ignore_index=True);batch=self.preview(frame)
         self.assertEqual(self.row(batch)['category'],'conflict')
-        with self.assertRaisesRegex(ValueError,'widersprüchlichen'):self.apply(batch)
         before=self.db.execute("SELECT * FROM employees WHERE pn='111113'").fetchone()
-        self.apply(batch,('111115',))
+        self.assertIsNotNone(self.take_over(batch))
+        self.assertEqual(self.row(batch)['data_status'],'pending')
+        self.assertEqual(self.row(batch,'111115')['data_status'],'applied')
+        self.assertEqual(self.db.execute("SELECT org_unit FROM employees WHERE pn='111115'").fetchone()[0],'Neue OE')
         self.assertEqual(tuple(before),tuple(self.db.execute("SELECT * FROM employees WHERE pn='111113'").fetchone()))
         next_batch=self.changed(field='Eintritt',value='kein Datum',name='invalid.xlsx')
         self.assertEqual(self.row(next_batch)['category'],'conflict')
 
     def test_missing_assignment_is_retained_during_other_changes(self):
         frame=self.frame();copy=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();copy['Ans.']='2';copy['OE Bez.']='Zweite OE'
-        batch=self.preview(pd.concat([frame,copy],ignore_index=True));self.apply(batch)
-        second=self.changed(name='second.xlsx');self.apply(second)
+        batch=self.preview(pd.concat([frame,copy],ignore_index=True));self.take_over(batch)
+        second=self.changed(name='second.xlsx');self.take_over(second)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM employment_assignments WHERE person_number='111113'").fetchone()[0],2)
         self.assertEqual(sap.snapshot(self.db,'111113')['employments'][1]['org_unit'],'Zweite OE')
 
@@ -165,26 +181,31 @@ class SapStagingTest(unittest.TestCase):
                 batch=self.changed(field='Eintritt',value=value,name=f'numeric-date-{index}.xlsx')
                 self.assertEqual(self.row(batch)['category'],'conflict')
                 self.assertIn('Ungültiges Datum: Eintritt',self.row(batch)['issues_json'])
-                with self.assertRaisesRegex(ValueError,'widersprüchlichen'):self.apply(batch)
+                self.take_over(batch)
+                self.assertEqual(self.row(batch)['data_status'],'pending')
                 self.assertEqual(sap.snapshot(self.db,'111113'),before)
         batch=self.changed(field='Eintritt',value=pd.Timestamp('2025-03-01'),name='calendar-date.xlsx')
         self.assertEqual(self.row(batch)['category'],'changed')
-        self.apply(batch)
+        self.take_over(batch)
         self.assertEqual(sap.snapshot(self.db,'111113')['employments'][0]['entry_date'],'2025-03-01')
 
-    def test_stale_comparison_requires_explicit_refresh_and_audits_prior_basis(self):
+    def test_stale_comparison_is_compared_afresh_and_audits_prior_basis(self):
         self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();row=self.row(batch)
         with self.db:self.db.execute("UPDATE employees SET email='changed@example.invalid' WHERE pn='111113'")
-        with self.assertRaisesRegex(ValueError,'veraltet'):self.apply(batch)
-        sap.resolve(self.db,row['id'],revision=0,action='recompare',reason='Neuen Vergleichsstand am Original geprüft',token=sap.context_token(self.db,'111113'))
-        self.assertEqual(self.row(batch)['revision'],1);self.apply(batch)
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_sap_decisions WHERE change_id=?',(row['id'],)).fetchone()[0],2)
+        current=sap.snapshot(self.db,'111113')
+        result=sap.apply_clear(self.db,batch)
+        self.assertEqual((result.outcome,result.recompared),('applied',1))
+        decisions=self.db.execute('SELECT action,details_json FROM hr_sap_decisions WHERE change_id=? ORDER BY id',(row['id'],)).fetchall()
+        self.assertEqual([d['action'] for d in decisions],['auto_recompare','auto_apply'])
+        audit=json.loads(decisions[0]['details_json'])
+        self.assertEqual((audit['before'],audit['current']),(json.loads(row['before_json']),current))
+        self.assertEqual(json.loads(decisions[1]['details_json'])['before'],current)
 
     def test_transaction_failure_keeps_all_selected_people_unmodified(self):
         batch=self.changed();before=sap.snapshot(self.db,'111113')
         with patch('webapp.services.sap_staging.write_person',side_effect=OSError('Test: nicht gespeichert')):
-            with self.assertRaises(OSError):self.apply(batch)
+            with self.assertRaises(OSError):self.take_over(batch)
         self.assertEqual(sap.snapshot(self.db,'111113'),before)
         self.assertEqual(self.row(batch)['data_status'],'pending')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_part_responsibilities').fetchone()[0],0)
@@ -192,35 +213,32 @@ class SapStagingTest(unittest.TestCase):
 
     def test_repeated_application_and_unchanged_manual_difference_create_no_duplicate_work(self):
         self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        batch=self.changed();self.apply(batch);count=self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0]
-        self.assertIsNone(self.apply(batch));self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0],count)
-        frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','OE Bez.']='Neue OE';frame['Unverwendete Exportnotiz']='anderer Dateicontainer'
+        # A manager change opens a follow-up (``sap_rules``); a new OE alone would not.
+        batch=self.changed(field='Dir. Vorgesetzter (PN)',value='111114');self.take_over(batch)
+        self.assertEqual(self.row(batch)['followup_status'],'open')
+        count=self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0]
+        self.assertIsNone(self.take_over(batch));self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0],count)
+        frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','Dir. Vorgesetzter (PN)']='111114';frame['Unverwendete Exportnotiz']='anderer Dateicontainer'
         next_batch=self.preview(frame,'repeated.xlsx')
         self.assertEqual(next_batch,batch)
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111115','OE Bez.']='Weitere Änderung'
         next_batch=self.preview(frame,'other-person.xlsx')
         self.assertEqual(self.row(next_batch)['category'],'unchanged')
-        self.apply(next_batch)
+        self.take_over(next_batch)
+        self.assertEqual(self.row(next_batch)['data_status'],'applied')
         # The still-open earlier consequence remains visible; unchanged input
         # must neither duplicate nor silently close that work.
         self.assertEqual(self.row(batch)['followup_status'],'open')
         self.assertIsNone(self.row(batch)['superseded_by'])
 
-    def test_followup_closure_detects_intervening_part_change(self):
-        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        batch=self.changed();self.apply(batch);row=self.row(batch);token=sap.context_token(self.db,'111113')
-        part=parts.resolve(self.db,self.case_id,'outlook')
-        parts.assign(self.db,self.case_id,kind='outlook',manager_pn='111114',form_org_source='employee',period_start=part['period_start'],period_end=part['period_end'],expected_revision=part['responsibility_revision'],reason='Neue Zuständigkeit bewusst festgelegt')
-        with self.assertRaisesRegex(ValueError,'Dialogstand'):sap.resolve(self.db,row['id'],revision=row['revision'],action='followup_done',reason='Alle Auswirkungen nochmals geprüft',token=token)
-        sap.resolve(self.db,row['id'],revision=row['revision'],action='followup_done',reason='Ausblick neu zugewiesen; Rückblick bleibt bestehen',token=sap.context_token(self.db,'111113'))
-        self.assertEqual(self.row(batch)['followup_status'],'done')
-
     def test_missing_person_retention_is_audited_and_not_an_exit(self):
         frame=self.frame();frame=frame[frame['ID_NO_ZERO'].astype(str)!='111113'];batch=self.preview(frame);row=self.row(batch)
         self.assertEqual(row['category'],'missing')
-        sap.resolve(self.db,row['id'],revision=0,action='retain',reason='Person fehlt wegen eingeschränktem Exportumfang',token=sap.context_token(self.db,'111113'))
+        result=actions.decide(self.db,'missing',[actions.Entry(row['id'],row['revision'],'stay')])
+        self.assertEqual(result.decided,1)
         self.assertEqual(self.db.execute("SELECT active FROM employees WHERE pn='111113'").fetchone()[0],1)
         self.assertEqual(self.row(batch)['data_status'],'retained')
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM hr_sap_decisions WHERE change_id=? AND action='missing_stay'",(row['id'],)).fetchone()[0],1)
 
     def test_manual_dialog_after_closed_campaign_is_operational_and_repeat_safe(self):
         with self.db:self.db.execute("UPDATE cycles SET status='abgeschlossen' WHERE id=?",(self.cycle_id,))
@@ -277,7 +295,7 @@ class SapStagingTest(unittest.TestCase):
 
     def test_original_change_blocks_application(self):
         batch=self.changed();(self.root/'changed.xlsx').write_bytes(b'changed after preview')
-        with self.assertRaisesRegex(ValueError,'Originalexport'):self.apply(batch)
+        with self.assertRaisesRegex(ValueError,'Originalexport'):self.take_over(batch)
         self.assertEqual(self.row(batch)['data_status'],'pending')
 
     def test_exact_reupload_restores_missing_original_without_duplicate(self):
@@ -285,18 +303,17 @@ class SapStagingTest(unittest.TestCase):
         restored=self.root/'restored.xlsx';restored.write_bytes(contents)
         self.assertEqual(sap.stage(self.db,restored,original_filename='restored.xlsx'),batch)
         self.assertEqual(self.db.execute('SELECT stored_path FROM hr_sap_batches WHERE id=?',(batch,)).fetchone()[0],str(restored.resolve()))
-        self.apply(batch)
+        self.assertIsNotNone(self.take_over(batch))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='sap_original_restored'").fetchone()[0],1)
 
     def test_conflicting_org_units_are_not_silently_reduced_to_first_row(self):
         frame=self.frame();copy=frame[frame['ID_NO_ZERO'].astype(str)=='111113'].copy();copy['OE Bez.']='Widersprechende OE'
         batch=self.preview(pd.concat([frame,copy],ignore_index=True))
         self.assertEqual(self.row(batch)['category'],'conflict')
-        with self.assertRaises(ValueError):self.apply(batch)
-
-    def test_manager_change_preview_includes_affected_employee_dialogs(self):
-        ids={r['case_id'] for r in sap.impacts(self.db,'111116')}
-        self.assertIn(self.case_id,ids)
+        before=sap.snapshot(self.db,'111113')
+        self.take_over(batch)
+        self.assertEqual(self.row(batch)['data_status'],'pending')
+        self.assertEqual(sap.snapshot(self.db,'111113'),before)
 
     def test_years_and_manual_submission_are_visible_without_reopening(self):
         with self.db:self.db.execute("UPDATE cycles SET status='abgeschlossen' WHERE id=?",(self.cycle_id,))

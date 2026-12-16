@@ -220,53 +220,9 @@ def stage(db,path,*,original_filename,user_id=None):
     except Exception:db.rollback();raise
 
 
-APPLICABLE = "superseded_by IS NULL AND data_status='pending' AND category IN ('new','changed','unchanged')"
-
-
-def change_query(batch_id=None,*,q='',state='open'):
-    where=['1'];params=[]
-    if batch_id is not None:where.append('batch_id=?');params.append(batch_id)
-    if q:where.append("first_name||' '||last_name||' '||person_number LIKE ?");params.append('%'+q+'%')
-    if state=='followup':where.extend(['superseded_by IS NULL',"data_status='applied' AND followup_status='open'"])
-    elif state=='data':where.extend(['superseded_by IS NULL',"data_status='pending' AND category<>'unchanged'"])
-    elif state=='open':where.extend(['superseded_by IS NULL',"((data_status='pending' AND category<>'unchanged') OR followup_status='open')"])
-    elif state in ('new','changed','missing','conflict','unchanged','excluded'):where.append('category=?');params.append(state)
-    return ' FROM hr_sap_changes WHERE '+' AND '.join(where),params
-
-
-def changes(db,batch_id=None,*,q='',state='open',page=1,page_size=25):
-    base,params=change_query(batch_id,q=q,state=state)
-    total=db.execute('SELECT COUNT(*)'+base,params).fetchone()[0]
-    pages=max(1,(total+page_size-1)//page_size);page=max(1,min(page,pages))
-    rows=[dict(r) for r in db.execute('SELECT *'+base+' ORDER BY last_name,first_name,id LIMIT ? OFFSET ?',[*params,page_size,(page-1)*page_size])]
-    for row in rows:
-        row['after']=json.loads(row['after_json']);row['before']=json.loads(row['before_json'])
-    selectable=db.execute('SELECT COUNT(*)'+base+' AND '+APPLICABLE,params).fetchone()[0]
-    return dict(rows=rows,total=total,page=page,pages=pages,selectable=selectable)
-
-
 def decision(db,row,action,reason,user_id,details):
     db.execute('INSERT INTO hr_sap_decisions(change_id,action,reason,details_json,user_id,created_at) VALUES (?,?,?,?,?,?)',
         (row['id'],action,reason,encode(details),user_id,stamp()))
-
-
-def impacts(db,pn):
-    from .part_responsibilities import case_parts
-    result=[]
-    for case in db.execute('''SELECT dc.* FROM dialog_cases dc WHERE dc.employee_pn=? OR dc.manager_pn=?
-        OR EXISTS(SELECT 1 FROM hr_resolved_obligations o WHERE o.case_id=dc.case_id AND o.manager_pn=?) ORDER BY dc.id''',(pn,pn,pn)):
-        item=dict(case);item['parts']=case_parts(db,case['case_id'])
-        item['documents']=[dict(r) for r in db.execute('SELECT id,document_kind,manager_pn,received_at,handoff_status,is_current FROM official_documents WHERE case_id=? ORDER BY id',(case['case_id'],))]
-        item['outputs']=[dict(r) for r in db.execute('''SELECT id,created_at,status,recipient_email FROM word_person_corrections WHERE case_id=? ORDER BY id''',(case['case_id'],))]
-        item['packages']=[dict(r) for r in db.execute('''SELECT DISTINCT p.id,p.created_at,d.status FROM word_dispatch_packages p
-            JOIN json_each(p.manifest_json,'$.documents') j LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
-            WHERE json_extract(j.value,'$.case_id')=? ORDER BY p.id''',(case['case_id'],))]
-        result.append(item)
-    return result
-
-
-def context_token(db,pn):
-    return hashlib.sha256(encode({'master':snapshot(db,pn),'impacts':impacts(db,pn)}).encode()).hexdigest()
 
 
 def preserve_parts(db,pn,user_id):
@@ -308,8 +264,11 @@ def write_person(db,pn,value,import_id,now):
                 VALUES (?,?,'sap',?,'','',1,'Im SAP-Export beobachtet; Wirksamkeitszeitraum unbekannt',?,?)''',(eid,manager,import_id,now,now))
 
 
-def check_source(batch,*,allow_missing_columns):
-    """The stored original is intact; returns its missing columns and the batch summary."""
+def check_source(batch):
+    """The stored original is intact; returns its missing columns and the batch summary.
+
+    Missing columns are confirmed with the whole file (``sap_rules.STOP_MISSING_COLUMNS``).
+    """
     source=Path(batch['stored_path'])
     if not source.is_file() or legacy.file_sha256(source)!=batch['sha256']:
         raise ValueError('Der Originalexport fehlt oder wurde verändert. Vor Übernahme die Quelle klären.')
@@ -318,8 +277,6 @@ def check_source(batch,*,allow_missing_columns):
     summary=json.loads(batch['summary_json'])
     if missing and summary.get('column_policy')!=2:
         raise ValueError('Diese ältere Vorschau berücksichtigt fehlende Spalten noch nicht. Bitte dieselbe Datei erneut hochladen und die aktualisierte Vorschau prüfen.')
-    if missing and not allow_missing_columns:
-        raise ValueError('Fehlende Spalten: '+', '.join(missing)+'. Bitte die Übernahme mit unveränderten Bestandswerten ausdrücklich bestätigen.')
     return missing,summary
 
 
@@ -339,7 +296,7 @@ def open_import(db,batch,summary,rows,*,label,note,now):
     return import_id
 
 
-def write_change(db,row,import_id,missing,user_id,now,*,preserve_unchanged=True,after=None,category=None):
+def write_change(db,row,import_id,missing,user_id,now,*,after=None,category=None):
     """Write one row into the master data; returns the prior and the written value.
 
     ``after`` and ``category`` replace the stored proposal where the takeover
@@ -350,8 +307,8 @@ def write_change(db,row,import_id,missing,user_id,now,*,preserve_unchanged=True,
     if before:
         known={e['assignment_number'] for e in value['employments']}
         value['employments'].extend(e for e in before['employments'] if e['assignment_number'] not in known)
-        # An unchanged row changes no field a part reads; freezing its parts is then optional.
-        if preserve_unchanged or (category or row['category'])!='unchanged':preserve_parts(db,pn,user_id)
+        # An unchanged row changes no field a part reads; its parts need no freezing.
+        if (category or row['category'])!='unchanged':preserve_parts(db,pn,user_id)
     write_person(db,pn,value,import_id,now)
     db.execute('INSERT INTO hr_sap_observations(sap_import_id,person_number,snapshot_json,created_at) VALUES (?,?,?,?) ON CONFLICT(sap_import_id,person_number) DO UPDATE SET snapshot_json=excluded.snapshot_json',(import_id,pn,encode(snapshot(db,pn)),now))
     return before,value
@@ -367,81 +324,6 @@ def settle_change(db,row,import_id,followup):
 
 def close_import(db,import_id):
     db.execute('UPDATE sap_imports SET employee_count=(SELECT COUNT(*) FROM employees),reporting_line_count=(SELECT COUNT(*) FROM reporting_lines WHERE sap_import_id=?) WHERE id=?',(import_id,import_id))
-
-
-@serialized_goal_delivery
-def apply(db,selection,*,reason,user_id=None,allow_missing_columns=False,keep_dialogs=False,review_contexts=None):
-    """One transaction for selected person groups; reject stale/conflicting rows."""
-    if not selection:raise ValueError('Bitte Personen auswählen.')
-    db.execute('BEGIN IMMEDIATE')
-    try:
-        rows=[]
-        for change_id,revision in selection.items():
-            row=db.execute('SELECT * FROM hr_sap_changes WHERE id=?',(change_id,)).fetchone()
-            if not row or row['revision']!=revision or row['superseded_by']:raise ValueError('Die Auswahl ist inzwischen geändert. Bitte neu prüfen.')
-            if row['data_status']=='applied':continue
-            if row['data_status']!='pending' or row['category'] not in ('new','changed','unchanged'):raise ValueError('Die Auswahl enthält einen fehlenden oder widersprüchlichen Datensatz. Zulässige Personen separat auswählen.')
-            if encode(snapshot(db,row['person_number']))!=row['before_json']:raise ValueError('Der Vergleichsstand ist veraltet. Bitte die betroffene Person erneut vergleichen.')
-            from .sap_views import structural_change
-            if keep_dialogs and row['category']=='changed' and not structural_change(json.loads(row['before_json']),json.loads(row['after_json'])):
-                if (review_contexts or {}).get(change_id)!=context_token(db,row['person_number']):
-                    raise ValueError('Der Gesprächsstand für die Sammelbestätigung wurde inzwischen geändert oder noch nicht geprüft. Bitte die Auswahl erneut prüfen.')
-            rows.append(row)
-        if not rows:db.rollback();return None
-        if len({r['batch_id'] for r in rows})!=1:raise ValueError('Bitte nur Personen desselben Exports gemeinsam übernehmen.')
-        batch=db.execute('SELECT * FROM hr_sap_batches WHERE id=?',(rows[0]['batch_id'],)).fetchone()
-        missing,summary=check_source(batch,allow_missing_columns=allow_missing_columns)
-        now=stamp()
-        import_id=open_import(db,batch,summary,rows,label=f"Geprüfte Auswahl ({len(rows)} Personen): ",now=now,
-            note='Ausgewählte Daten übernommen; zurückgehaltene und fehlende Einträge bleiben separat offen. Kein vollständiger SAP-Gesamtabgleich.')
-        for row in rows:
-            before,value=write_change(db,row,import_id,missing,user_id,now)
-            from .sap_views import structural_change
-            reviewed=bool(keep_dialogs and not structural_change(before,json.loads(row['after_json'])))
-            followup='none' if row['category']=='unchanged' else 'done' if reviewed else 'open'
-            settle_change(db,row,import_id,followup)
-            decision(db,row,'apply',reason,user_id,{'before':before,'applied':value,'import_id':import_id,'missing_columns':missing,'allow_missing_columns':bool(allow_missing_columns)})
-            if reviewed and row['category']!='unchanged':
-                decision(db,row,'followup_done','Sammelprüfung: bestehende Gespräche und Formulare bleiben passend; keine weitere Folgearbeit.',user_id,
-                    {'before':before,'applied':value,'import_id':import_id,'explicit_batch_review':True})
-        close_import(db,import_id)
-        follow_cycles(db,user_id)
-        db.commit();return import_id
-    except Exception:db.rollback();raise
-
-
-@serialized_goal_delivery
-def deactivate_missing(db,selection,*,contexts,checked,reason,user_id=None):
-    """Explicit selected absence decisions; never infer an exit date or remove history."""
-    if not selection or not checked or not reason.strip():
-        raise ValueError('Bitte Personen auswählen, den Exportumfang und die Inaktivsetzung bestätigen und eine Begründung angeben.')
-    db.execute('BEGIN IMMEDIATE')
-    try:
-        rows=[]
-        for key,revision in selection.items():
-            row=db.execute('SELECT * FROM hr_sap_changes WHERE id=?',(key,)).fetchone()
-            if not row or row['revision']!=revision or row['superseded_by'] or row['data_status']!='pending' or row['category']!='missing':
-                raise ValueError('Die Auswahl enthält inzwischen geänderte oder nicht fehlende Personen. Bitte neu prüfen.')
-            before=snapshot(db,row['person_number'])
-            if not before or not before['active'] or encode(before)!=row['before_json'] or contexts.get(key)!=context_token(db,row['person_number']):
-                raise ValueError('Stammdaten oder Gesprächsstand wurden inzwischen geändert. Bitte neu prüfen.')
-            rows.append(row)
-        if len({r['batch_id'] for r in rows})!=1:raise ValueError('Bitte Personen eines einzelnen Exports auswählen.')
-        batch=db.execute('SELECT * FROM hr_sap_batches WHERE id=?',(rows[0]['batch_id'],)).fetchone()
-        path=Path(batch['stored_path'])
-        if not path.is_file() or legacy.file_sha256(path)!=batch['sha256']:
-            raise ValueError('Der Originalexport fehlt oder wurde verändert. Bitte die Quelle klären.')
-        now=stamp()
-        for row in rows:
-            pn=row['person_number']
-            before,after=mark_inactive(db,pn,user_id,now)
-            followup='open' if impacts(db,pn) else 'none'
-            db.execute("UPDATE hr_sap_changes SET data_status='applied',followup_status=?,revision=revision+1 WHERE id=?",(followup,row['id']))
-            decision(db,row,'deactivate_missing',reason,user_id,{'before':before,'after':after,
-                'batch_id':batch['id'],'absence_confirmed_at':now,'exit_date_inferred':False})
-        follow_cycles(db,user_id)
-        db.commit();return len(rows)
-    except Exception:db.rollback();raise
 
 
 def mark_inactive(db,pn,user_id,now):
@@ -470,25 +352,6 @@ def recompare(db,row,missing):
     db.execute('UPDATE hr_sap_changes SET before_json=?,after_json=?,issues_json=?,category=?,revision=revision+1 WHERE id=?',
         (encode(current),encode(after),encode(issues),category,row['id']))
     return current
-
-
-def resolve(db,change_id,*,revision,action,reason,token,user_id=None):
-    db.execute('BEGIN IMMEDIATE')
-    try:
-        row=db.execute('SELECT * FROM hr_sap_changes WHERE id=?',(change_id,)).fetchone()
-        if not row or row['revision']!=revision or row['superseded_by']:raise ValueError('Der Abgleich wurde inzwischen geändert. Bitte neu laden.')
-        if token!=context_token(db,row['person_number']):raise ValueError('Stammdaten oder Dialogstand inzwischen geändert. Bitte neu prüfen.')
-        if action=='recompare' and row['data_status']=='pending':
-            batch=db.execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(row['batch_id'],)).fetchone()
-            recompare(db,row,json.loads(batch['summary_json']).get('missing_columns',[]))
-        elif action=='retain' and row['data_status']=='pending':
-            db.execute("UPDATE hr_sap_changes SET data_status='retained',revision=revision+1 WHERE id=?",(change_id,))
-        elif action=='followup_done' and row['data_status']=='applied' and row['followup_status']=='open':
-            db.execute("UPDATE hr_sap_changes SET followup_status='done',revision=revision+1 WHERE id=?",(change_id,))
-        else:raise ValueError('Diese Entscheidung passt nicht zum aktuellen Bearbeitungsstand.')
-        decision(db,row,action,reason,user_id,{'before':json.loads(row['before_json']),'current':snapshot(db,row['person_number']),'context':token})
-        db.commit()
-    except Exception:db.rollback();raise
 
 
 # --- Automatic takeover --------------------------------------------------------------------------
@@ -730,7 +593,7 @@ def apply_clear(db,batch_id,*,user_id=None,confirmed=False,today=''):
             result=ClearResult('nothing',held=held,notices=notices,recompared=recompared,stop=stop.codes if stop else ())
             if (last_result(json.loads(batch['summary_json'])) or {}).get('outcome')!='applied':store_result(db,batch,result)
             db.commit();return result
-        missing,summary=check_source(batch,allow_missing_columns=True)
+        missing,summary=check_source(batch)
         stop=stop_check(db,batch,rows,missing)
         if stop and not confirmed:
             result=ClearResult('stopped',held=held,notices=notices,stop=stop.codes,stop_numbers=stop.numbers,recompared=recompared)
@@ -742,7 +605,7 @@ def apply_clear(db,batch_id,*,user_id=None,confirmed=False,today=''):
         applied={'unchanged':0,'changed':0,'new':0};followups=0
         for row in plan.chosen:
             verdict=plan.verdicts[row['id']];category,value=plan.values[row['id']]
-            before,written=write_change(db,row,import_id,missing,user_id,now,preserve_unchanged=False,after=value,category=category)
+            before,written=write_change(db,row,import_id,missing,user_id,now,after=value,category=category)
             settle_change(db,row,import_id,verdict.followup)
             decision(db,row,'auto_apply',AUTO_REASON,user_id,{'before':before,'applied':written,'import_id':import_id,
                 'missing_columns':missing,'confirmed':bool(confirmed),'followup':verdict.followup,

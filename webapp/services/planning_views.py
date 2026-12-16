@@ -2,17 +2,6 @@
 import json
 
 
-def sap_progress(db,batch_id=None):
-    where='superseded_by IS NULL';params=[]
-    if batch_id is not None:where+=' AND batch_id=?';params.append(batch_id)
-    return dict(db.execute('''SELECT COUNT(*) AS people,
-        COALESCE(SUM(data_status='pending' AND category<>'unchanged'),0) AS data_open,
-        COALESCE(SUM(data_status='applied'),0) AS applied,
-        COALESCE(SUM(data_status='applied' AND followup_status='open'),0) AS followup_open,
-        COALESCE(SUM(data_status='pending' AND category IN ('conflict','missing','excluded')),0) AS clarify
-        FROM hr_sap_changes WHERE '''+where,params).fetchone())
-
-
 def named_snapshots(db,rows):
     """Names in a preview reflect that export; never write manager assignments."""
     if not rows:return rows

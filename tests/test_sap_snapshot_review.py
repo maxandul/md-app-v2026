@@ -1,8 +1,8 @@
-"""Snapshot differences and explicitly selected absence decisions."""
+"""Snapshot differences and decisions on people missing from the export."""
 import json
 import unittest
 from tests import test_sap_staging as fixtures
-from webapp.services import sap_staging as sap, sap_views, cycles
+from webapp.services import sap_staging as sap, sap_actions as actions, sap_overview, sap_views, cycles
 
 
 class SapSnapshotReviewTest(unittest.TestCase):
@@ -12,17 +12,16 @@ class SapSnapshotReviewTest(unittest.TestCase):
     preview=fixtures.SapStagingTest.preview
     row=fixtures.SapStagingTest.row
     sent=fixtures.SapStagingTest.sent
+    take_over=fixtures.SapStagingTest.take_over
 
     def missing(self):
         frame=self.frame()
         return self.preview(frame[frame['ID_NO_ZERO'].astype(str)!='111113'])
 
-    def deactivate(self,batch,**updates):
+    def deactivate(self,batch):
+        """The group decision «left» for 111113 as the page posts it (``sap_actions.decide``)."""
         row=self.row(batch)
-        values=dict(selection={row['id']:row['revision']},contexts={row['id']:sap.context_token(self.db,'111113')},
-                    checked=True,reason='Exportumfang geprüft; Person gehört nicht mehr zum aktuellen Bestand')
-        values.update(updates)
-        return sap.deactivate_missing(self.db,**values)
+        return actions.decide(self.db,'missing',[actions.Entry(row['id'],row['revision'],'left')])
 
     def test_field_differences_visible_in_history_without_individual_navigation(self):
         frame=self.frame()
@@ -35,38 +34,26 @@ class SapSnapshotReviewTest(unittest.TestCase):
         self.assertIn('Noch nicht übernommen',page.text)
         self.assertEqual(self.db.execute("SELECT employment_degree FROM employees WHERE pn='111113'").fetchone()[0],'100')
 
-    def test_cosmetic_changes_can_close_followup_in_one_explicit_batch_confirmation(self):
-        frame=self.frame()
-        frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','OE Bez.']='Abteilung umbenannt'
-        batch=self.preview(frame);row=self.row(batch)
-        cases=[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')]
-        sap.apply(self.db,{row['id']:row['revision']},reason='',keep_dialogs=True,
-            review_contexts={row['id']:sap.context_token(self.db,'111113')})
-        self.assertEqual(self.row(batch)['followup_status'],'done')
-        self.assertEqual(cases,[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')])
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM hr_sap_decisions WHERE change_id=? AND action='followup_done'",(row['id'],)).fetchone()[0],1)
+    def test_cosmetic_changes_are_taken_over_without_followup_and_keep_the_dialogs(self):
+        self.sent()  # a cycle with a dispatch: nothing settles by following
+        for key,value in [('OE Bez.','Abteilung umbenannt'),('BsGrd',80)]:
+            with self.subTest(field=key):
+                frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113',key]=value
+                batch=self.preview(frame,key.replace(' ','_')+'.xlsx');row=self.row(batch)
+                cases=[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')]
+                self.assertIsNotNone(self.take_over(batch))
+                self.assertEqual((self.row(batch)['data_status'],self.row(batch)['followup_status']),('applied','none'))
+                self.assertEqual(cases,[tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases')])
+                audit=json.loads(self.db.execute("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='auto_apply'",(row['id'],)).fetchone()[0])
+                self.assertEqual((audit['followup'],audit['reasons']),('none',[]))
 
-    def test_without_batch_confirmation_cosmetic_followup_remains_open(self):
-        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','BsGrd']=80
-        batch=self.preview(frame);row=self.row(batch)
-        sap.apply(self.db,{row['id']:row['revision']},reason='Daten geprüft')
-        self.assertEqual(self.row(batch)['followup_status'],'open')
-
-    def test_cosmetic_batch_confirmation_requires_current_conversation_review(self):
-        frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','BsGrd']=80
-        batch=self.preview(frame);row=self.row(batch)
-        with self.assertRaisesRegex(ValueError,'Gesprächsstand'):
-            sap.apply(self.db,{row['id']:row['revision']},reason='Geprüft',keep_dialogs=True)
-        self.assertEqual(self.row(batch)['data_status'],'pending')
-
-    def test_manager_date_and_disappearing_assignment_cannot_be_bulk_closed(self):
+    def test_manager_date_and_disappearing_assignment_keep_a_followup_open(self):
         self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         for key,value in [('Dir. Vorgesetzter (PN)','111114'),('Austritt','2026-12-31')]:
             with self.subTest(field=key):
                 frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113',key]=value
-                batch=self.preview(frame,key.replace(' ','_')+'.xlsx');row=self.row(batch)
-                sap.apply(self.db,{row['id']:row['revision']},reason='Daten geprüft',keep_dialogs=True)
+                batch=self.preview(frame,key.replace(' ','_')+'.xlsx')
+                self.take_over(batch)
                 self.assertEqual(self.row(batch)['followup_status'],'open')
         before={'person':{},'active':1,'employments':[{'assignment_number':'1'},{'assignment_number':'2'}]}
         after={'person':{},'active':1,'employments':[{'assignment_number':'1'}]}
@@ -87,7 +74,7 @@ class SapSnapshotReviewTest(unittest.TestCase):
         tables=('dialog_cases','dialog_events','document_obligations','official_documents','word_dispatch_packages')
         preserved={t:[tuple(r) for r in self.db.execute('SELECT * FROM '+t)] for t in tables}
         other=sap.snapshot(self.db,'111115')
-        self.assertEqual(self.deactivate(batch),1)
+        self.assertEqual(self.deactivate(batch).decided,1)
         after=sap.snapshot(self.db,'111113')
         self.assertEqual(after['active'],0)
         self.assertTrue(all(e['active']==0 for e in after['employments']))
@@ -95,38 +82,30 @@ class SapSnapshotReviewTest(unittest.TestCase):
         for t in tables:self.assertEqual(preserved[t],[tuple(r) for r in self.db.execute('SELECT * FROM '+t)])
         self.assertEqual(sap.snapshot(self.db,'111115'),other)
         self.assertEqual(self.row(batch)['followup_status'],'open')
-        record=self.db.execute("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='deactivate_missing'",(self.row(batch)['id'],)).fetchone()[0]
+        record=self.db.execute("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='missing_left'",(self.row(batch)['id'],)).fetchone()[0]
         self.assertFalse(json.loads(record)['exit_date_inferred'])
         from webapp.db import init_db
         init_db(self.db)
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],0)
         page=self.client.get('/stammdaten/abgleich',query_string={'batch_id':batch,'kind':'missing'})
         self.assertIn('Fehlt in der Datei; als ausgetreten vermerkt.',page.text)
-        with self.assertRaises(ValueError):self.deactivate(batch)
+        self.assertEqual(self.deactivate(batch).stale,1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM hr_sap_decisions WHERE change_id=?",(self.row(batch)['id'],)).fetchone()[0],1)
 
-    def test_deactivation_requires_confirmation_current_snapshot_and_context(self):
-        batch=self.missing();row=self.row(batch)
-        with self.assertRaisesRegex(ValueError,'bestätigen'):self.deactivate(batch,checked=False)
-        with self.assertRaisesRegex(ValueError,'inzwischen geändert'):self.deactivate(batch,contexts={row['id']:'stale'})
+    def test_deactivation_requires_current_snapshot(self):
+        batch=self.missing()
         with self.db:self.db.execute("UPDATE employees SET salutation='frau' WHERE pn='111113'")
-        with self.assertRaisesRegex(ValueError,'inzwischen geändert'):self.deactivate(batch)
+        result=self.deactivate(batch)
+        self.assertEqual((result.decided,result.stale),(0,1))
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
+        self.assertEqual(self.row(batch)['data_status'],'pending')
 
     def test_changed_or_superseded_person_cannot_be_deactivated_as_missing(self):
         batch=self.missing()
         frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','OE Bez.']='Neue OE'
         self.preview(frame,'reappeared.xlsx')
-        with self.assertRaisesRegex(ValueError,'nicht fehlende'):self.deactivate(batch)
+        self.assertEqual(self.deactivate(batch).stale,1)
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
-
-    def test_deactivation_rolls_back_all_selected_people_on_one_invalid_row(self):
-        frame=self.frame();frame=frame[~frame['ID_NO_ZERO'].astype(str).isin(['111113','111115'])]
-        batch=self.preview(frame);first=self.row(batch);second=self.row(batch,'111115')
-        with self.assertRaises(ValueError):sap.deactivate_missing(self.db,
-            {first['id']:first['revision'],second['id']:second['revision']},
-            contexts={first['id']:sap.context_token(self.db,'111113'),second['id']:'stale'},checked=True,reason='Geprüft')
-        self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
-        self.assertEqual(sap.snapshot(self.db,'111115')['active'],1)
 
     def test_absence_stays_resolved_in_later_snapshots_and_reappearance_can_reactivate(self):
         batch=self.missing();self.deactivate(batch)
@@ -134,9 +113,11 @@ class SapSnapshotReviewTest(unittest.TestCase):
         frame.loc[frame['ID_NO_ZERO'].astype(str)=='111115','OE Bez.']='Andere Bezeichnung'
         later=self.preview(frame,'later.xlsx')
         self.assertEqual(self.row(later)['data_status'],'retained')
-        self.assertFalse(any(r['person_number']=='111113' for r in sap.changes(self.db,later,state='open')['rows']))
-        reappeared=self.preview(self.frame(),'returned.xlsx');row=self.row(reappeared)
-        sap.apply(self.db,{row['id']:row['revision']},reason='Person wieder im aktuellen Export')
+        self.assertFalse(any(r['person_number']=='111113' for g in sap_overview.overview(self.db)['groups'] for r in g['rows']))
+        reappeared=self.preview(self.frame(),'returned.xlsx')
+        self.assertEqual(self.row(reappeared)['category'],'changed')
+        self.take_over(reappeared)
+        self.assertEqual(self.row(reappeared)['data_status'],'applied')
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
 
     def test_confirmed_absence_excluded_from_new_cycle_but_existing_case_remains(self):

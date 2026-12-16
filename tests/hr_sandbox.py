@@ -95,8 +95,7 @@ def create_review_app(directory: Path):
         sap=directory/'synthetic-sap.xlsx';pd.DataFrame(rows).to_excel(sap,index=False)
         from webapp.services import sap_staging
         staged=sap_staging.stage(db,sap,original_filename=sap.name)
-        selection={r['id']:r['revision'] for r in db.execute("SELECT * FROM hr_sap_changes WHERE batch_id=? AND category='new'",(staged,))}
-        imported=sap_staging.apply(db,selection,reason='Synthetischen Ausgangsstand für die isolierte Übung übernommen')
+        imported=sap_staging.apply_clear(db,staged).import_id
         create_cycle(db,review_year=2025,sap_import_id=imported)
         batch=goal_review.batch(db,'guided-review','Übungsfall 1 · fünf nachgereichte Ausblicke')
         originals=directory/'data'/'goal_workflow'/'originals';originals.mkdir(parents=True)

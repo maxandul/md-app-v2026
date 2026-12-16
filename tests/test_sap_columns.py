@@ -59,20 +59,17 @@ class SapColumnsTest(unittest.TestCase):
         index = self.client.get('/stammdaten/abgleich', query_string={'batch_id': batch})
         self.assertIn('Der Export ist unvollständig', index.text)
         self.assertIn('Anredeschlüssel', index.text)
-        values = {'csrf_token': self.csrf, 'selected': f"{row['id']}:{row['revision']}",
-                  'batch_id': batch, 'checked': 'yes'}
-        page = self.client.post('/stammdaten/abgleich/auswahl', data=values)
-        self.assertIn('name="allow_missing_columns"', page.text)
-        denied = self.client.post('/stammdaten/abgleich/uebernehmen', data=values, follow_redirects=True)
-        self.assertIn('ausdrücklich bestätigen', denied.text)
+        # Without the one confirmation of the file nothing is taken over.
+        self.assertEqual(sap.apply_clear(self.db, batch).outcome, 'stopped')
         self.assertEqual(self.row(batch)['data_status'], 'pending')
-        self.client.post('/stammdaten/abgleich/uebernehmen', data={**values, 'allow_missing_columns': 'yes'})
+        self.assertIn('Datei trotzdem übernehmen', self.client.get('/stammdaten/abgleich').text)
+        self.client.post(f'/stammdaten/abgleich/{batch}/bestaetigen', data={'csrf_token': self.csrf})
         after = sap.snapshot(self.db, '111113')
         self.assertEqual(after['person']['salutation'], 'frau')
         self.assertEqual(after['employments'][0]['org_unit'], 'Neue OE')
-        audit = json.loads(self.db.execute("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='apply'", (row['id'],)).fetchone()[0])
+        audit = json.loads(self.db.execute("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='auto_apply'", (row['id'],)).fetchone()[0])
         self.assertEqual(audit['missing_columns'], ['Anredeschlüssel'])
-        self.assertTrue(audit['allow_missing_columns'])
+        self.assertTrue(audit['confirmed'])
 
     def test_present_empty_column_can_clear_value_and_does_not_reuse_partial_preview(self):
         with self.db:

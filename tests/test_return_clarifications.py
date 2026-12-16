@@ -4,6 +4,7 @@ Invented data only (synthetic SAP sample and generated PDFs). Each case of the
 list goes from the line to the takeover and is checked like a takeover by hand:
 ``validation_origin`` «manual», the fixed note, the basis in the history.
 """
+import io
 import json
 from pathlib import Path
 import unittest
@@ -581,23 +582,18 @@ class RefreshTest(ClarifyFixture, unittest.TestCase):
 
     def test_master_data_import_decides_the_open_returns_again(self):
         import pandas as pd
-        from webapp.services import sap_staging
         frame = pd.read_excel(self.root / 'sap.xlsx', dtype=object)
         frame.loc[frame['ID_NO_ZERO'].astype(str) == '111113', 'OE Bez.'] = 'Neue OE'
         path = self.root / 'changed.xlsx'
         frame.to_excel(path, index=False)
-        batch = sap_staging.stage(self.db, path, original_filename='changed.xlsx')
-        row = self.db.execute("SELECT * FROM hr_sap_changes WHERE batch_id=? AND person_number='111113'",
-                              (batch,)).fetchone()
-        values = {'csrf_token': self.csrf, 'selected': f"{row['id']}:{row['revision']}", 'reason': 'Geprüft',
-                  'checked': 'yes'}
         with patch('webapp.services.return_decisions.after_master_data_change',
                    side_effect=RuntimeError('Test')) as hook:
-            response = self.client.post('/stammdaten/abgleich/uebernehmen', data=values, follow_redirects=True)
+            response = self.client.post('/stammdaten/abgleich/upload', follow_redirects=True, data={
+                'csrf_token': self.csrf, 'sap_file': (io.BytesIO(path.read_bytes()), 'changed.xlsx')})
         hook.assert_called_once()
-        self.assertIn('Datenübernahme', response.get_data(as_text=True))
-        self.assertEqual(self.db.execute("SELECT data_status FROM hr_sap_changes WHERE id=?", (row['id'],)).fetchone()[0],
-                         'applied')
+        self.assertIn('Datei übernommen', response.get_data(as_text=True))
+        self.assertEqual(self.db.execute("""SELECT c.data_status FROM hr_sap_changes c JOIN hr_sap_batches b ON b.id=c.batch_id
+            WHERE b.original_filename='changed.xlsx' AND c.person_number='111113'""").fetchone()[0], 'applied')
 
     def test_master_data_import_never_fails_because_of_the_refresh(self):
         with patch.object(decisions, 'refresh_open', side_effect=RuntimeError('Test')):

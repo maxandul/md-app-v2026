@@ -529,13 +529,23 @@ verschiedene Personen, ist die Person nicht eindeutig.
       Versand an sie.
 - [x] Ein Durchlauf, aus dem noch nichts versendet wurde, folgt dem neuen SAP-Stand
       (nur Gespräche ohne Versand, Rücklauf oder Handentscheid).
-- [ ] Alte Handwege des Abgleichs (Auswahl, Prüfseite, Einzelentscheid mit Begründung) entfernen.
+- [x] Alte Handwege des Abgleichs aus der Oberfläche entfernt: Auswahl mit Übernahme, Bestätigung
+      fehlender Personen und Einzelentscheid mit Begründung. «Verlauf und Suche» ist reine Auskunft,
+      die Personenseite zeigt nur Vorher/Nachher und den Verlauf. Ein Führungswechsel ohne Vorschlag
+      wird in seiner Gruppe entschieden («Gespräche bleiben, wie sie sind» oder offen lassen).
+- [ ] Service-Reste der alten Handwege entfernen (`sap_staging.apply`, `deactivate_missing`, `resolve`,
+      `changes`, `change_query`, `context_token`, `impacts`, `planning_views.sap_progress`) und die Tests,
+      die sie noch als Gerüst benutzen, auf Upload und Gruppenentscheid umstellen.
 
 ### Phase 4 – Versand ohne Einzelprüfung
 
 - [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe,
       danach Direktversand. Der Versand gilt damit als dokumentiert.
 - [ ] Angehalten werden nur Empfänger ohne Mailadresse oder ohne zuständige Führungskraft.
+- [ ] Erinnert wird nur, was versendet wurde: Heute schlägt die Erinnerung auch Teile vor,
+      die nie versendet wurden (Frist abgelaufen, Durchlauf ohne Versand).
+- [ ] Nach dem ersten Versand kommen neue Personen nicht mehr von selbst in den Durchlauf;
+      klären, ob sie als Vorschlag erscheinen sollen.
 
 ### Phase 5 – Oberfläche ordnen
 

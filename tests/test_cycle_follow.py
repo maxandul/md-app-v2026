@@ -335,6 +335,30 @@ class CycleFollowTest(FollowFixture, unittest.TestCase):
         self.assertEqual(self.scalar('SELECT sap_leading FROM dialog_events WHERE legacy_case_id=? AND status<>?',
                                      (case_id, 'cancelled')), 1)
 
+    def test_leading_review_chosen_by_hand_stays_when_the_employment_is_settled(self):
+        """Two reviews of one employment (older stock: the staging holds two managers back as a conflict):
+        none leads by itself, the one HR chose keeps leading."""
+        self.with_cycle(sent=False)
+        pn = EMPLOYEES[0]
+        first = self.db.execute('SELECT * FROM dialog_cases WHERE employee_pn=?', (pn,)).fetchone()
+        other = self.new_manager_for(pn)
+        with self.db:
+            self.db.execute('''INSERT INTO dialog_cases(case_id,cycle_id,employee_pn,employment_assignment,manager_pn,
+                suggested_scope,suggestion_reason,status,data_json,active,updated_at) VALUES (?,?,?,?,?,'full','','offen','',1,?)''',
+                (f'2025-{other}-{pn}', self.cycle_id, pn, first['employment_assignment'], other, first['updated_at']))
+        dialog_events.sync_cycle_events(self.db, self.cycle_id)
+        events = [r['id'] for r in self.db.execute('''SELECT de.id FROM dialog_events de JOIN dialog_cases dc
+            ON dc.case_id=de.legacy_case_id WHERE dc.employee_pn=? AND dc.active=1 ORDER BY de.id''', (pn,))]
+        self.assertEqual(len(events), 2)
+        dialog_events.set_leading_sap_event(self.db, events[1])
+        self.db.commit()
+        cycle = self.db.execute('SELECT * FROM cycles WHERE id=?', (self.cycle_id,)).fetchone()
+        with self.db:
+            cycle_follow.settle_leading(self.db, cycle, (pn, first['employment_assignment'] or '1'))
+        leading = [r['id'] for r in self.db.execute('''SELECT de.id FROM dialog_events de JOIN dialog_cases dc
+            ON dc.case_id=de.legacy_case_id WHERE dc.employee_pn=? AND de.sap_leading=1''', (pn,))]
+        self.assertEqual(leading, [events[1]])
+
     def test_like_newly_opened(self):
         """After following, the cycle plans the same conversations and parts as one opened on the new stock."""
         self.with_cycle(sent=False)

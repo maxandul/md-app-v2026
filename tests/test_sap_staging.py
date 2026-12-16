@@ -263,15 +263,13 @@ class SapStagingTest(unittest.TestCase):
         # The upload takes over what is clear; this export holds no new or changed row.
         self.assertEqual(response.status_code,200);self.assertIn('es wurde nichts übernommen',response.text)
         batch=self.changed();row=self.row(batch)
-        response=self.client.get(f"/stammdaten/abgleich/person/{row['id']}?back=/stammdaten/abgleich?state=changed%26q=111113")
-        self.assertEqual(response.status_code,200);self.assertIn('state=changed&amp;q=111113',response.text)
-        selected=f"{row['id']}:{row['revision']}"
-        response=self.client.post('/stammdaten/abgleich/auswahl',data={'csrf_token':self.csrf,'selected':selected})
-        self.assertIn('1 Person(en)',response.text)
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_imports').fetchone()[0],1)
-        response=self.client.post('/stammdaten/abgleich/uebernehmen',data={'csrf_token':self.csrf,'selected':selected,'reason':'Originalexport vor Übernahme geprüft','checked':'yes'},follow_redirects=True)
-        self.assertEqual(response.status_code,200);self.assertIn('Dialogentscheidungen bleiben separat offen',response.text)
+        response=self.client.get(f"/stammdaten/abgleich/person/{row['id']}?back=/stammdaten/abgleich?kind=changed%26q=111113")
+        self.assertEqual(response.status_code,200);self.assertIn('kind=changed&amp;q=111113',response.text)
         self.assertTrue(any(t['target']=='sap_preview' for t in cockpit_overview(self.db)['tasks']))
+        self.assertEqual(self.client.post(f"/stammdaten/abgleich/{batch}/bestaetigen").status_code,400)
+        response=self.client.post(f"/stammdaten/abgleich/{batch}/bestaetigen",data={'csrf_token':self.csrf},follow_redirects=True)
+        self.assertEqual(response.status_code,200);self.assertIn('Datei übernommen',response.text)
+        self.assertEqual(self.row(batch)['data_status'],'applied')
 
     def test_legacy_import_service_cannot_bypass_preview(self):
         from webapp.services.sap_import import import_sap_workbook

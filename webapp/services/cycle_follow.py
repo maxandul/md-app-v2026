@@ -333,21 +333,27 @@ def release_preserved(db, event_ids):
 
 
 def settle_leading(db, cycle, key):
-    """Exactly the one active review case of a changed employment leads for SAP, as ``sync_cycle_events`` plans it."""
+    """At most one active review case of a changed employment leads for SAP.
+
+    A single review leads, as ``sync_cycle_events`` plans it. Of several reviews none leads by
+    itself; the one HR chose (``dialog_events.set_leading_sap_event``) keeps leading. Anything
+    else of the employment stops leading.
+    """
     rows = db.execute('''SELECT de.id,de.sap_leading,de.employment_id,dc.suggested_scope FROM dialog_cases dc
         JOIN employees e ON e.pn=dc.employee_pn JOIN dialog_events de ON de.legacy_case_id=dc.case_id
         WHERE dc.cycle_id=? AND dc.employee_pn=? AND dc.active=1 AND de.status<>'cancelled'
         AND COALESCE(NULLIF(dc.employment_assignment,''),NULLIF(e.employment_assignment,''),'1')=?
         ORDER BY dc.id''', (cycle['id'], key[0], key[1])).fetchall()
     reviews = [r for r in rows if r['suggested_scope'] in ('full', 'review_only')]
-    lead = reviews[0]['id'] if len(reviews) == 1 else None
+    chosen = next((r for r in reviews if r['sap_leading']), None)
+    lead = reviews[0] if len(reviews) == 1 else chosen
     for row in rows:
-        if row['sap_leading'] and row['id'] != lead:
+        if row['sap_leading'] and (lead is None or row['id'] != lead['id']):
             db.execute('UPDATE dialog_events SET sap_leading=0 WHERE id=?', (row['id'],))
-    if lead and not reviews[0]['sap_leading'] and not db.execute(
+    if lead is not None and not lead['sap_leading'] and not db.execute(
             'SELECT 1 FROM dialog_events WHERE employment_id=? AND review_year=? AND sap_leading=1 AND id<>?',
-            (reviews[0]['employment_id'], cycle['review_year'], lead)).fetchone():
-        db.execute('UPDATE dialog_events SET sap_leading=1 WHERE id=?', (lead,))
+            (lead['employment_id'], cycle['review_year'], lead['id'])).fetchone():
+        db.execute('UPDATE dialog_events SET sap_leading=1 WHERE id=?', (lead['id'],))
 
 
 def audit(db, user_id, action, object_type, object_id, details, now):

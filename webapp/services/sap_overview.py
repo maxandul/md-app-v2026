@@ -13,7 +13,9 @@ Groups, in page order:
   ``left``; ``stay`` when the file was a partial export (``many_missing``).
 * ``manager_change``: open follow-up with ``manager_changed``. Suggestion
   ``suggest``: the outlook goes to the new manager, the review stays with the
-  previous one unless that one is no longer active.
+  previous one unless that one is no longer active. Without one clear active
+  new manager there is no suggestion: the row stays open (``wait``) or HR
+  closes it with ``seen`` after changing the parts on their own page.
 * ``other_changes``: open follow-up with another rule code. Suggestion ``seen``.
 * ``earlier``: open follow-ups from before the automatic takeover (no code).
 * ``no_manager``: notice only, live from the stock.
@@ -54,11 +56,14 @@ CHOICES = {
     EARLIER: (ARCHIVE,),
     NO_MANAGER: (),
 }
+# A manager change without a suggestion: nothing moves here; the parts are changed on their own page.
+NO_SUGGESTION_CHOICES = (WAIT, SEEN)
 CHOICE_TEXTS = {
     CONFLICT: {KEEP: 'Bisherigen Stand behalten', WAIT: 'Offen lassen'},
     MISSING: {LEFT: 'Als ausgetreten vermerken', STAY: 'Aktiv lassen'},
     MANAGER_CHANGE: {SUGGEST: 'Wie vorgeschlagen', ALL_NEW: 'Beide an die neue Führungskraft',
-                     KEEP: 'Alles bei der bisherigen lassen'},
+                     KEEP: 'Alles bei der bisherigen lassen', WAIT: 'Offen lassen',
+                     SEEN: 'Gespräche bleiben, wie sie sind'},
     OTHER_CHANGES: {SEEN: 'Gespräche bleiben, wie sie sind', WAIT: 'Offen lassen'},
     EARLIER: {ARCHIVE: 'Als geprüft ablegen'},
 }
@@ -78,8 +83,8 @@ SEVERAL_EMPLOYMENTS = 'several_employments'
 MANAGER_UNCLEAR = 'manager_unclear'
 MANAGER_INACTIVE = 'manager_inactive'
 NO_SUGGESTION_TEXTS = {
-    SEVERAL_EMPLOYMENTS: 'Mehrere Anstellungen: kein Vorschlag möglich, bitte einzeln entscheiden.',
-    MANAGER_UNCLEAR: 'Neue Führungskraft nicht eindeutig: kein Vorschlag möglich, bitte einzeln entscheiden.',
+    SEVERAL_EMPLOYMENTS: 'Mehrere Anstellungen: kein Vorschlag möglich. Zuständigkeit bei Bedarf je Teil ändern.',
+    MANAGER_UNCLEAR: 'Neue Führungskraft nicht eindeutig: kein Vorschlag möglich. Zuständigkeit bei Bedarf je Teil ändern.',
     MANAGER_INACTIVE: 'Neue Führungskraft ist nicht aktiv im Bestand. Sobald sie mit einer Datei kommt, erscheint hier ein Vorschlag.',
 }
 
@@ -416,6 +421,7 @@ def group(code, rows, *, total=None, note=''):
     shown = rows[:ROW_LIMIT]
     return {'code': code, 'title': TITLES[code], 'total': total, 'rows': shown, 'note': note,
             'choices': [(c, CHOICE_TEXTS.get(code, {}).get(c, c)) for c in CHOICES[code]],
+            'texts': CHOICE_TEXTS.get(code, {}),
             'open': total <= OPEN_DETAILS_LIMIT, 'decidable': sum(1 for r in shown if r.get('choices')),
             'more': max(0, total - len(shown))}
 
@@ -512,8 +518,9 @@ def manager_rows(db, rows):
             'new_manager': new_manager, 'parts': shown_parts, 'hints': hints,
             'text': proposal_sentence(parts, targets, names) if new_manager else NO_SUGGESTION_TEXTS[missing_reason],
             'also': change_sentence(before, after, others) if others else '',
-            'choices': CHOICES[MANAGER_CHANGE] if new_manager else (), 'suggestion': SUGGEST if new_manager else '',
-            'basis': basis(new_manager, parts, targets) if new_manager else '',
+            'choices': CHOICES[MANAGER_CHANGE] if new_manager else NO_SUGGESTION_CHOICES,
+            'suggestion': SUGGEST if new_manager else WAIT,
+            'basis': basis(new_manager, parts, targets),
             'facts': {'parts': parts, 'active': active},
         })
     return result

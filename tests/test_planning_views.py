@@ -81,41 +81,18 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(before,self.db.total_changes)
         self.assertNotIn('VorgesetzteNeu',sap.snapshot(self.db,'111116')['person']['first_name'])
 
-    def test_person_preview_can_start_apply_and_context_survives_selection(self):
+    def test_person_page_is_read_only_and_cycle_context_survives_the_takeover(self):
         batch=self.changed();row=self.row(batch)
         url=f"/stammdaten/abgleich/person/{row['id']}"
-        html=self.client.get(url,query_string={'plan_cycle':self.cycle_id,'back':f'/stammdaten/abgleich?batch_id={batch}&state=data'}).text
-        self.assertIn('Daten dieser Person zur Übernahme prüfen',html)
+        html=self.client.get(url,query_string={'plan_cycle':self.cycle_id,'back':f'/stammdaten/abgleich?batch_id={batch}&state=pending'}).text
         self.assertIn('Rufname6 Nachname6',html)
-        response=self.client.post('/stammdaten/abgleich/auswahl',data={'csrf_token':self.csrf,'selected':f"{row['id']}:{row['revision']}",'batch_id':batch,'plan_cycle':self.cycle_id})
-        self.assertEqual(response.status_code,200)
-        self.assertIn(f'name="plan_cycle" value="{self.cycle_id}"',response.text)
-        self.assertIn('Direkt vorgesetzt:',response.text)
-        response=self.client.post('/stammdaten/abgleich/uebernehmen',data={'csrf_token':self.csrf,'selected':f"{row['id']}:{row['revision']}",'batch_id':batch,'plan_cycle':self.cycle_id,'checked':'yes','reason':'Geprüft'})
+        self.assertIn('Noch nicht übernommen',html)
+        self.assertIn(f'/durchlauf?cycle_id={self.cycle_id}',html)
+        self.assertNotIn('<form',html[html.index('<main'):html.index('</main>')])
+        self.assertEqual(self.client.post(url,data={'csrf_token':self.csrf,'action':'retain','reason':'x'}).status_code,405)
+        response=self.client.post(f'/stammdaten/abgleich/{batch}/bestaetigen',data={'csrf_token':self.csrf,'plan_cycle':self.cycle_id})
         self.assertIn('plan_cycle='+str(self.cycle_id),response.location)
-
-    def test_followup_completion_needs_result_and_revalidates_current_context(self):
-        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        batch=self.changed();self.apply(batch);row=self.row(batch)
-        url=f"/stammdaten/abgleich/person/{row['id']}"
-        payload={'csrf_token':self.csrf,'revision':row['revision'],'context':sap.context_token(self.db,row['person_number']),'action':'followup_done','reason':''}
-        self.client.post(url,data=payload)
-        self.assertEqual(self.row(batch)['followup_status'],'open')
-        self.db.execute("UPDATE employees SET first_name='Geändert' WHERE pn='111113'");self.db.commit()
-        self.client.post(url,data={**payload,'reason':'Prüfung dokumentiert'})
-        self.assertEqual(self.row(batch)['followup_status'],'open')
-        self.client.post(url,data={**payload,'context':sap.context_token(self.db,row['person_number']),'reason':'Keine weiteren Unterlagen nötig; Rückblick bleibt bei bisheriger FK'})
-        self.assertEqual(self.row(batch)['followup_status'],'done')
-
-    def test_impacts_show_people_and_years_instead_of_technical_case(self):
-        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
-        batch=self.changed();self.apply(batch);row=self.row(batch)
-        response=self.client.get(f"/stammdaten/abgleich/person/{row['id']}")
-        self.assertEqual(response.status_code,200)
-        self.assertIn('Rufname3 Nachname3 · 2025/2026',response.text)
-        self.assertIn('Folgearbeit abschliessen',response.text)
-        self.assertIn('Diese Bestätigung dokumentiert dein Prüfergebnis',response.text)
-        self.assertIn('back=',response.text)
+        self.assertEqual(self.row(batch)['data_status'],'applied')
 
     def test_counts_exclude_complete_parts_and_foreign_return_path(self):
         counts=planning_views.cycle_progress(self.db,self.cycle_id)
@@ -124,15 +101,6 @@ class PlanningViewsTest(unittest.TestCase):
         batch=self.changed();row=self.row(batch)
         html=self.client.get(f"/stammdaten/abgleich/person/{row['id']}?back=//example.invalid").text
         self.assertNotIn('href="//example.invalid',html)
-
-    def test_filtered_back_survives_individual_apply_preview_and_post(self):
-        batch=self.changed();row=self.row(batch)
-        back=f'/stammdaten/abgleich?batch_id={batch}&state=data&q=Rufname3&plan_cycle={self.cycle_id}'
-        payload={'csrf_token':self.csrf,'selected':f"{row['id']}:{row['revision']}",'batch_id':batch,'plan_cycle':self.cycle_id,'back':back}
-        preview=self.client.post('/stammdaten/abgleich/auswahl',data=payload)
-        self.assertIn('state=data&amp;q=Rufname3',preview.text)
-        response=self.client.post('/stammdaten/abgleich/uebernehmen',data={**payload,'checked':'yes','reason':'Übernahme geprüft'})
-        self.assertEqual(response.location,back)
 
     def test_under_year_event_returns_to_followup_without_closing_it(self):
         self.sent()  # a cycle with a dispatch: the follow-up does not settle by following

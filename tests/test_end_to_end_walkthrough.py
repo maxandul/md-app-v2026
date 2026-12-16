@@ -460,18 +460,13 @@ class EndToEndWalkthroughTest(unittest.TestCase):
 
         browser.step = '2 upload SAP export and apply master data'
         browser.open('/stammdaten/abgleich')
-        page = browser.submit('Vorschau erstellen', files={
+        # The first import of a clear export is taken over by the upload itself.
+        page = browser.submit('Hochladen und Eindeutiges übernehmen', files={
             'sap_file': [('SAP-Testexport.xlsx', sap_export_bytes())],
         })
-        browser.expect('SAP-Testexport.xlsx' in page.headings, 'the uploaded export must be previewed')
-        page = browser.submit('passenden Einträge über alle Seiten auswählen')
-        browser.expect('7 Person(en) vor Übernahme prüfen' in page.headings,
-                       'all seven people must be selected for the review')
-        browser.submit(
-            'Ausgewählte Stammdaten übernehmen',
-            fill={'reason': 'Erstimport des synthetischen Testbestands geprüft'},
-            check=['checked'],
-        )
+        browser.expect('SAP-Testexport.xlsx' in page.headings, 'the uploaded export must be shown')
+        browser.expect('Übernommen: 0 unverändert, 0 geändert, 7 neu.' in browser.text(),
+                       'the upload must report all seven people as taken over')
         employee_count = self.scalar('SELECT COUNT(*) FROM employees')
         browser.expect(employee_count == 7, f'expected 7 people after the import, found {employee_count}')
 

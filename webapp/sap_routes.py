@@ -1,5 +1,6 @@
-"""SAP preview, selected application and linked MD follow-up decisions."""
+"""SAP upload with automatic takeover of clear rows; held rows, follow-ups and hand decisions."""
 import json
+import logging
 from io import BytesIO
 from pathlib import Path
 import uuid
@@ -11,6 +12,7 @@ from .goal_routes import protect,actor
 from .services import sap_staging as service, planning_views, sap_views
 from .services.intake_views import date_label
 
+logger=logging.getLogger(__name__)
 bp=Blueprint('sap_work',__name__,url_prefix='/stammdaten/abgleich')
 bp.before_request(protect)
 LABELS={'new':'Neue Person / Anstellung','changed':'Geänderte Angaben','missing':'Im Export nicht enthalten','conflict':'Widerspruch klären','unchanged':'Unverändert','excluded':'Nicht übernommen'}
@@ -72,7 +74,11 @@ def index():
         observed=db.execute('SELECT imported_at FROM sap_imports WHERE id=(SELECT last_import_id FROM employees WHERE pn=?)',(row['person_number'],)).fetchone()
         row['last_observed_at']=observed[0] if observed else ''
     categories={r['category']:r['n'] for r in db.execute('SELECT category,COUNT(*) AS n FROM hr_sap_changes WHERE superseded_by IS NULL'+(' AND batch_id=?' if batch_id else '')+' GROUP BY category',[batch_id] if batch_id else [])}
+    # The result line shows the opened export, otherwise the last uploaded one.
+    shown=batch or db.execute('SELECT * FROM hr_sap_batches ORDER BY id DESC LIMIT 1').fetchone()
+    takeover=sap_views.takeover_view(service.last_result(json.loads(shown['summary_json']))) if shown else None
     return render('sap/index.html',progress=planning_views.sap_progress(db,batch_id),batch=batch,summary=json.loads(batch['summary_json']) if batch else None,categories=categories,missing_mode=filters['state']=='missing',
+        takeover=takeover,takeover_batch=shown,
         batches=db.execute('''SELECT b.*,COUNT(c.id) AS people,SUM(c.data_status='applied') AS applied,
             SUM(c.category='conflict') AS conflicts FROM hr_sap_batches b LEFT JOIN hr_sap_changes c ON c.batch_id=b.id
             GROUP BY b.id ORDER BY b.id DESC LIMIT 50''').fetchall(),filters=filters,
@@ -92,8 +98,50 @@ def upload():
         path.unlink(missing_ok=True);flash(str(exc),'error');return redirect(url_for('sap_work.index'))
     saved=get_db().execute('SELECT stored_path FROM hr_sap_batches WHERE id=?',(batch,)).fetchone()[0]
     if Path(saved)!=path:path.unlink(missing_ok=True)
-    flash('Vorschau gespeichert. Stammdaten und bestehende Dialoge sind noch unverändert.','success')
+    take_over(batch)
     return redirect(url_for('sap_work.index',batch_id=batch,plan_cycle=request.form.get('plan_cycle',type=int)))
+
+
+@bp.post('/<int:batch_id>/bestaetigen')
+def confirm_takeover(batch_id):
+    """The one confirmation of a file that lacks columns or deviates strongly from the stock."""
+    if not get_db().execute('SELECT 1 FROM hr_sap_batches WHERE id=?',(batch_id,)).fetchone():abort(404)
+    take_over(batch_id,confirmed=True)
+    return redirect(url_for('sap_work.index',batch_id=batch_id,plan_cycle=request.form.get('plan_cycle',type=int)))
+
+
+def backup_before_takeover(db):
+    """A backup with the app's existing mechanism before master data change."""
+    from .services.operations import create_system_backup
+    config=current_app.config
+    create_system_backup(db,database_path=Path(config['DATABASE']),storage_root=Path(config['STORAGE_ROOT']),
+        dossier_root=Path(config['DOSSIER_HANDOFF_ROOT']),backup_root=Path(config['BACKUP_ROOT']))
+
+
+def take_over(batch_id,*,confirmed=False):
+    """Back up, take over what is clear and decide the open returns again; flashes the outcome."""
+    db=get_db()
+    if confirmed or service.has_changes(db,batch_id):
+        try:backup_before_takeover(db)
+        except Exception:
+            logger.warning('SAP takeover: backup failed, nothing taken over')
+            flash('Die Sicherung vor der Übernahme ist fehlgeschlagen. Es wurde nichts übernommen; die Datei steht als Vorschau bereit. '
+                  'Bitte den Speicherort der Sicherungen prüfen und die Übernahme danach '+('erneut bestätigen.' if confirmed else 'mit derselben Datei erneut starten.'),'error')
+            return None
+    try:result=service.apply_clear(db,batch_id,user_id=actor(),confirmed=confirmed)
+    except ValueError as exc:
+        flash(str(exc),'error');return None
+    except (KeyError,OSError,BadZipFile) as exc:
+        logger.warning('SAP takeover failed: %s',type(exc).__name__)
+        flash('Die Übernahme ist fehlgeschlagen. Es wurde nichts übernommen; die Datei steht als Vorschau bereit.','error');return None
+    if result.outcome=='applied':
+        refresh_return_rules()
+    # The page shows the numbers once, in the result of the file; the message only names the outcome.
+    message={'applied':'Datei übernommen. Vorher wurde eine Sicherung erstellt; bestehende Gespräche bleiben unverändert.',
+             'stopped':'Noch nichts übernommen: Diese Datei braucht zuerst eine Bestätigung.'}.get(result.outcome,
+             'Keine neuen oder geänderten Angaben; es wurde nichts übernommen.')
+    flash(message,'error' if result.outcome=='stopped' else 'success')
+    return result
 
 
 def selection():

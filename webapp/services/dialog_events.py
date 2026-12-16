@@ -128,8 +128,11 @@ def _ensure_obligations(
         )
 
 
-def sync_cycle_events(connection: sqlite3.Connection, cycle_id: int) -> int:
-    """Spiegelt bestehende Jahresfälle idempotent ins neue Ereignismodell."""
+def sync_cycle_events(connection: sqlite3.Connection, cycle_id: int, *, commit: bool = True) -> int:
+    """Spiegelt bestehende Jahresfälle idempotent ins neue Ereignismodell.
+
+    ``commit=False`` schreibt in der offenen Transaktion des Aufrufers.
+    """
     cycle = connection.execute("SELECT * FROM cycles WHERE id = ?", (cycle_id,)).fetchone()
     if not cycle:
         raise LookupError("Jahresprozess nicht gefunden.")
@@ -235,7 +238,8 @@ def sync_cycle_events(connection: sqlite3.Connection, cycle_id: int) -> int:
             outlook_due_date=outlook_due,
             created_at=timestamp,
         )
-    connection.commit()
+    if commit:
+        connection.commit()
     return created
 
 

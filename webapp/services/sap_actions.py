@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 
-from . import part_changes, part_responsibilities, sap_overview as overview, sap_rules
+from . import cycle_follow, part_changes, part_responsibilities, sap_overview as overview, sap_rules
 from . import sap_staging as staging
 from .outlook_lock import serialized_goal_delivery
 
@@ -47,6 +47,8 @@ ACTIONS = {
 # Decisions that may write master data or responsibilities: a backup comes first.
 WRITING = {(overview.MISSING, overview.LEFT), (overview.MANAGER_CHANGE, overview.SUGGEST),
            (overview.MANAGER_CHANGE, overview.ALL_NEW)}
+# Decisions that write master data: the cycles that follow the stock follow in the same transaction.
+MASTER_DATA = {(overview.MISSING, overview.LEFT)}
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,8 @@ class ActionResult:
     blocked: int = 0
     waiting: int = 0
     wrote: bool = False  # master data or responsibilities changed
+    follow: tuple = ()   # per changed cycle: id, label and numbers (``cycle_follow.follow``)
+    settled: int = 0     # earlier follow-ups closed because the cycles followed
 
 
 def writes(group: str, entries) -> bool:
@@ -175,7 +179,7 @@ def decide(db, group: str, entries, *, user_id=None) -> ActionResult:
         shown = {r['change_id']: r for r in overview.manager_rows(db, list(current.values()))} \
             if group == overview.MANAGER_CHANGE and current else {}
         counts = {'decided': 0, 'stale': 0, 'blocked': 0, 'waiting': 0}
-        wrote = False
+        wrote = master = False
         for entry in entries:
             if entry.choice == overview.WAIT:
                 counts['waiting'] += 1
@@ -197,14 +201,16 @@ def decide(db, group: str, entries, *, user_id=None) -> ActionResult:
                 record(db, row, group, entry.choice, user_id, {})
                 outcome = 'decided'
             wrote |= outcome in ('wrote', 'blocked_wrote')
+            master |= outcome == 'wrote' and (group, entry.choice) in MASTER_DATA
             counts['stale' if outcome == 'stale' else 'blocked' if outcome.startswith('blocked') else 'decided'] += 1
+        followed, settled = staging.follow_cycles(db, user_id) if master else ((), 0)
         db.commit()
     except Exception:
         db.rollback()
         raise
     logger.info('SAP decisions: group %s, %s decided, %s stale, %s blocked', group, counts['decided'],
                 counts['stale'], counts['blocked'])
-    return ActionResult(wrote=wrote, **counts)
+    return ActionResult(wrote=wrote, follow=tuple(followed), settled=settled, **counts)
 
 
 def message(result: ActionResult) -> str:
@@ -214,7 +220,8 @@ def message(result: ActionResult) -> str:
         pieces.append(f'{overview.number(result.stale)} inzwischen geändert und noch offen')
     if result.blocked:
         pieces.append(f'{overview.number(result.blocked)} gesperrt und noch offen')
-    return ', '.join(pieces) + '.'
+    return ' '.join([', '.join(pieces) + '.', *cycle_follow.sentences(result.follow),
+                     cycle_follow.settled_sentence(result.settled)]).strip()
 
 
 def entries_from(form, group: str) -> list[Entry]:

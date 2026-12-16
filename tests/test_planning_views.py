@@ -12,6 +12,7 @@ class PlanningViewsTest(unittest.TestCase):
     row=fixtures.SapStagingTest.row
     changed=fixtures.SapStagingTest.changed
     apply=fixtures.SapStagingTest.apply
+    sent=fixtures.SapStagingTest.sent
 
     def test_cycle_plan_is_read_only_and_keeps_conversation_and_shipping_separate(self):
         before=self.db.total_changes
@@ -47,6 +48,7 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(self.client.get('/stammdaten/abgleich?plan_cycle=999999').status_code,404)
 
     def test_followup_filter_and_counts_follow_canonical_status(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();row=self.row(batch)
         self.assertEqual(planning_views.sap_progress(self.db,batch)['followup_open'],0)
         pending=sap.changes(self.db,batch,state='data')['total']
@@ -60,6 +62,7 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(sap.changes(self.db,batch,state='followup')['total'],0)
 
     def test_superseded_preview_is_history_and_not_an_open_followup(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         first=self.changed();self.apply(first)
         second=self.changed(field='OE Bez.',value='Nochmals neue OE',name='second.xlsx');self.apply(second)
         self.assertEqual(planning_views.sap_progress(self.db,first)['followup_open'],0)
@@ -92,6 +95,7 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertIn('plan_cycle='+str(self.cycle_id),response.location)
 
     def test_followup_completion_needs_result_and_revalidates_current_context(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();self.apply(batch);row=self.row(batch)
         url=f"/stammdaten/abgleich/person/{row['id']}"
         payload={'csrf_token':self.csrf,'revision':row['revision'],'context':sap.context_token(self.db,row['person_number']),'action':'followup_done','reason':''}
@@ -104,6 +108,7 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(self.row(batch)['followup_status'],'done')
 
     def test_impacts_show_people_and_years_instead_of_technical_case(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();self.apply(batch);row=self.row(batch)
         response=self.client.get(f"/stammdaten/abgleich/person/{row['id']}")
         self.assertEqual(response.status_code,200)
@@ -130,6 +135,7 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(response.location,back)
 
     def test_under_year_event_returns_to_followup_without_closing_it(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         batch=self.changed();self.apply(batch);row=self.row(batch)
         back=f"/stammdaten/abgleich/person/{row['id']}?plan_cycle={self.cycle_id}"
         form=self.client.get('/dialoge',query_string={'back':back,'person':'Nachname3 Rufname3','next_year':2025})

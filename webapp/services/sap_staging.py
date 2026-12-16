@@ -8,7 +8,7 @@ from numbers import Number
 from pathlib import Path
 import sqlite3
 
-from . import sap_import as legacy, sap_rules
+from . import cycle_follow, sap_import as legacy, sap_rules
 from .outlook_lock import serialized_goal_delivery
 
 logger=logging.getLogger(__name__)
@@ -411,6 +411,7 @@ def apply(db,selection,*,reason,user_id=None,allow_missing_columns=False,keep_di
                 decision(db,row,'followup_done','Sammelprüfung: bestehende Gespräche und Formulare bleiben passend; keine weitere Folgearbeit.',user_id,
                     {'before':before,'applied':value,'import_id':import_id,'explicit_batch_review':True})
         close_import(db,import_id)
+        follow_cycles(db,user_id)
         db.commit();return import_id
     except Exception:db.rollback();raise
 
@@ -444,6 +445,7 @@ def deactivate_missing(db,selection,*,contexts,checked,reason,user_id=None):
             db.execute("UPDATE hr_sap_changes SET data_status='applied',followup_status=?,revision=revision+1 WHERE id=?",(followup,row['id']))
             decision(db,row,'deactivate_missing',reason,user_id,{'before':before,'after':after,
                 'batch_id':batch['id'],'absence_confirmed_at':now,'exit_date_inferred':False})
+        follow_cycles(db,user_id)
         db.commit();return len(rows)
     except Exception:db.rollback();raise
 
@@ -521,9 +523,11 @@ class ClearResult:
     stop_numbers: dict = field(default_factory=dict)
     recompared: int = 0
     exited: int = 0
+    follow: tuple = ()  # per changed cycle: id, label and numbers (``cycle_follow.follow``)
+    settled: int = 0    # earlier open follow-ups closed because the cycles followed (``settle_followed``)
 
     def to_dict(self):
-        value=asdict(self);value['stop']=list(self.stop)
+        value=asdict(self);value['stop']=list(self.stop);value['follow']=list(self.follow)
         return value
 
 
@@ -543,12 +547,65 @@ class TakeoverPlan:
 
 
 def part_facts(db):
-    """Person numbers with open required parts as employee and as manager, in two set queries."""
+    """Person numbers with open required parts that do not follow by themselves, as employee and as manager.
+
+    Parts of a cycle that follows the master data (``cycle_follow``) change with the takeover
+    itself; they need no follow-up and leave the rules (``sap_rules.judge``) as they are.
+    """
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='hr_resolved_obligations'").fetchone():
         return set(),set()
-    employees={r[0] for r in db.execute('SELECT DISTINCT o.employee_pn FROM hr_resolved_obligations o WHERE '+OPEN_PART)}
-    managers={r[0] for r in db.execute('SELECT DISTINCT o.manager_pn FROM hr_resolved_obligations o WHERE '+OPEN_PART)}
+    following=cycle_follow.following_case_ids(db)
+    employees,managers=set(),set()
+    for row in db.execute('SELECT o.employee_pn,o.manager_pn,o.case_id FROM hr_resolved_obligations o WHERE '+OPEN_PART):
+        if row['case_id'] in following:continue
+        employees.add(row['employee_pn']);managers.add(row['manager_pn'])
     return employees,managers
+
+
+AUTO_FOLLOW_REASON='Automatisch erledigt: die Gespräche sind dem neuen Stand von selbst gefolgt'
+# The open follow-ups of people related to a following cycle, as employee or as manager: an active
+# case there, or a case this follow dropped there (``cycle_follow`` audit). Parameters: none.
+FOLLOWED_PEOPLE="""SELECT DISTINCT p.pn FROM (
+    SELECT dc.employee_pn AS pn,dc.case_id,dc.active FROM dialog_cases dc
+    UNION ALL SELECT dc.manager_pn,dc.case_id,dc.active FROM dialog_cases dc
+    UNION ALL SELECT o.manager_pn,o.case_id,o.active FROM hr_resolved_obligations o) p
+    JOIN dialog_cases c ON c.case_id=p.case_id
+    WHERE c.cycle_id IN ({cycles}) AND (p.active=1 OR EXISTS(SELECT 1 FROM audit_log a
+        WHERE a.action='cycle_follow' AND a.object_type='dialog_case' AND a.object_id=p.case_id))"""
+
+
+def follow_cycles(db,user_id=None):
+    """The following cycles follow the stock (``cycle_follow``), then the follow-ups that settled close.
+
+    The one place for every path that writes master data, in its open transaction.
+    Returns the changed cycles and the number of follow-ups closed.
+    """
+    followed=cycle_follow.follow(db,user_id=user_id)
+    return followed,settle_followed(db,user_id)
+
+
+def settle_followed(db,user_id=None):
+    """Close open follow-ups that the following cycles made moot; returns their number.
+
+    A follow-up closes only when its person has no open part left that does not follow by
+    itself, neither as employee nor as manager (``part_facts``), and is related to a
+    following cycle: there the following is the reason. Anything else stays open.
+    """
+    rows=db.execute("SELECT * FROM hr_sap_changes WHERE followup_status='open' AND superseded_by IS NULL ORDER BY id").fetchall()
+    if not rows:return 0
+    cycles=[c['id'] for c in cycle_follow.following_cycles(db)]
+    if not cycles:return 0
+    related={r[0] for r in db.execute(FOLLOWED_PEOPLE.format(cycles=','.join('?' for _ in cycles)),cycles)}
+    employees,managers=part_facts(db)
+    count=0
+    for row in rows:
+        pn=row['person_number']
+        if pn not in related or pn in employees or pn in managers:continue
+        db.execute("UPDATE hr_sap_changes SET followup_status='done',revision=revision+1 WHERE id=?",(row['id'],))
+        decision(db,row,'auto_follow',AUTO_FOLLOW_REASON,user_id,{'cycle_ids':cycles})
+        count+=1
+    if count:logger.info('SAP follow-ups settled by following cycles: %s',count)
+    return count
 
 
 def plan_takeover(db,batch,rows,*,today=''):
@@ -705,8 +762,10 @@ def apply_clear(db,batch_id,*,user_id=None,confirmed=False,today=''):
             decision(db,row,'auto_deactivate',AUTO_EXIT_REASON,user_id,{'before':before,'after':after,'batch_id':batch['id'],
                 'import_id':import_id,'reasons':list(plan.verdicts[row['id']].reasons),'exit_date_inferred':False})
         close_import(db,import_id)
+        followed,settled=follow_cycles(db,user_id)
         result=ClearResult('applied',applied=applied,followups=followups,held=held,notices=notices,
-            import_id=import_id,stop=stop.codes if stop else (),recompared=recompared,exited=len(plan.exits))
+            import_id=import_id,stop=stop.codes if stop else (),recompared=recompared,exited=len(plan.exits),
+            follow=tuple(followed),settled=settled)
         store_result(db,batch,result)
         db.commit()
         logger.info('SAP takeover: import %s, %s rows applied, %s marked as left, %s held',import_id,len(plan.chosen),len(plan.exits),sum(held.values()))

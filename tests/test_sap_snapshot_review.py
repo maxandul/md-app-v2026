@@ -11,6 +11,7 @@ class SapSnapshotReviewTest(unittest.TestCase):
     frame=fixtures.SapStagingTest.frame
     preview=fixtures.SapStagingTest.preview
     row=fixtures.SapStagingTest.row
+    sent=fixtures.SapStagingTest.sent
 
     def missing(self):
         frame=self.frame()
@@ -49,6 +50,7 @@ class SapSnapshotReviewTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM hr_sap_decisions WHERE change_id=? AND action='followup_done'",(row['id'],)).fetchone()[0],1)
 
     def test_without_batch_confirmation_cosmetic_followup_remains_open(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113','BsGrd']=80
         batch=self.preview(frame);row=self.row(batch)
         sap.apply(self.db,{row['id']:row['revision']},reason='Daten geprüft')
@@ -62,6 +64,7 @@ class SapSnapshotReviewTest(unittest.TestCase):
         self.assertEqual(self.row(batch)['data_status'],'pending')
 
     def test_manager_date_and_disappearing_assignment_cannot_be_bulk_closed(self):
+        self.sent()  # a cycle with a dispatch: the follow-up does not settle by following
         for key,value in [('Dir. Vorgesetzter (PN)','111114'),('Austritt','2026-12-31')]:
             with self.subTest(field=key):
                 frame=self.frame();frame.loc[frame['ID_NO_ZERO'].astype(str)=='111113',key]=value
@@ -82,6 +85,7 @@ class SapSnapshotReviewTest(unittest.TestCase):
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
 
     def test_deactivation_is_explicit_and_preserves_dates_cases_and_obligations(self):
+        self.sent()
         batch=self.missing();before=sap.snapshot(self.db,'111113')
         tables=('dialog_cases','dialog_events','document_obligations','official_documents','word_dispatch_packages')
         preserved={t:[tuple(r) for r in self.db.execute('SELECT * FROM '+t)] for t in tables}
@@ -139,6 +143,7 @@ class SapSnapshotReviewTest(unittest.TestCase):
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],1)
 
     def test_confirmed_absence_excluded_from_new_cycle_but_existing_case_remains(self):
+        self.sent()
         batch=self.missing();self.deactivate(batch)
         imported=self.db.execute('SELECT MAX(id) FROM sap_imports').fetchone()[0]
         new=cycles.create_cycle(self.db,review_year=2027,sap_import_id=imported)

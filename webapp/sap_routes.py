@@ -161,7 +161,8 @@ def take_over(batch_id,*,confirmed=False):
     if result.outcome=='applied':
         refresh_return_rules()
     # The page shows the numbers once, in the result of the file; the message only names the outcome.
-    message={'applied':'Datei übernommen. Vorher wurde eine Sicherung erstellt; bestehende Gespräche bleiben unverändert.',
+    message={'applied':'Datei übernommen. Vorher wurde eine Sicherung erstellt.' if result.follow else
+                        'Datei übernommen. Vorher wurde eine Sicherung erstellt; bestehende Gespräche bleiben unverändert.',
              'stopped':'Noch nichts übernommen: Diese Datei braucht zuerst eine Bestätigung.'}.get(result.outcome,
              'Keine neuen oder geänderten Angaben; es wurde nichts übernommen.')
     flash(message,'error' if result.outcome=='stopped' else 'success')

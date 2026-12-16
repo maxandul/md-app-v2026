@@ -83,7 +83,11 @@ STOP_CODES = (STOP_MISSING_COLUMNS, STOP_MANY_MISSING, STOP_MANY_NEW, STOP_MANY_
 
 @dataclass(frozen=True)
 class PersonFacts:
-    """What the rules need to know about a person beside the row itself."""
+    """What the rules need to know about a person beside the row itself.
+
+    Open parts count only where they do not follow the master data by themselves:
+    parts of a cycle without dispatch follow with the takeover (``cycle_follow``).
+    """
     open_parts_as_employee: bool = False
     open_parts_as_manager: bool = False
 

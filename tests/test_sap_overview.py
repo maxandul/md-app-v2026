@@ -256,6 +256,7 @@ class SapOverviewVolumeTest(SapGroupsFixture, unittest.TestCase):
         result = sap.apply_clear(self.db, sap.stage(self.db, path, original_filename=path.name))
         self.cycle_id = cycles.create_cycle(self.db, review_year=2025, sap_import_id=result.import_id)
         self.db.commit()
+        self.dispatch(self.cycle_id)  # a cycle with a dispatch: changes open follow-ups instead of following
         employees = [r for r in rows if r['ID_NO_ZERO'] not in managers]
         changed_rows = {}
         for index, row in enumerate(employees[:150]):

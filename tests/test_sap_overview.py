@@ -162,7 +162,8 @@ class SapOverviewTest(SapGroupsFixture, unittest.TestCase):
         outlook = row['parts'][1]
         self.assertTrue(outlook['state'].startswith('versendet am 02.11.2026'))
         self.assertEqual(len(row['hints']), 1)
-        self.assertIn('erhält ihn nicht von selbst', row['hints'][0])
+        self.assertIn('steht er danach wieder zum Versand bereit', row['hints'][0])
+        self.assertNotIn('ß', row['hints'][0])
         with self.db:
             self.db.execute("UPDATE document_obligations SET status='received' WHERE id=?",
                             (self.parts_of(pn)['outlook']['id'],))

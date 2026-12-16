@@ -5,7 +5,7 @@ import shutil
 import uuid
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
-from . import part_responsibilities as parts
+from . import part_delivery as delivery, part_responsibilities as parts
 from .outlook_lock import serialized_goal_delivery, check_goal_workflow
 from .word_dispatch import source_snapshot, source_fingerprint
 from .word_packages import create_word_package
@@ -18,22 +18,10 @@ def digest(value):
 def inventory(db, cycle_id, obligation_ids=()):
     if not db.execute('SELECT 1 FROM cycles WHERE id=?', (cycle_id,)).fetchone():
         raise ValueError('Durchlauf nicht gefunden.')
-    covered = {}
-    for row in db.execute('''SELECT p.id,p.manifest_json,COALESCE(d.status,'prepared') AS status
-            FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
-            WHERE p.cycle_id=? AND p.discarded_at='' AND COALESCE(d.status,'')<>'cancelled'
-            AND (d.status IN ('processing','draft_created','failed','sent_confirmed') OR p.id=(
-                SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn
-                AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')))
-            ORDER BY p.id''', (cycle_id,)):
-        for doc in json.loads(row['manifest_json'])['documents']:
-            covered[(doc['case_id'], doc['kind'])] = dict(package_id=row['id'], status=row['status'])
-    # Individually prepared corrections also reserve the part; confirmed returns
-    # must never get a fresh blank form through a bulk selection.
-    for row in db.execute('''SELECT p.id,p.manifest_json,p.status FROM word_person_corrections p
-            JOIN dialog_cases c ON c.case_id=p.case_id WHERE c.cycle_id=? AND p.status<>'cancelled' ''', (cycle_id,)):
-        for doc in json.loads(row['manifest_json'])['documents']:
-            covered[(doc['case_id'],doc['kind'])] = dict(correction_id=row['id'],status=row['status'])
+    # Regular packages and individually prepared outputs (corrections) reserve the part; confirmed
+    # returns never get a fresh blank form through a bulk selection. An output only for an earlier
+    # manager does not cover the part for the manager responsible today (``part_delivery``).
+    held = delivery.outputs(db, cycle_id=cycle_id)
     result=[]
     ids=sorted(set(int(i) for i in obligation_ids))
     where=(' AND o.id IN ('+','.join('?' for _ in ids)+')') if ids else ''
@@ -46,9 +34,7 @@ def inventory(db, cycle_id, obligation_ids=()):
             continue
         kind='probation' if part['kind']=='review' and part['event_type']=='probation_review' else part['kind']
         item=dict(part, document_kind=kind)
-        item['covered']=covered.get((part['case_id'],kind))
-        if part['obligation_status'] in ('received','complete','scan_pending','review'):
-            item['covered']=item['covered'] or {'status':'received'}
+        item['covered']=delivery.covering(held.get((part['case_id'],part['kind']),[]),part['manager_pn'],part['obligation_status'])
         result.append(item)
     return result
 

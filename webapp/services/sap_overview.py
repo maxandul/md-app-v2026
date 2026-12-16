@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from . import sap_rules
+from . import part_delivery, sap_rules
 from .intake_views import date_label
 from .sap_staging import OPEN_PART
 from .sap_views import number
@@ -205,11 +205,22 @@ def missing_suggestion(partial: bool) -> str:
 
 # --- Loading ---------------------------------------------------------------------------------------
 
-OPEN_ROWS = """SELECT id,batch_id,person_number,first_name,last_name,before_json,after_json,issues_json,
-    category,data_status,followup_status,revision FROM hr_sap_changes WHERE superseded_by IS NULL
+# The rows HR decides on: one condition for the page (``open_rows``) and for the counts of other pages.
+OPEN_FILTER = """superseded_by IS NULL
     AND ((data_status='pending' AND category='conflict')
       OR (data_status='pending' AND category='missing' AND json_extract(before_json,'$.active')=1)
       OR followup_status='open')"""
+OPEN_ROWS = """SELECT id,batch_id,person_number,first_name,last_name,before_json,after_json,issues_json,
+    category,data_status,followup_status,revision FROM hr_sap_changes WHERE """ + OPEN_FILTER
+# Active people whose employments name no active manager in the stock.
+WITHOUT_MANAGER = """employees e
+    WHERE e.active=1 AND EXISTS(SELECT 1 FROM employment_assignments x WHERE x.person_number=e.pn)
+    AND NOT EXISTS(SELECT 1 FROM employment_assignments ea
+        JOIN reporting_lines rl ON rl.sap_import_id=ea.last_import_id AND rl.employee_pn=ea.person_number
+            AND rl.employment_assignment=ea.assignment_number
+        JOIN employees m ON m.pn=rl.manager_pn AND m.active=1
+        WHERE ea.person_number=e.pn AND (ea.active=1 OR NOT EXISTS(
+            SELECT 1 FROM employment_assignments y WHERE y.person_number=e.pn AND y.active=1)))"""
 
 
 def placeholders(values) -> str:
@@ -463,6 +474,7 @@ def manager_rows(db, rows):
     jobs = employments(db, pns)
     case_ids = {p['case_id'] for values in parts_of.values() for p in values}
     outputs = dispatch_states(db, case_ids)
+    delivered = part_delivery.outputs(db, case_ids=case_ids)
     reminders = reminder_blocks(db, {p['obligation_id'] for values in parts_of.values() for p in values})
     attempts = blocked_attempts(db, [r['id'] for r in rows])
     result = []
@@ -486,10 +498,13 @@ def manager_rows(db, rows):
                                 'case_id': part['case_id'], 'kind': part['document_kind'], 'moves': bool(target),
                                 'blocked': list(dict.fromkeys(BLOCKER_TEXTS.get(c, BLOCKER_TEXTS[NOT_POSSIBLE])
                                                               for c in codes)) if movable else []})
-            if target and sent_to and sent_to != target:
+            # Sent to the earlier manager only: the dispatch stage offers it to the new one.
+            held_for = delivered.get((part['case_id'], part['document_kind']), [])
+            if target and sent_to and sent_to != target \
+                    and part_delivery.covering(held_for, target, part['status']) is None:
                 label = part_label(part['document_kind'], part['event_type'])
                 hints.append(f'{label} wurde bereits an {names.get(sent_to, sent_to)} versendet; '
-                             f'{names.get(target, target)} erhält ihn nicht von selbst.')
+                             f'für {names.get(target, target)} steht er danach wieder zum Versand bereit.')
         others = [c for c in r['codes'] if c != sap_rules.MANAGER_CHANGED]
         result.append({
             'change_id': r['id'], 'revision': r['revision'], 'person_number': pn, 'name': name_of(r),
@@ -519,15 +534,8 @@ def earlier_rows(rows):
 
 def without_manager(db):
     """Active people whose employments name no active manager in the stock (notice only)."""
-    found = [dict(r) for r in db.execute('''SELECT e.pn,e.first_name,e.last_name FROM employees e
-        WHERE e.active=1 AND EXISTS(SELECT 1 FROM employment_assignments x WHERE x.person_number=e.pn)
-        AND NOT EXISTS(SELECT 1 FROM employment_assignments ea
-            JOIN reporting_lines rl ON rl.sap_import_id=ea.last_import_id AND rl.employee_pn=ea.person_number
-                AND rl.employment_assignment=ea.assignment_number
-            JOIN employees m ON m.pn=rl.manager_pn AND m.active=1
-            WHERE ea.person_number=e.pn AND (ea.active=1 OR NOT EXISTS(
-                SELECT 1 FROM employment_assignments y WHERE y.person_number=e.pn AND y.active=1)))
-        ORDER BY e.last_name,e.first_name,e.pn''')]
+    found = [dict(r) for r in db.execute('SELECT e.pn,e.first_name,e.last_name FROM ' + WITHOUT_MANAGER
+                                         + ' ORDER BY e.last_name,e.first_name,e.pn')]
     shown = found[:ROW_LIMIT]
     names, _ = people(db) if shown else ({}, set())
     jobs = employments(db, {r['pn'] for r in shown})
@@ -564,3 +572,27 @@ def overview(db) -> dict:
                         note='Bitte im SAP nachtragen. Solange die Angabe fehlt, erhält die Person im nächsten Durchlauf kein Gespräch.'))
     shown = [g for g in groups if g['total']]
     return {'groups': shown, 'decisions': sum(g['total'] for g in shown if g['code'] != NO_MANAGER)}
+
+
+# --- Counts for other pages ------------------------------------------------------------------------
+
+# The last uploaded export, if its takeover waits for the one confirmation (``sap_staging.apply_clear``)
+# and none of its rows was taken over or replaced since: the file the page shows with its confirm button.
+WAITING_BATCH = """SELECT b.id FROM hr_sap_batches b WHERE b.id=(SELECT MAX(id) FROM hr_sap_batches)
+    AND json_extract(b.summary_json,'$.auto.outcome')='stopped'
+    AND EXISTS(SELECT 1 FROM hr_sap_changes c WHERE c.batch_id=b.id AND c.superseded_by IS NULL AND c.data_status='pending')"""
+
+
+def counts(db) -> dict:
+    """Rows per group as ``overview`` splits them, without building rows.
+
+    ``decisions`` sums every group but the notice ``no_manager``; ``waiting``
+    is the id of an export that waits for its confirmation, else None.
+    """
+    light = 'SELECT id,data_status,category,followup_status FROM hr_sap_changes WHERE ' + OPEN_FILTER
+    split = classify(db, [dict(r) for r in db.execute(light)])
+    groups = {code: len(split[code]) for code in GROUPS}
+    groups[NO_MANAGER] = db.execute('SELECT COUNT(*) FROM ' + WITHOUT_MANAGER).fetchone()[0]
+    waiting = db.execute(WAITING_BATCH).fetchone()
+    return {'groups': groups, 'decisions': sum(n for code, n in groups.items() if code != NO_MANAGER),
+            'no_manager': groups[NO_MANAGER], 'waiting': waiting[0] if waiting else None}

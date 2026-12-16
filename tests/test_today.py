@@ -1,5 +1,6 @@
 """The page «Heute» on invented data: three blocks, numbers equal to the linked pages."""
 from pathlib import Path
+import time
 import unittest
 
 from flask import url_for
@@ -8,12 +9,16 @@ from tests import test_goal_workflow as fixtures
 from tests import test_return_review as return_fixtures
 from tests.test_return_requests import Crash, RequestFixture, SENDER
 from tests.test_sap_export_workflow import SapWorkflowTest
+from tests.test_sap_overview import SapGroupsFixture
+from tests.test_sap_rules import EMPLOYEES, changed, sap_row, stock_rows, workbook
 from webapp.services import hr_views as views
 from webapp.services import intake_views
 from webapp.services import reminder_batches
 from webapp.services import return_decisions as decisions
 from webapp.services import return_overview as overview
 from webapp.services import return_requests as requests
+from webapp.services import sap_overview
+from webapp.services import sap_staging as sap
 from webapp.services import today
 
 
@@ -219,6 +224,184 @@ class SapTest(TodayHelpers, unittest.TestCase):
         self.assertEqual(export_closure_views.export_plan(self.db, self.cycle_id)['counts']['attention'], 0)
         self.assertNotIn(clarify, self.lines('decide'))
         self.assertEqual(views.work(self.db, kind='SAP-Export', state='open')['total'], 0)
+
+
+class MasterDataTest(TodayHelpers, SapGroupsFixture, unittest.TestCase):
+    """The comparison page counts decisions; «Heute», the task list and the cycle page take its numbers."""
+
+    def sap_tasks(self):
+        return views.work(self.db, kind='Stammdaten', state='open')['rows']
+
+    def work_page(self):
+        return self.client.get('/arbeit', query_string={'kind': 'Stammdaten', 'state': 'open'}).get_data(as_text=True)
+
+    def cycle_page(self):
+        response = self.client.get('/durchlauf')
+        self.assertEqual(response.status_code, 200)
+        return response.get_data(as_text=True)
+
+    def assert_counts_like_the_page(self):
+        counts = sap_overview.counts(self.db)
+        shown = {g['code']: g['total'] for g in sap_overview.overview(self.db)['groups']}
+        self.assertEqual({code: n for code, n in counts['groups'].items() if n}, shown)
+        self.assertEqual(counts['decisions'], sap_overview.overview(self.db)['decisions'])
+        return counts
+
+    def test_nothing_to_decide_has_no_line_and_no_task(self):
+        self.upload(stock_rows())
+        counts = self.assert_counts_like_the_page()
+        self.assertEqual((counts['decisions'], counts['no_manager'], counts['waiting']), (0, 0, None))
+        decide = self.lines('decide')
+        self.assertNotIn('sap_decisions', decide)
+        self.assertNotIn('sap_waiting', decide)
+        self.assertEqual(self.sap_tasks(), [])
+        self.assertIn('Nichts zu entscheiden.', self.cycle_page())
+        self.assertNotIn('ohne zuständige Führungskraft', self.cycle_page())
+
+    def test_one_decision_in_the_singular(self):
+        self.with_cycle()
+        self.upload(stock_rows() + [sap_row(EMPLOYEES[4], self.employee_manager(EMPLOYEES[4]), **{'OE Bez.': 'Widersprechende OE'})])
+        self.assertEqual(self.assert_counts_like_the_page()['groups']['conflict'], 1)
+        self.assertEqual(self.lines('decide')['sap_decisions'], 1)
+        self.assertEqual(self.href('decide', 'sap_decisions'), '/stammdaten/abgleich#zu-entscheiden')
+        self.assertIn('<strong>1</strong> Entscheid im Stammdaten-Abgleich</a>', self.today_page())
+        tasks = self.sap_tasks()
+        self.assertEqual([(t['title'], t['context'], t['target'], t['record_id']) for t in tasks],
+                         [(sap_overview.TITLES['conflict'], '1 Entscheid', 'sap_group', 'conflict')])
+        self.assertIn('/stammdaten/abgleich#gruppe-conflict', self.work_page())
+        self.assertIn('1 Entscheid offen</a>', self.cycle_page())
+        self.all_links_answer()
+
+    def test_several_decisions_one_task_per_group(self):
+        self.with_cycle()
+        rows = [row for row in stock_rows() if row['ID_NO_ZERO'] not in (EMPLOYEES[3], EMPLOYEES[5])]
+        rows.append(sap_row(EMPLOYEES[4], self.employee_manager(EMPLOYEES[4]), **{'OE Bez.': 'Widersprechende OE'}))
+        rows = changed(rows, EMPLOYEES[0], **{'Dir. Vorgesetzter (PN)': self.new_manager_for(EMPLOYEES[0])})
+        self.upload(rows)
+        counts = self.assert_counts_like_the_page()
+        self.assertEqual({code: n for code, n in counts['groups'].items() if n},
+                         {'conflict': 1, 'missing': 2, 'manager_change': 1})
+        self.assertEqual(counts['decisions'], 4)
+        self.assertEqual(self.lines('decide')['sap_decisions'], 4)
+        self.assertIn('<strong>4</strong> Entscheide im Stammdaten-Abgleich</a>', self.today_page())
+        self.assertNotIn('open:Stammdaten', self.lines('decide'))
+        tasks = {t['record_id']: t for t in self.sap_tasks()}
+        self.assertEqual({code: t['context'] for code, t in tasks.items()},
+                         {'conflict': '1 Entscheid', 'missing': '2 Entscheide', 'manager_change': '1 Entscheid'})
+        self.assertEqual(tasks['missing']['title'], 'Fehlen in der Datei')
+        # The task list and «Heute» take the same numbers.
+        self.assertEqual(views.task_counts(self.db)[('Stammdaten', 'open')]['count'], 3)
+        self.assertEqual(sum(int(t['context'].split()[0]) for t in tasks.values()), self.lines('decide')['sap_decisions'])
+        page = self.work_page()
+        for code in tasks:
+            self.assertIn(f'/stammdaten/abgleich#gruppe-{code}', page)
+        self.assertIn('4 Entscheide offen</a>', self.cycle_page())
+        self.all_links_answer()
+
+    def test_people_without_manager_are_no_decision_but_named_on_the_cycle_page(self):
+        self.with_cycle()
+        for pn in EMPLOYEES[6:8]:
+            self.close_parts(pn)
+        rows = changed(stock_rows(), EMPLOYEES[6], **{'Dir. Vorgesetzter (PN)': '799999'})
+        self.upload(changed(rows, EMPLOYEES[7], **{'Dir. Vorgesetzter (PN)': '799999'}))
+        counts = self.assert_counts_like_the_page()
+        self.assertEqual((counts['decisions'], counts['no_manager']), (0, 2))
+        self.assertNotIn('sap_decisions', self.lines('decide'))
+        self.assertNotIn('ohne zuständige Führungskraft', self.today_page())
+        self.assertEqual(self.sap_tasks(), [])
+        page = self.cycle_page()
+        self.assertIn('Nichts zu entscheiden.', page)
+        self.assertIn('2 aktive Personen ohne zuständige Führungskraft erhalten in einem neuen Durchlauf kein Gespräch.', page)
+        self.assertIn('#gruppe-no_manager">Liste ansehen</a>', page)
+        with self.db:
+            self.db.execute('UPDATE employees SET active=0 WHERE pn=?', (EMPLOYEES[7],))
+        self.assertIn('1 aktive Person ohne zuständige Führungskraft erhält in einem neuen Durchlauf kein Gespräch.',
+                      self.cycle_page())
+
+    def test_stopped_file_waits_for_the_confirmation(self):
+        self.with_cycle()
+        rows = [{key: value for key, value in row.items() if key != 'Plans. Bez.'}
+                for row in changed(stock_rows(), EMPLOYEES[7], **{'OE Bez.': 'Neue OE'})]
+        self.upload(rows)
+        batch = self.latest_batch()
+        self.assertEqual(self.result()['outcome'], 'stopped')
+        counts = self.assert_counts_like_the_page()
+        self.assertEqual((counts['waiting'], counts['decisions']), (batch['id'], 0))
+        self.assertEqual(self.lines('decide')['sap_waiting'], 1)
+        self.assertNotIn('sap_decisions', self.lines('decide'))
+        self.assertIn('SAP-Datei wartet auf deine Bestätigung', self.today_page())
+        self.assertIn('Datei trotzdem übernehmen', self.client.get(self.href('decide', 'sap_waiting')).get_data(as_text=True))
+        tasks = self.sap_tasks()
+        self.assertEqual([(t['title'], t['target'], t['record_id']) for t in tasks],
+                         [('SAP-Datei wartet auf deine Bestätigung', 'sap', batch['id'])])
+        self.assertIn(f"/stammdaten/abgleich?batch_id={batch['id']}", self.work_page())
+        self.assertIn('SAP-Datei wartet auf deine Bestätigung.', self.cycle_page())
+        self.client.post(f"/stammdaten/abgleich/{batch['id']}/bestaetigen", data={'csrf_token': self.csrf})
+        self.assertEqual(self.result()['outcome'], 'applied')
+        self.assertIsNone(sap_overview.counts(self.db)['waiting'])
+        self.assertNotIn('sap_waiting', self.lines('decide'))
+        self.assertEqual(self.sap_tasks(), [])
+
+    def test_stopped_file_replaced_by_a_newer_upload_waits_no_more(self):
+        self.with_cycle()
+        self.upload([{key: value for key, value in row.items() if key != 'Plans. Bez.'} for row in stock_rows()])
+        self.upload(changed(stock_rows(), EMPLOYEES[7], **{'OE Bez.': 'Neue OE'}))
+        self.assertIsNone(sap_overview.counts(self.db)['waiting'])
+
+    def test_texts_have_no_sharp_s(self):
+        root = Path(__file__).resolve().parents[1] / 'webapp'
+        for path in (root / 'templates' / 'hr' / 'cycle_plan.html', root / 'services' / 'help_content.py',
+                     root / 'services' / 'hr_views.py'):
+            self.assertNotIn('ß', path.read_text(encoding='utf-8'))
+
+
+class MasterDataVolumeTest(SapGroupsFixture, unittest.TestCase):
+    """2'500 people with 170 open follow-ups, 60 missing and 20 without manager: ``counts`` stays fast."""
+    PEOPLE = 2500
+    LIMIT_SECONDS = 5  # generous: CI machines are slow
+
+    def test_counts_volume(self):
+        from webapp.services import cycles
+        managers = [str(720000 + index) for index in range(100)]
+        rows = [sap_row(pn, managers[0] if pn != managers[0] else managers[1]) for pn in managers]
+        rows += [sap_row(str(730000 + index), managers[index % len(managers)]) for index in range(self.PEOPLE - len(managers))]
+        path = self.root / 'volume-1.xlsx'
+        path.write_bytes(workbook(rows))
+        result = sap.apply_clear(self.db, sap.stage(self.db, path, original_filename=path.name))
+        self.cycle_id = cycles.create_cycle(self.db, review_year=2025, sap_import_id=result.import_id)
+        self.db.commit()
+        employees = [r for r in rows if r['ID_NO_ZERO'] not in managers]
+        replaced = {}
+        for index, row in enumerate(employees[:150]):
+            if index % 2:
+                replaced[row['ID_NO_ZERO']] = {**row, 'Dir. Vorgesetzter (PN)': managers[(managers.index(row['Dir. Vorgesetzter (PN)']) + 1) % 100]}
+            else:
+                replaced[row['ID_NO_ZERO']] = {**row, 'Austritt': '2099-12-31'}
+        for row in employees[300:320]:  # also a manager change: they have open parts
+            replaced[row['ID_NO_ZERO']] = {**row, 'Dir. Vorgesetzter (PN)': '799999'}
+        gone = {r['ID_NO_ZERO'] for r in employees[150:210]}
+        second = [replaced.get(r['ID_NO_ZERO'], r) for r in rows if r['ID_NO_ZERO'] not in gone]
+        path = self.root / 'volume-2.xlsx'
+        path.write_bytes(workbook(second))
+        result = sap.apply_clear(self.db, sap.stage(self.db, path, original_filename=path.name))
+        self.assertEqual(result.outcome, 'applied')
+        started = time.perf_counter()
+        counts = sap_overview.counts(self.db)
+        counts_seconds = time.perf_counter() - started
+        started = time.perf_counter()
+        page = sap_overview.overview(self.db)
+        page_seconds = time.perf_counter() - started
+        started = time.perf_counter()
+        blocks = today.overview(self.db)
+        today_seconds = time.perf_counter() - started
+        print(f'\nSAP counts {self.PEOPLE}: counts {counts_seconds:.3f}s, page groups {page_seconds:.2f}s, «Heute» {today_seconds:.2f}s')
+        self.assertEqual({g['code']: g['total'] for g in page['groups']}, {code: n for code, n in counts['groups'].items() if n})
+        self.assertEqual((counts['groups']['manager_change'], counts['groups']['other_changes'], counts['groups']['missing'],
+                          counts['no_manager']), (95, 75, 60, 20))
+        self.assertEqual(counts['decisions'], 230)
+        decide = {item['key']: item['count'] for item in blocks['blocks'][0]['lines']}
+        self.assertEqual(decide['sap_decisions'], 230)
+        self.assertLess(counts_seconds, self.LIMIT_SECONDS)
 
 
 if __name__ == '__main__':

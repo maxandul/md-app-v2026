@@ -42,6 +42,7 @@ def task_link(row):
     if target=='pdf':return url_for('main.word_pdf_review',import_id=key)
     if target=='mail':return url_for('main.returns_overview',mail_q=row['context'],mail_status='all')+'#postfach'
     if target=='sap':return url_for('sap_work.index',batch_id=key)
+    if target=='sap_group':return url_for('sap_work.index',_anchor='gruppe-'+key)
     if target=='unassigned':return url_for('main.dialogs',unassigned='yes')
     if target=='probation_outlook':
         part=get_db().execute('SELECT case_id FROM hr_resolved_obligations WHERE id=?',(key,)).fetchone()
@@ -120,7 +121,7 @@ def handoffs():
 @bp.route('/durchlauf',methods=['GET','POST'])
 def cycle_plan():
     from datetime import date
-    from .services import planning_views
+    from .services import planning_views, sap_overview
     from .services.cycles import create_cycle
     from .services.intake_views import date_label
     from .auth import audit
@@ -148,5 +149,5 @@ def cycle_plan():
     if requested and not cycle:abort(404)
     if request.args.get('new')=='yes':cycle=None
     return render_template('hr/cycle_plan.html',active_nav='start',cycle=cycle,cycles=cycles,latest_import=imports,
-        counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,sap_progress=planning_views.sap_progress(db),
+        counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=sap_overview.counts(db),
         now_year=request.args.get('year',date.today().year,type=int),date_label=date_label)

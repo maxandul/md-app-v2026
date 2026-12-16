@@ -8,9 +8,10 @@ this one batch. A sent mail or a draft left in Outlook counts as reminded;
 nothing is confirmed one by one.
 
 * ``plan``          the overdue parts of a cycle grouped by manager, and the
-                    parts left out with a fixed reason (no address, open intake
-                    of the person, reminded recently, earlier mail unclear,
-                    earlier single reminder not settled, return asked for again).
+                    parts left out with a fixed reason (sent only to an earlier
+                    manager, no address, open intake of the person, reminded
+                    recently, earlier mail unclear, earlier single reminder not
+                    settled, return asked for again).
 * ``start`` / ``step`` a batch in short steps (time budget, limit); each mail is
                     reserved (``processing``, committed) before Outlook is
                     called, so that no manager gets a second mail in a batch.
@@ -34,7 +35,7 @@ import time
 
 from webapp.adapters.outlook import EncryptionVerificationError, OutlookDraftAdapter, OutlookUnavailableError
 
-from . import return_decisions as decisions
+from . import part_delivery, return_decisions as decisions
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ SECTIONS = (('review', 'Diese Rückblicke fehlen noch'), ('outlook', 'Diese Ausb
             ('scan', 'Hier fehlt nur der unterschriebene Scan'))
 # Why an overdue part is left out of the batch, in the order they are checked.
 EXCLUSIONS = {
+    'not_delivered': 'An die heutige Führungskraft noch nicht versendet',
     'requested': 'Nachforderung läuft',
     'pending_intake': 'Offener Eingang zu dieser Person',
     'legacy_open': 'Frühere Erinnerung nicht bestätigt',
@@ -314,6 +316,7 @@ def plan(db, cycle_id, *, gap_days: int = DEFAULT_GAP_DAYS, today: date | None =
     parts = _overdue(db, cycle_id, cutoff)
     if not parts:
         return empty
+    held = part_delivery.outputs(db, cycle_id=cycle_id)
     legacy = _legacy_open_parts(db)
     requested = _requested_parts(db)
     people = _intake_people(db)
@@ -328,7 +331,11 @@ def plan(db, cycle_id, *, gap_days: int = DEFAULT_GAP_DAYS, today: date | None =
         manager = part['manager_pn']
         manager_name = f"{part['manager_first_name'] or ''} {part['manager_last_name'] or ''}".strip() \
             or 'Führungskraft ohne Namen'
-        checks = (('requested', (part['case_id'], part['document_kind']) in requested),
+        # A part moved to this manager after it was sent to another one never reached them.
+        delivered_elsewhere = part_delivery.sent_elsewhere(held.get((part['case_id'], part['document_kind']), []),
+                                                           manager, part['status'])
+        checks = (('not_delivered', delivered_elsewhere),
+                  ('requested', (part['case_id'], part['document_kind']) in requested),
                   ('pending_intake', part['employee_pn'] in people),
                   ('legacy_open', part['id'] in legacy),
                   ('unclear', manager in unclear),

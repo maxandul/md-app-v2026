@@ -514,9 +514,19 @@ verschiedene Personen, ist die Person nicht eindeutig.
 
 ### Phase 3 – Stammdaten ohne Einzelprüfung
 
-- [ ] Upload übernimmt alles Eindeutige sofort. Erstimport ohne Folgeprüfung je Person.
-- [ ] Angehalten werden nur Widersprüche und Änderungen mit Wirkung auf offene oder
-      versendete Unterlagen, je mit Standardvorschlag.
+- [x] Upload übernimmt alles Eindeutige sofort. Erstimport ohne Folgeprüfung je Person.
+      Vorher eine Sicherung; fehlen Spalten oder weicht die Datei stark vom Bestand ab,
+      braucht es eine Bestätigung für die ganze Datei.
+- [x] Angehalten werden nur Widersprüche und Änderungen mit Wirkung auf offene oder
+      versendete Unterlagen, je mit Standardvorschlag: Gruppen auf einer Seite, Vorschlag je
+      Zeile vorausgewählt, ein Knopf je Gruppe. Fehlende Personen werden nur bei vergangenem
+      Austrittsdatum ohne offene Gesprächsteile von selbst als ausgetreten vermerkt.
+- [ ] «Heute», Aufgabenliste, Durchlaufseite und Hilfe zählen Entscheide statt Dateien.
+- [ ] Nach einer Neuzuordnung steht ein bereits versendeter Gesprächsteil für die neue
+      Führungskraft wieder zum Versand bereit.
+- [ ] Ein Durchlauf, aus dem noch nichts versendet wurde, folgt dem neuen SAP-Stand
+      (nur Gespräche ohne Versand, Rücklauf oder Handentscheid).
+- [ ] Alte Handwege des Abgleichs (Auswahl, Prüfseite, Einzelentscheid mit Begründung) entfernen.
 
 ### Phase 4 – Versand ohne Einzelprüfung
 

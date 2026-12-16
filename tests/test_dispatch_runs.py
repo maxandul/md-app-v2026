@@ -21,6 +21,7 @@ from webapp.adapters.outlook import OutlookUnavailableError
 from webapp.services import dispatch_runs as runs
 from webapp.services import dispatch_stages as stages
 from webapp.services import part_delivery
+from webapp.services import part_responsibilities as parts
 from webapp.services.outlook_lock import package_lock
 
 SENDER = 'hr@example.invalid'
@@ -90,6 +91,11 @@ class RunFixture(unittest.TestCase):
         """Every part of the cycle with the status of the output covering it (``part_delivery``)."""
         return {part['obligation_id']: (part['covered'] or {}).get('status')
                 for part in stages.inventory(self.db, self.cycle_id)}
+
+    def covered_kinds(self, case_id):
+        """The parts of a conversation a confirmed mail covers."""
+        return {part['kind'] for part in stages.inventory(self.db, self.cycle_id, on_error=lambda row, error: None)
+                if part['case_id'] == case_id and (part['covered'] or {}).get('status') == 'sent_confirmed'}
 
 
 class PageTest(RunFixture):
@@ -323,6 +329,24 @@ class HeldTest(RunFixture):
         self.begin('send')
         self.assertEqual(len(self.mails.calls), 4)
         self.assertEqual(set(self.covered().values()), {'sent_confirmed'})
+
+    def test_assigned_part_goes_out_while_its_sibling_waits_for_a_manager(self):
+        part = self.part('111113')
+        current = parts.resolve(self.db, part['case_id'], 'review')
+        parts.assign(self.db, part['case_id'], kind='review', manager_pn='111116', form_org_source='employee',
+                     period_start=current['period_start'], period_end=current['period_end'],
+                     expected_revision=current['responsibility_revision'],
+                     reason='Rückblick ausdrücklich zugeordnet')
+        with self.db:
+            self.db.execute("UPDATE dialog_cases SET manager_pn='999999' WHERE case_id=?", (part['case_id'],))
+        html = self.page()
+        self.assertIn('Bereit: 3 Führungskräfte, 14 Unterlagen', html)
+        self.assertIn('Keine zuständige Führungskraft: 1 Unterlage', html)
+        html = self.begin('send')
+        self.assertEqual(self.sent(), ['111116', '111117', '111118'])
+        self.assertEqual([item['status'] for item in self.items()], ['sent_confirmed'] * 3)
+        self.assertEqual(sum(item['documents'] for item in self.items()), 14)
+        self.assertEqual(self.covered_kinds(part['case_id']), {'review'})
 
     def test_contradiction_holds_only_the_person(self):
         issue = self.conflict('111113')

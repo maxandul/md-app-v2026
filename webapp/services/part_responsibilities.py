@@ -121,15 +121,27 @@ def assign_review(connection,case_id,**kwargs):
     return assign(connection,case_id,kind='review',**kwargs)
 
 
-def case_parts(connection,case_id):
-    return [resolve(connection,case_id,r['document_kind']) for r in connection.execute('''
+def case_parts(connection,case_id,*,resolvable_only=False):
+    """The review and outlook parts of a conversation.
+
+    With ``resolvable_only`` a part that cannot be resolved (e.g. its manager is missing in
+    the master data) is left out instead of failing its sibling: nobody is responsible for it.
+    """
+    result=[]
+    for row in connection.execute('''
         SELECT o.document_kind FROM document_obligations o JOIN dialog_events de ON de.id=o.dialog_event_id
-        WHERE de.legacy_case_id=? AND o.document_kind IN ('review','outlook') ORDER BY o.id''',(case_id,))]
+        WHERE de.legacy_case_id=? AND o.document_kind IN ('review','outlook') ORDER BY o.id''',(case_id,)).fetchall():
+        try:
+            result.append(resolve(connection,case_id,row['document_kind']))
+        except ValueError:
+            if not resolvable_only:raise
+    return result
 
 
 def assigned_kinds(connection,case_id,manager_pn,*,required_only=True):
+    """The document kinds of a conversation this manager is responsible for; an unresolvable part is nobody's."""
     return [('probation' if p['event_type']=='probation_review' and p['kind']=='review' else p['kind'])
-            for p in case_parts(connection,case_id) if p['manager_pn']==manager_pn
+            for p in case_parts(connection,case_id,resolvable_only=True) if p['manager_pn']==manager_pn
             and (not required_only or (p['required'] and p['active'] and p['event_status'] not in ('cancelled','no_md')))]
 
 

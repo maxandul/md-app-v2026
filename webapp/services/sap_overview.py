@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from . import sap_rules
+from . import part_delivery, sap_rules
 from .intake_views import date_label
 from .sap_staging import OPEN_PART
 from .sap_views import number
@@ -463,6 +463,7 @@ def manager_rows(db, rows):
     jobs = employments(db, pns)
     case_ids = {p['case_id'] for values in parts_of.values() for p in values}
     outputs = dispatch_states(db, case_ids)
+    delivered = part_delivery.outputs(db, case_ids=case_ids)
     reminders = reminder_blocks(db, {p['obligation_id'] for values in parts_of.values() for p in values})
     attempts = blocked_attempts(db, [r['id'] for r in rows])
     result = []
@@ -486,10 +487,13 @@ def manager_rows(db, rows):
                                 'case_id': part['case_id'], 'kind': part['document_kind'], 'moves': bool(target),
                                 'blocked': list(dict.fromkeys(BLOCKER_TEXTS.get(c, BLOCKER_TEXTS[NOT_POSSIBLE])
                                                               for c in codes)) if movable else []})
-            if target and sent_to and sent_to != target:
+            # Sent to the earlier manager only: the dispatch stage offers it to the new one.
+            held_for = delivered.get((part['case_id'], part['document_kind']), [])
+            if target and sent_to and sent_to != target \
+                    and part_delivery.covering(held_for, target, part['status']) is None:
                 label = part_label(part['document_kind'], part['event_type'])
                 hints.append(f'{label} wurde bereits an {names.get(sent_to, sent_to)} versendet; '
-                             f'{names.get(target, target)} erhält ihn nicht von selbst.')
+                             f'für {names.get(target, target)} steht er danach wieder zum Versand bereit.')
         others = [c for c in r['codes'] if c != sap_rules.MANAGER_CHANGED]
         result.append({
             'change_id': r['id'], 'revision': r['revision'], 'person_number': pn, 'name': name_of(r),

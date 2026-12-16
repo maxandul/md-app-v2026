@@ -192,8 +192,8 @@ class SapActionsTest(SapGroupsFixture, unittest.TestCase):
         self.assertEqual(self.manager_of_part(pn, 'outlook'), old)
         self.assertEqual(self.change(pn)['followup_status'], 'open')
 
-    def test_sent_outlook_moved_to_the_new_manager_is_not_sent_again(self):
-        """What happens today: the confirmed earlier dispatch still covers the part."""
+    def test_sent_outlook_moved_to_the_new_manager_is_offered_to_them_again(self):
+        """The dispatch to the earlier manager does not cover the part for the new one (``part_delivery``)."""
         self.with_cycle()
         pn = EMPLOYEES[0]
         old = self.employee_manager(pn)
@@ -204,7 +204,10 @@ class SapActionsTest(SapGroupsFixture, unittest.TestCase):
         self.assertEqual(self.manager_of_part(pn, 'outlook'), new)
         item = next(p for p in dispatch_stages.inventory(self.db, self.cycle_id)
                     if p['case_id'] == case_id and p['kind'] == 'outlook')
-        self.assertEqual((item['manager_pn'], item['covered']['status']), (new, 'sent_confirmed'))
+        self.assertEqual((item['manager_pn'], item['covered']), (new, None))
+        review = next(p for p in dispatch_stages.inventory(self.db, self.cycle_id)
+                      if p['case_id'] == case_id and p['kind'] == 'review')
+        self.assertEqual(review['manager_pn'], old)
 
     # other changes and earlier follow-ups
 

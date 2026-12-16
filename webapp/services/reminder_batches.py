@@ -187,13 +187,17 @@ def _intake_people(db) -> set[str]:
 
     The intakes that paused all reminders before: open PDF intakes (without
     those waiting for a requested complete version) and mail attachments not
-    read in yet. The person is taken from the form, else from the stored
-    decision, else from the file name. Feedback forms hold no review or
-    outlook; an intake without a person holds back nobody.
+    read in yet. Where HR said whose document it is (clarification in the
+    line), that person counts and nobody else. Otherwise the person is taken
+    from the form, else from the stored decision, else from the file name.
+    Feedback forms hold no review or outlook; an intake without a person
+    holds back nobody.
     """
+    from . import return_clarifications
     from .reminders import blocking_pdfs
     from .return_identity import filename_pn
     pending = blocking_pdfs(db)
+    clarified = return_clarifications.current(db) if pending else {}
     if not pending:
         recorded = {}
     else:
@@ -202,6 +206,12 @@ def _intake_people(db) -> set[str]:
             if decisions.available(db) else {}
     people = set()
     for item in pending:
+        given = clarified.get(item['id'])
+        if given is not None:
+            # The intake stays open until it is taken over; HR's identity replaces the form's.
+            if given['decision'].document_type != 'feedback' and given['decision_person']:
+                people.add(str(given['decision_person']))
+            continue
         try:
             data = json.loads(item['reviewed_json'] or item['parsed_json'] or '{}').get('data') or {}
         except (TypeError, ValueError, AttributeError):
@@ -741,8 +751,9 @@ def step(db, batch_id: int, *, adapter=None, user_id=None, time_budget=None, lim
             if code in STOPPING:
                 _pause(db, batch_id, code)
                 return get(db, batch_id)
-        if codes and all(code == 'technical_error' for code in codes):
-            # Nothing but technical errors: hold instead of continuing on its own or ending silently.
+        if 'technical_error' in codes:
+            # No row tells of a manager whose mail failed technically: hold the batch, so that
+            # «Weiter» tries again, instead of ending it as if everybody were reminded.
             _pause(db, batch_id, 'technical_error')
         elif processed >= len(todo):
             _finish(db, batch_id, '', user_id)

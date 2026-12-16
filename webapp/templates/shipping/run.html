@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Versand · MD{% endblock %}
+{% block content %}
+<section class="page-head"><h1>Versand</h1><p>Alles Bereite geht mit einer Bestätigung an die Führungskräfte: eine verschlüsselte Mail je Führungskraft mit ihren Unterlagen.</p></section>
+{% if cycles|length > 1 %}<form method="get" action="{{ url_for('dispatch_stages.entry') }}" class="content-card"><label>Durchlauf<select name="cycle_id"{% if running %} disabled{% endif %}>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id==cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></label>{% if not running %} <button class="button">Anzeigen</button>{% endif %}</form>{% endif %}
+{% if not available %}<div class="message message--error" role="alert">Die Datenbank kennt diese Funktion noch nicht. Bitte die App einmal neu starten.</div>{% endif %}
+{% if result %}<div class="message message--success" role="status"><strong>Versand beendet.</strong>{% for line in result %} {{ line }}{% endfor %}</div>{% endif %}
+
+{% if running %}<section class="content-card" id="lauf"><h2>Versand läuft</h2>
+<p><strong>{{ running_text }}</strong></p>
+{% if pause_text %}<p class="message message--error" role="alert">{{ pause_text }}</p>{% endif %}
+<form action="{{ url_for('dispatch_stages.proceed',cycle_id=running.cycle_id) }}" method="post"{% if not pause_text %} data-auto-continue="{{ 5000 if waiting else '' }}"{% endif %}><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="run_id" value="{{ running.id }}"><button class="button button--primary">{{ 'Erneut versuchen' if running.pause_code=='failed' else 'Weiter' }}</button></form>
+{% if not pause_text %}<p class="muted">Die Seite macht automatisch weiter. Bitte das Fenster offen lassen.</p>{% endif %}
+<form action="{{ url_for('dispatch_stages.end',cycle_id=running.cycle_id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="run_id" value="{{ running.id }}"><button class="button button--small">Versand beenden</button></form>
+</section>{% endif %}
+
+{% if unclear %}<section class="content-card" id="unklar"><h2>In Outlook nachsehen: {{ unclear|length }}</h2>
+<p>{{ unclear_text }}. Bis zur Klärung geht an diese Führungskraft nichts weiter.</p>
+<form action="{{ url_for('dispatch_stages.resolve',cycle_id=cycle_id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
+<ul>{% for mail in unclear %}<li><label><input type="checkbox" name="item_id" value="{{ mail.id }}" checked> {{ mail.manager_name }} · {{ mail.documents }} {{ 'Unterlage' if mail.documents==1 else 'Unterlagen' }} · {{ 'Entwurf' if mail.mode=='draft' else 'Senden' }}</label></li>{% endfor %}</ul>
+<p><button class="button" name="outcome" value="sent">Wurde gesendet bzw. Entwurf vorhanden</button> <button class="button" name="outcome" value="not_sent">Wurde nicht gesendet</button></p>
+<p class="muted">«Wurde nicht gesendet»: Die Unterlagen gehen beim nächsten Versand wieder mit.</p></form></section>{% endif %}
+
+{% if drafts %}{% set n = drafts|length %}{% set docs = drafts|sum(attribute='documents') %}<section class="content-card" id="entwuerfe"><h2>Entwürfe in Outlook: {{ n }}</h2>
+<p>{{ n }} {{ 'Entwurf' if n==1 else 'Entwürfe' }} mit {{ docs }} {{ 'Unterlage' if docs==1 else 'Unterlagen' }}. Bitte in Outlook senden oder löschen und hier einmal für alle vermerken.</p>
+<details><summary>Führungskräfte ansehen</summary><ul>{% for draft in drafts %}<li>{{ draft.manager_name }} · {{ draft.documents }} {{ 'Unterlage' if draft.documents==1 else 'Unterlagen' }}</li>{% endfor %}</ul></details>
+<form action="{{ url_for('dispatch_stages.settle_drafts',cycle_id=cycle_id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">{% for draft in drafts %}<input type="hidden" name="package_id" value="{{ draft.package_id }}">{% endfor %}
+<p><button class="button button--primary" name="outcome" value="sent">Alle {{ n }} {{ 'Entwurf ist' if n==1 else 'Entwürfe sind' }} versendet</button> <button class="button" name="outcome" value="discarded">Entwürfe verworfen</button></p>
+<p class="muted">«Entwürfe verworfen»: Die Unterlagen gehen beim nächsten Versand wieder mit.</p></form></section>{% endif %}
+
+{% if elsewhere %}<p class="message" role="status">{{ elsewhere }} {{ 'Paket' if elsewhere==1 else 'Pakete' }} der bisherigen Versandseite {{ 'ist' if elsewhere==1 else 'sind' }} noch offen und {{ 'wird' if elsewhere==1 else 'werden' }} hier nicht nochmals versendet. <a href="{{ url_for('main.dispatch',view='regular',cycle_id=cycle_id) }}">Dort abschliessen oder verwerfen</a></p>{% endif %}
+
+{% if confirm %}{% set c = confirm %}{% set p = c.plan %}<section class="content-card" id="bereit"><h2>Bereit: {{ p.messages }} {{ 'Führungskraft' if p.messages==1 else 'Führungskräfte' }}, {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }}</h2>
+{% if c.limited %}<p>Eingegrenzt auf {% if c.limit.org_units %}{{ c.limit.org_units|join(', ') }}{% endif %}{% if c.limit.org_units and c.limit.manager_pns %} und {% endif %}{% if c.limit.manager_pns %}{{ c.limit.manager_pns|length }} {{ 'Führungskraft' if c.limit.manager_pns|length==1 else 'Führungskräfte' }}{% endif %}. <a href="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}">Alles anzeigen</a></p>{% endif %}
+{% if p.messages %}<details><summary>Führungskräfte ansehen (freiwillig)</summary><ul>{% for g in p.groups %}<li>{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</li>{% endfor %}</ul></details>{% else %}<p>Zurzeit ist nichts bereit zum Versand.</p>{% endif %}
+
+{% if p.reasons %}<h3>Angehalten: {{ p.held|length }} {{ 'Unterlage' if p.held|length==1 else 'Unterlagen' }}</h3><p class="muted">Sie halten niemanden sonst auf. Nach der Korrektur gehen sie beim nächsten Versand von selbst mit.</p>
+{% for reason in p.reasons %}<details{% if reason.rows|length <= 5 %} open{% endif %}><summary>{{ reason.text }}: {{ reason.documents }} {{ 'Unterlage' if reason.documents==1 else 'Unterlagen' }}</summary>
+<p class="muted">{% if reason.reason=='no_email' %}Mailadresse im SAP nachtragen; mit der nächsten Datei im <a href="{{ url_for('sap_work.index') }}">Stammdaten-Abgleich</a> geht es von selbst mit.{% elif reason.reason=='no_manager' %}Zuständige Führungskraft für den Gesprächsteil festlegen oder im SAP nachtragen.{% elif reason.reason=='conflict' %}Widerspruch im SAP korrigieren und die Datei im <a href="{{ url_for('sap_work.index') }}">Stammdaten-Abgleich</a> hochladen.{% elif reason.reason=='decision_open' %}Zuerst im <a href="{{ url_for('sap_work.index') }}">Stammdaten-Abgleich</a> entscheiden; bis dahin ist offen, wer die Unterlagen erhält.{% elif reason.reason=='outlook_open' %}Zuerst den offenen Versand der aktualisierten Rückblicke klären.{% else %}Gesprächsteil öffnen und die Zuordnung klären.{% endif %}</p>
+<ul>{% for row in reason.rows %}<li>{{ row.name }} · {{ row.documents }} {{ 'Unterlage' if row.documents==1 else 'Unterlagen' }} · {% if reason.reason=='no_email' %}<a href="{{ url_for('hr.manager',pn=row.manager_pn) }}">Führungskraft ansehen</a>{% elif reason.reason=='conflict' %}<a href="{{ url_for('main.import_detail',import_id=sap_import_id) }}">Widerspruch ansehen</a>{% elif reason.reason=='decision_open' %}<a href="{{ url_for('sap_work.index',_anchor='gruppe-'~row.group) }}">Entscheid öffnen</a>{% elif reason.reason=='outlook_open' %}<a href="{{ url_for('goal_work.dispatches') }}">Versand klären</a>{% else %}<a href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.kind) }}">{{ 'Zuständigkeit festlegen' if reason.reason=='no_manager' else 'Gesprächsteil öffnen' }}</a>{% endif %}</li>{% endfor %}</ul></details>{% endfor %}{% endif %}
+
+{% if (p.units or p.managers) and (p.messages or c.limited) %}<details{% if c.limited %} open{% endif %}><summary>Eingrenzen</summary><form method="get" action="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}"><p class="muted">Standard ist alles Bereite. Hier lässt sich der Versand auf Bereiche (OE, untergeordnete eingeschlossen) oder Führungskräfte eingrenzen.</p>
+<label>Bereiche<select name="org_unit" multiple size="{{ [p.units|length,6]|min if p.units else 1 }}">{% for unit in p.units %}<option value="{{ unit }}"{% if unit in c.limit.org_units %} selected{% endif %}>{{ unit }}</option>{% endfor %}</select></label>
+<label>Führungskräfte<select name="manager_pn" multiple size="6">{% for pn,name in p.managers.items() %}<option value="{{ pn }}"{% if pn in c.limit.manager_pns %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<button class="button button--small">Eingrenzen</button></form></details>{% endif %}
+
+{% if c.problem %}<p class="message message--error" role="alert">{{ c.problem }}</p>
+{% elif p.messages %}<form action="{{ url_for('dispatch_stages.start',cycle_id=cycle_id) }}" method="post" id="senden"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="request_key" value="{{ c.request_key }}">{% for unit in c.limit.org_units %}<input type="hidden" name="org_unit" value="{{ unit }}">{% endfor %}{% for pn in c.limit.manager_pns %}<input type="hidden" name="manager_pn" value="{{ pn }}">{% endfor %}
+<details><summary>Nachricht bearbeiten</summary><p class="muted">Platzhalter: {% for name in c.placeholders %}{{ '{' ~ name ~ '}' }}{% if not loop.last %}, {% endif %}{% endfor %}. Gilt nur für diesen Versand. Die Liste der Unterlagen wird angefügt.</p><label>Betreff<input name="subject_template" value="{{ c.subject }}" maxlength="200" required></label><label>Text<textarea name="body_template" rows="16" required>{{ c.body }}</textarea></label></details>
+<details><summary>Beispiel ansehen (freiwillig)</summary><label>Führungskraft<select name="preview_manager_pn">{% for g in p.groups %}<option value="{{ g.manager_pn }}">{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</option>{% endfor %}</select></label>
+<p><button type="button" class="button button--small" data-mail-preview="{{ url_for('dispatch_stages.preview',cycle_id=cycle_id) }}" data-preview-manual>Mail ansehen</button> <a class="button button--small" data-sample-link href="{{ url_for('dispatch_stages.sample',cycle_id=cycle_id,org_unit=c.limit.org_units,manager_pn=c.limit.manager_pns,beispiel=p.groups[0].manager_pn) }}">Beispielpaket herunterladen</a></p>
+<p class="muted">Das Beispielpaket wird nur zum Ansehen erstellt; es wird weder gespeichert noch versendet.</p>
+<p data-preview-status role="status"></p><div data-preview-result class="info-box"></div></details>
+<p class="muted">Absender: {{ c.sender }}. Die Mails sind immer verschlüsselt. Eine gesendete Mail gilt als Versand; eine einzelne Bestätigung ist nicht nötig.</p>
+<p><button class="button button--primary" name="mode" value="send" data-confirm="{{ p.messages }} {{ 'Mail' if p.messages==1 else 'Mails' }} mit {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }} jetzt verschlüsselt senden?">Jetzt senden</button> <button class="button" name="mode" value="draft" data-confirm="{{ p.messages }} {{ 'Entwurf' if p.messages==1 else 'Entwürfe' }} mit {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }} in Outlook anlegen?">Als Outlook-Entwürfe anlegen</button></p></form>{% endif %}
+</section>{% endif %}
+
+<details class="content-card"><summary>Mehr dazu</summary><p>Bereits versendete, eingegangene oder in Outlook offene Unterlagen werden nicht nochmals versendet.</p>
+<p><a href="{{ url_for('main.dispatch',view='overview',cycle_id='') }}">Alle Versandvorgänge und Verlauf</a></p></details>
+{% endblock %}
+{% block scripts %}{% if running %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if confirm and confirm.plan.messages and not confirm.problem %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}

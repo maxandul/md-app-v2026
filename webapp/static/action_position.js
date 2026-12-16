@@ -6,6 +6,7 @@
     if (form.method.toLowerCase() !== 'post') return;
     try {
       sessionStorage.setItem(key, JSON.stringify({path: location.pathname, at: Date.now(), y: scrollY,
+        count: document.querySelectorAll('details').length,
         details: [...document.querySelectorAll('details')].map((el, index) => el.open ? index : -1).filter(index => index >= 0)}));
     } catch (_) { /* Browser storage may be disabled. */ }
   }, true);
@@ -14,7 +15,8 @@
     sessionStorage.removeItem(key);
     if (!saved || saved.path !== location.pathname || Date.now() - saved.at > 120000) return;
     const details = document.querySelectorAll('details');
-    saved.details.forEach(index => { if (details[index]) details[index].open = true; });
+    // The opened sections are known by position: only where the screen still has the same sections.
+    if (saved.count === details.length) saved.details.forEach(index => { details[index].open = true; });
     requestAnimationFrame(() => {
       if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
       else scrollTo(0, saved.y);

@@ -30,7 +30,27 @@
         status.textContent = 'Text oder Führungskraft geändert. Bitte die Vorschau aktualisieren.';
       }
     });
-    preview();
+    if (!button.hasAttribute('data-preview-manual')) preview();
+  });
+
+  // The sample package follows the manager chosen for the preview.
+  document.querySelectorAll('a[data-sample-link]').forEach((link) => {
+    const select = link.closest('form') && link.closest('form').querySelector('select[name="preview_manager_pn"]');
+    if (!select) return;
+    const update = () => {
+      const url = new URL(link.href, window.location.href);
+      url.searchParams.set('beispiel', select.value);
+      link.href = url.pathname + url.search;
+    };
+    select.addEventListener('change', update);
+    update();
+  });
+
+  // One question before an action with effect outside the app (numbers in the text).
+  document.querySelectorAll('button[data-confirm]').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+    });
   });
 
   document.querySelectorAll('form[data-refresh-after-download]').forEach((form) => {

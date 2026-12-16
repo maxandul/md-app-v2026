@@ -281,7 +281,13 @@ def _mail_html(body):
     return ''.join(parts)
 
 
-def word_message(row, *, sender_email, subject_template='', body_template=''):
+def word_message(row, *, sender_email, subject_template='', body_template='', as_written=False):
+    """Subject and HTML text of the mail of one package.
+
+    ``as_written``: the text is taken as given, even when it is the default text (the
+    dispatch runs show and send exactly the text HR sees); otherwise a stage package with
+    the unchanged default gets the short text of its parts, as before.
+    """
     def due(value):
         if not value:
             return 'noch nicht festgelegt'
@@ -311,7 +317,7 @@ def word_message(row, *, sender_email, subject_template='', body_template=''):
     try:
         subject = (subject_template.strip() or DEFAULT_WORD_SUBJECT).format_map(values)
         body = (body_template.strip() or DEFAULT_WORD_BODY).format_map(values)
-        if manifest.get('stage_key') and body_template.strip()==DEFAULT_WORD_BODY.strip():
+        if manifest.get('stage_key') and body_template.strip()==DEFAULT_WORD_BODY.strip() and not as_written:
             body_template=''
         if not body_template.strip() and any(d.get('responsibility') for d in manifest.get('documents',[])):
             labels={'review':'Rückblick','outlook':'Ausblick','probation':'Probezeit-Rückblick'}

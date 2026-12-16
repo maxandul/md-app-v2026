@@ -87,7 +87,7 @@ class ReleaseRecoveryTest(unittest.TestCase):
             self.assertEqual(content, path.read_bytes(), str(path))
         self.assertEqual(self.db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
         self.assertFalse(self.db.execute('PRAGMA foreign_key_check').fetchall())
-        self.assertEqual(len(snapshot['schema_migrations']), 20)
+        self.assertEqual(len(snapshot['schema_migrations']), 21)
         self.assertTrue(all(s == 'staged' for s in feedback_workflow.resume(self.db, action).values()))
         self.assertFalse(target.exists())
         row = next(r for r in sap_export.inspect_sap_upload(self.db, self.cycle_id) if r['case_id'] == self.case_id)

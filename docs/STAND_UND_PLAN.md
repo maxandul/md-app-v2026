@@ -539,9 +539,24 @@ verschiedene Personen, ist die Person nicht eindeutig.
 
 ### Phase 4 – Versand ohne Einzelprüfung
 
-- [ ] Ein Versandweg: Auswahl, Stichprobe, eine Bestätigung für die ganze Etappe,
-      danach Direktversand. Der Versand gilt damit als dokumentiert.
-- [ ] Angehalten werden nur Empfänger ohne Mailadresse oder ohne zuständige Führungskraft.
+- [x] Ein Versandweg (Seite «Versand» je Durchlauf): standardmässig alles Bereite, eine Bestätigung,
+      dann je Führungskraft Unterlagen erstellen und direkt senden, schrittweise mit Fortschritt.
+      Der Versand gilt damit als dokumentiert (`word_dispatch_packages`, `word_mail_deliveries`).
+      Eingrenzen nach Bereich oder Führungskraft ist zugeklappt möglich, ein Beispiel (Mail oder Paket)
+      freiwillig. Outlook-Entwürfe als Option mit einer Sammelbestätigung («versendet» oder «verworfen»).
+      Nicht Gesendetes mit «Erneut versuchen» ohne Häkchen (neue Unterlagen, nie doppelt); unklarer
+      Ausgang als eigene Liste «In Outlook nachsehen».
+- [x] Angehalten werden nur einzelne Unterlagen: ohne zuständige Führungskraft, ohne Mailadresse der
+      Führungskraft, mit offenem Widerspruch in den Stammdaten (Person oder Führungskraft), mit offenem
+      Entscheid im Stammdaten-Abgleich (Widerspruch in der Datei, fehlende Person, Führungswechsel) und,
+      wo ein Versand aktualisierter Rückblicke in Outlook offen ist, der betroffene Rückblick. Sie stehen mit
+      Grund und Link in einer kurzen Liste und gehen nach der Korrektur von selbst mit. Global halten nur
+      fehlende Word-Vorlagen, fehlende Absenderadresse und ein laufender anderer Outlook-Vorgang an.
+- [ ] Alte Versandseite (`/versand?view=regular`), Etappen-Zusammenstellung und Einzelbestätigung je
+      Führungskraft entfernen; offene Vorgänge des alten Wegs zeigt die neue Seite nur als Zahl mit Link.
+      Die alte Sammelroute `/cycles/<id>/word-mail` prüft die Sperre der Testumgebung nicht; sie fällt
+      mit der alten Seite weg.
+- [ ] Änderungen seit einer Ausgabe und Nachversand nach dem Versand (Scheibe 2).
 - [ ] Erinnert wird nur, was versendet wurde: Heute schlägt die Erinnerung auch Teile vor,
       die nie versendet wurden (Frist abgelaufen, Durchlauf ohne Versand).
 - [ ] Nach dem ersten Versand kommen neue Personen nicht mehr von selbst in den Durchlauf;

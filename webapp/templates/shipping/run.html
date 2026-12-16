@@ -28,6 +28,8 @@
 <p><button class="button button--primary" name="outcome" value="sent">Alle {{ n }} {{ 'Entwurf ist' if n==1 else 'Entwürfe sind' }} versendet</button> <button class="button" name="outcome" value="discarded">Entwürfe verworfen</button></p>
 <p class="muted">«Entwürfe verworfen»: Die Unterlagen gehen beim nächsten Versand wieder mit.</p></form></section>{% endif %}
 
+{% if elsewhere %}<p class="message" role="status">{{ elsewhere }} {{ 'Paket' if elsewhere==1 else 'Pakete' }} der bisherigen Versandseite {{ 'ist' if elsewhere==1 else 'sind' }} noch offen und {{ 'wird' if elsewhere==1 else 'werden' }} hier nicht nochmals versendet. <a href="{{ url_for('main.dispatch',view='regular',cycle_id=cycle_id) }}">Dort abschliessen oder verwerfen</a></p>{% endif %}
+
 {% if confirm %}{% set c = confirm %}{% set p = c.plan %}<section class="content-card" id="bereit"><h2>Bereit: {{ p.messages }} {{ 'Führungskraft' if p.messages==1 else 'Führungskräfte' }}, {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }}</h2>
 {% if c.limited %}<p>Eingegrenzt auf {% if c.limit.org_units %}{{ c.limit.org_units|join(', ') }}{% endif %}{% if c.limit.org_units and c.limit.manager_pns %} und {% endif %}{% if c.limit.manager_pns %}{{ c.limit.manager_pns|length }} {{ 'Führungskraft' if c.limit.manager_pns|length==1 else 'Führungskräfte' }}{% endif %}. <a href="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}">Alles anzeigen</a></p>{% endif %}
 {% if p.messages %}<details><summary>Führungskräfte ansehen (freiwillig)</summary><ul>{% for g in p.groups %}<li>{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</li>{% endfor %}</ul></details>{% else %}<p>Zurzeit ist nichts bereit zum Versand.</p>{% endif %}
@@ -54,7 +56,6 @@
 </section>{% endif %}
 
 <details class="content-card"><summary>Mehr dazu</summary><p>Bereits versendete, eingegangene oder in Outlook offene Unterlagen werden nicht nochmals versendet.</p>
-{% if elsewhere %}<p>{{ elsewhere }} {{ 'Vorgang' if elsewhere==1 else 'Vorgänge' }} auf der bisherigen Versandseite noch offen: <a href="{{ url_for('main.dispatch',view='regular',cycle_id=cycle_id) }}">Bisherige Versandseite öffnen</a></p>{% endif %}
 <p><a href="{{ url_for('main.dispatch',view='overview',cycle_id='') }}">Alle Versandvorgänge und Verlauf</a></p></details>
 {% endblock %}
 {% block scripts %}{% if running %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if confirm and confirm.plan.messages and not confirm.problem %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}

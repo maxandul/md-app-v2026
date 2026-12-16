@@ -112,6 +112,16 @@ class PageTest(RunFixture):
         self.assertEqual(self.count('word_dispatch_packages'), 0)
         self.assertEqual(self.count('hr_dispatch_runs'), 0)
 
+    def test_package_open_on_the_earlier_page_is_named_and_not_sent_again(self):
+        preview = stages.plan(self.db, self.cycle_id, manager_pns=['111116'], template_paths=self.paths)
+        stages.prepare(self.db, self.cycle_id, expected=preview['fingerprint'], manager_pns=['111116'],
+                       template_paths=self.paths, output_dir=self.root / 'word_dispatch')
+        html = self.page()
+        self.assertIn('1 Paket der bisherigen Versandseite ist noch offen und wird hier nicht nochmals versendet.', html)
+        self.assertIn('Bereit: 2 Führungskräfte, 10 Unterlagen', html)
+        self.begin('send')
+        self.assertEqual(sorted(self.mails.recipients()), MANAGERS[1:])
+
     def test_navigation_and_links_lead_to_the_new_page(self):
         response = self.client.get('/arbeit/versandetappen')
         self.assertEqual(response.status_code, 302)

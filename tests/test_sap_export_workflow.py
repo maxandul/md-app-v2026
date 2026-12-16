@@ -239,7 +239,11 @@ class SapWorkflowTest(unittest.TestCase):
         self.document()
         query=hr_views.task_query(self.db)
         tasks=self.db.execute('SELECT * FROM ('+query+") WHERE target='sap_export'").fetchall()
-        self.assertEqual(len(tasks),1)
+        # A review ready for the file is no single task: «Heute» shows it under «Bereit».
+        self.assertEqual(len(tasks),0)
+        from webapp.services import today
+        ready=next(b for b in today.overview(self.db)['blocks'] if b['key']=='ready')
+        self.assertIn((1,'export_work.export'),[(l['count'],l['endpoint']) for l in ready['lines']])
         self.assertEqual(hr_workflow.closure_summary(self.db,self.cycle_id)['Für SAP bereite Rückblicke'],1)
         self.batch()
         self.assertEqual(hr_workflow.closure_summary(self.db,self.cycle_id)['Für SAP bereite Rückblicke'],0)

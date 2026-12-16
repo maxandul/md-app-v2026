@@ -26,15 +26,43 @@ def task_select(kind, target, record_id, title, subject, source, where='1=1', **
     values.update(fields)
     return 'SELECT '+','.join(value+' AS '+key for key,value in values.items())+' FROM '+source+' WHERE '+where
 
-def task_query(db, template_paths=None):
-    cache={}
+def intake_groups(db):
+    """Group of each evaluated open PDF intake under the return rules (``return_overview.group_of``).
+
+    None at stage «Aus» or without the return rules: then every open intake stays «Zu bearbeiten».
+    """
+    from . import return_decisions, return_overview, return_requests
+    if return_decisions.mode(db)=='off':return None
+    entries=return_decisions.resolved_decisions(db)
+    requests=return_requests.request_state(db)
+    return {'entries':entries,'requests':requests,
+            'groups':{entry.import_id:return_overview.group_of(entry,requests) for entry in entries}}
+
+def intake_state(intakes, import_id):
+    """'ready' for an intake the batch button takes over, 'waiting' for one asked for again, else 'open'."""
+    from . import return_overview
+    group=intakes['groups'].get(import_id) if intakes else None
+    if group in return_overview.READY_GROUPS:return 'ready'
+    if group==return_overview.REQUESTED:return 'waiting'
+    return 'open'
+
+def task_facts(db, template_paths=None):
+    """What the task list needs beside SQL, computed once per request and never kept longer."""
+    from .sap_export import inspect_sap_upload
+    return {'template_paths':template_paths,'goal_states':{},'intakes':intake_groups(db),
+            'sap':{c['id']:inspect_sap_upload(db,c['id']) for c in db.execute('SELECT id FROM cycles')}}
+
+def task_query(db, template_paths=None, facts=None):
+    facts=facts or task_facts(db,template_paths)
+    cache=facts['goal_states']
     def state(source_id):
-        if source_id not in cache:cache[source_id]=goal_queries.source_state(db,source_id,template_paths)
+        if source_id not in cache:cache[source_id]=goal_queries.source_state(db,source_id,facts['template_paths'])
         return cache[source_id]
     db.create_function('hr_goal_state',1,state)
-    from .sap_export import inspect_sap_upload
-    sap_cycles = [str(c['id']) for c in db.execute('SELECT id FROM cycles')
-                  if any(r['state'] in ('ready','attention') for r in inspect_sap_upload(db,c['id']))]
+    intakes=facts['intakes']
+    db.create_function('hr_intake_state',1,lambda import_id:intake_state(intakes,import_id))
+    # Only what needs clarifying is a task; a cycle whose reviews are all ready waits for the export page.
+    sap_cycles = [str(cycle_id) for cycle_id,rows in facts['sap'].items() if any(r['state']=='attention' for r in rows)]
     sap_where = 'c.id IN ('+','.join(sap_cycles)+')' if sap_cycles else '0=1'
     statements=[
         task_select('Ziele','goal','s.id','Ziele / Folgeaktion bearbeiten',
@@ -53,15 +81,16 @@ def task_query(db, template_paths=None):
             year="CASE d.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END"),
         task_select('PDF-Prüfung','pdf','w.id','Eingang am Original prüfen','w.original_filename',
             'word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id',
-            "w.status='pending' AND COALESCE(s.dismissed,0)=0 AND NOT EXISTS(SELECT 1 FROM hr_goal_origins g WHERE g.pdf_import_id=w.id)",
-            stamp='w.created_at'),
+            "w.status='pending' AND COALESCE(s.dismissed,0)=0 AND NOT EXISTS(SELECT 1 FROM hr_goal_origins g WHERE g.pdf_import_id=w.id)"
+            +(" AND hr_intake_state(w.id)<>'ready'" if intakes else ''),
+            state='hr_intake_state(w.id)' if intakes else "'open'",stamp='w.created_at'),
         task_select('Postfach','mail','m.id','Zusätzliche Mailanliegen prüfen','m.sender_email','inbound_mail_messages m',
             "(m.status='review_required' AND m.review_completed_at='') OR m.status='failed'",
             context='m.subject',stamp='m.received_at'),
-        task_select('Gesprächsteil','part','o.id','Ausstehenden Gesprächsteil bearbeiten',"o.first_name||' '||o.last_name",
+        task_select('Gesprächsteil','part','o.id','Warten auf die Führungskraft',"o.first_name||' '||o.last_name",
             'hr_resolved_obligations o LEFT JOIN cycles c ON c.id=o.cycle_id',
             "o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived') AND o.case_id IS NOT NULL AND o.document_kind IN ('review','outlook') AND NOT EXISTS(SELECT 1 FROM official_documents d WHERE d.case_id=o.case_id AND d.document_kind=o.document_kind AND d.is_current=1)",
-            context="CASE o.document_kind WHEN 'review' THEN 'Rückblick fehlt' ELSE 'Ausblick fehlt' END",
+            context="CASE o.document_kind WHEN 'review' THEN 'Rückblick fehlt' ELSE 'Ausblick fehlt' END",state="'waiting'",
             stamp='o.created_at',due_date='o.due_date',cycle_id='o.cycle_id',manager_pn='o.manager_pn',person_number='o.employee_pn',org_unit='o.form_org_unit',
             year="COALESCE(CAST(substr(o.assigned_period_end,1,4) AS INTEGER),CASE o.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END)"),
         task_select('Versand','dispatch','p.id','Word-Versand fortsetzen',"COALESCE(e.first_name||' '||e.last_name,p.manager_pn)",
@@ -96,7 +125,13 @@ def task_query(db, template_paths=None):
             cycle_id='p.cycle_id',person_number='p.employee_pn',manager_pn='p.manager_pn',org_unit='p.form_org_unit',year="CAST(substr(p.probation_end,1,4) AS INTEGER)"))
     return ' UNION ALL '.join(statements)
 
-def work(db, *, q='', state='open', kind='', year=None, org_unit='', manager='', due='', cycle_id=None, page_number=1, page_size=25, template_paths=None):
+def task_counts(db, *, template_paths=None, facts=None, today=None):
+    """Tasks per (kind, state) exactly as ``work`` filters them; ``overdue``: with a past due date."""
+    sql="SELECT kind,state,COUNT(*) AS n,SUM(due_date<>'' AND due_date<?) AS overdue FROM ("+task_query(db,template_paths,facts)+') GROUP BY kind,state'
+    return {(r['kind'],r['state']):{'count':r['n'],'overdue':r['overdue'] or 0}
+            for r in db.execute(sql,((today or date.today()).isoformat(),))}
+
+def work(db, *, q='', state='open', kind='', year=None, org_unit='', manager='', due='', cycle_id=None, page_number=1, page_size=25, template_paths=None, facts=None):
     where=[];params=[]
     if state in ('open','waiting','done'):where.append('state=?');params.append(state)
     elif state!='all':raise ValueError('Unbekannte Arbeitsansicht.')
@@ -109,14 +144,17 @@ def work(db, *, q='', state='open', kind='', year=None, org_unit='', manager='',
         where.append("EXISTS(SELECT 1 FROM employees m WHERE m.pn=manager_pn AND m.first_name||' '||m.last_name||' '||m.pn LIKE ?)");params.append('%'+manager+'%')
     if due=='overdue':where.append("state<>'done' AND due_date<>'' AND due_date<?");params.append(date.today().isoformat())
     elif due=='dated':where.append("due_date<>''")
-    sql='SELECT * FROM ('+task_query(db,template_paths)+')'+(' WHERE '+' AND '.join(where) if where else '')
+    facts=facts or task_facts(db,template_paths)
+    sql='SELECT * FROM ('+task_query(db,template_paths,facts)+')'+(' WHERE '+' AND '.join(where) if where else '')
     result=page(db,sql,params,number=page_number,size=page_size,order="CASE WHEN due_date<>'' THEN 0 ELSE 1 END,due_date,stamp,kind,record_id,manager_pn")
     from . import return_review
     for row in result['rows']:
         if row['target']=='return':
             row['title']=return_review.next_action(return_review.view(db,row['record_id'],include_history=False))
         elif row['target']=='goal':
-            row['goal_state']=goal_queries.source_state(db,row['record_id'],template_paths)
+            if row['record_id'] not in facts['goal_states']:
+                facts['goal_states'][row['record_id']]=goal_queries.source_state(db,row['record_id'],template_paths)
+            row['goal_state']=facts['goal_states'][row['record_id']]
             row['title']=goal_queries.LABELS[row['goal_state']]
     person_display.enrich(db,result['rows'])
     return result

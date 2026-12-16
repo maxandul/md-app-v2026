@@ -56,10 +56,12 @@ def task_link(row):
 
 @bp.get('/start')
 def start():
-    args=dict(page_size=25,template_paths=current_app.config['WORD_TEMPLATE_PATHS'])
-    data=views.work(get_db(),**args)
+    from .services import today
+    paths=current_app.config['WORD_TEMPLATE_PATHS']
+    blocks=today.overview(get_db(),template_paths=paths)
+    data=views.work(get_db(),state='open',page_size=25,template_paths=paths,facts=blocks['facts'])
     for row in data['rows']:row['href']=task_link(row)
-    return render_template('hr/start.html',active_nav='start',**data)
+    return render_template('hr/start.html',active_nav='start',blocks=blocks['blocks'],**data)
 
 @bp.get('/daten')
 def data_hub():

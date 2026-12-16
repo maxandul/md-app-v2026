@@ -1,4 +1,5 @@
 """Read-only entry points for the consolidated HR workspace."""
+import json
 from urllib.parse import urlsplit
 from flask import Blueprint, abort, current_app, render_template, request, url_for, redirect, flash
 from .db import get_db
@@ -53,6 +54,13 @@ def task_link(row):
     if target=='feedback_action':return url_for('year_end.action',action_id=row['record_id'])
     if target=='feedback':return url_for('main.feedback_collection',cycle_id=row['cycle_id'],manager_pn=row['manager_pn'])
     if target=='sap_export':return url_for('main.sap_exports',cycle_id=row['cycle_id'])
+    if target=='dispatch':
+        # Probation requests and repeated deliveries keep their own page; the regular dispatch is «Versand».
+        package=get_db().execute('SELECT manifest_json FROM word_dispatch_packages WHERE id=?',(key,)).fetchone()
+        manifest=json.loads(package['manifest_json']) if package else {}
+        if manifest.get('probation_request') or manifest.get('redelivery'):
+            return url_for('main.dispatch_package',package_id=key,back=request.full_path)
+        return url_for('dispatch_stages.index',cycle_id=row['cycle_id'])
     return url_for('main.dispatch',cycle_id=row['cycle_id'])
 
 @bp.get('/start')

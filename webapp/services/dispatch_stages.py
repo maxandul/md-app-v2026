@@ -15,21 +15,35 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def inventory(db, cycle_id, obligation_ids=()):
+def inventory(db, cycle_id, obligation_ids=(), *, held=None, on_error=None):
+    """The required parts of a cycle, each with the output covering it (``covered``) or None.
+
+    ``held``: the outputs holding the parts (``part_delivery.outputs``), read here when
+    not given. ``on_error``: called with the row and the error for a part that cannot be
+    resolved (e.g. its manager is missing in the master data); the part is left out.
+    Without it the error is raised, as before.
+    """
     if not db.execute('SELECT 1 FROM cycles WHERE id=?', (cycle_id,)).fetchone():
         raise ValueError('Durchlauf nicht gefunden.')
     # Regular packages and individually prepared outputs (corrections) reserve the part; confirmed
     # returns never get a fresh blank form through a bulk selection. An output only for an earlier
     # manager does not cover the part for the manager responsible today (``part_delivery``).
-    held = delivery.outputs(db, cycle_id=cycle_id)
+    if held is None:
+        held = delivery.outputs(db, cycle_id=cycle_id)
     result=[]
     ids=sorted(set(int(i) for i in obligation_ids))
     where=(' AND o.id IN ('+','.join('?' for _ in ids)+')') if ids else ''
-    for row in db.execute('''SELECT dc.case_id,o.document_kind FROM dialog_cases dc
+    for row in db.execute('''SELECT dc.case_id,o.document_kind,o.id AS obligation_id,dc.employee_pn FROM dialog_cases dc
             JOIN dialog_events de ON de.legacy_case_id=dc.case_id
             JOIN document_obligations o ON o.dialog_event_id=de.id
             WHERE dc.cycle_id=? AND dc.active=1 AND o.document_kind IN ('review','outlook')'''+where+' ORDER BY dc.case_id,o.id', (cycle_id,*ids)):
-        part=parts.resolve(db,row['case_id'],row['document_kind'])
+        try:
+            part=parts.resolve(db,row['case_id'],row['document_kind'])
+        except ValueError as exc:
+            if on_error is None:
+                raise
+            on_error(dict(row),exc)
+            continue
         if not part['required'] or part['event_status'] in ('cancelled','no_md'):
             continue
         kind='probation' if part['kind']=='review' and part['event_type']=='probation_review' else part['kind']
@@ -77,17 +91,8 @@ def write_packages(db, value, output_dir):
         stage_key=uuid.uuid4().hex
         packages=[]
         for group in value['groups']:
-            pn=group['manager_pn'];selection=group['selected_parts']
-            path,manifest=create_word_package(db,cycle_id=value['cycle_id'],manager_pn=pn,template_paths=value['template_paths'],output_dir=directory,selected_parts=selection)
-            manifest.update(stage_key=stage_key,selected_parts=selection,source_snapshot=group['snapshot'])
-            if value.get('probation_request'):manifest['probation_request']=value['probation_request']
-            fingerprint=source_fingerprint(db,cycle_id=value['cycle_id'],manager_pn=pn,template_paths=value['template_paths'],selected_parts=selection)
-            if fingerprint!=digest(group['snapshot']):
-                raise ValueError('Die Grundlagen haben sich während der Erzeugung geändert. Bitte erneut prüfen.')
-            cursor=db.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,source_fingerprint,manifest_json,created_at)
-                VALUES (?,?,?,?,?,?,?,?)''',(manifest['export_id'],value['cycle_id'],pn,str(path),manifest['sha256'],fingerprint,json.dumps(manifest,ensure_ascii=False),manifest['created_at']))
-            (path.parent/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
-            packages.append(cursor.lastrowid)
+            packages.append(write_package(db,cycle_id=value['cycle_id'],group=group,template_paths=value['template_paths'],
+                                          directory=directory,stage_key=stage_key,probation_request=value.get('probation_request'))[0])
         batch=directory/'MD_Word_Sammelausgabe.zip'
         with ZipFile(batch,'w',ZIP_DEFLATED) as archive:
             for row in db.execute(f"SELECT stored_path FROM word_dispatch_packages WHERE id IN ({','.join('?' for _ in packages)})",packages):
@@ -95,6 +100,27 @@ def write_packages(db, value, output_dir):
         return batch,packages
     except Exception:
         shutil.rmtree(directory,ignore_errors=True);raise
+
+
+def write_package(db, *, cycle_id, group, template_paths, directory, stage_key, probation_request=None, extra=None):
+    """Write and register the package of one checked group inside the caller's transaction.
+
+    ``group`` holds ``manager_pn``, ``selected_parts`` and the ``snapshot`` it was checked
+    with. Returns the package id and the manifest. Raises ValueError when the basis changed
+    while the package was made. ``extra``: further manifest entries (e.g. the dispatch run).
+    """
+    pn=group['manager_pn'];selection=group['selected_parts']
+    path,manifest=create_word_package(db,cycle_id=cycle_id,manager_pn=pn,template_paths=template_paths,output_dir=directory,selected_parts=selection)
+    manifest.update(stage_key=stage_key,selected_parts=selection,source_snapshot=group['snapshot'])
+    if probation_request:manifest['probation_request']=probation_request
+    if extra:manifest.update(extra)
+    fingerprint=source_fingerprint(db,cycle_id=cycle_id,manager_pn=pn,template_paths=template_paths,selected_parts=selection)
+    if fingerprint!=digest(group['snapshot']):
+        raise ValueError('Die Grundlagen haben sich während der Erzeugung geändert. Bitte erneut prüfen.')
+    cursor=db.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,source_fingerprint,manifest_json,created_at)
+        VALUES (?,?,?,?,?,?,?,?)''',(manifest['export_id'],cycle_id,pn,str(path),manifest['sha256'],fingerprint,json.dumps(manifest,ensure_ascii=False),manifest['created_at']))
+    (path.parent/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
+    return cursor.lastrowid,manifest
 
 
 @serialized_goal_delivery

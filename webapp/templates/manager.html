@@ -16,7 +16,7 @@
     {% include '_word_setup.html' %}
     <form action="{{ url_for('main.download_word_package', cycle_id=cycle.id, manager_pn=manager.manager_pn) }}" method="post" data-refresh-after-download><button class="button button--primary" type="submit">Word-Vorlagen für Führungslinie erzeugen</button></form>
     <p>Nach der Erzeugung wird eine ZIP-Datei heruntergeladen. Unter «Versand» kannst du das Paket der Führungslinie für Outlook verwenden. PDF-Rückläufe prüfst du unter «Rückläufe».</p>
-    <p><a class="button" href="{{ url_for('main.dispatch', cycle_id=cycle.id) }}">Weiter zum Word-Versand</a> <a class="button" href="{{ url_for('main.returns_overview', cycle_id=cycle.id) }}">PDF-Rückläufe prüfen</a></p>
+    <p><a class="button" href="{{ url_for('dispatch_stages.index', cycle_id=cycle.id) if config.HR_GOAL_WORKFLOW else url_for('main.dispatch', cycle_id=cycle.id) }}">Weiter zum Versand</a> <a class="button" href="{{ url_for('main.returns_overview', cycle_id=cycle.id) }}">PDF-Rückläufe prüfen</a></p>
     {% if word_packages %}<details open><summary>Letzte Word-Pakete dieser Führungslinie</summary><ul>{% for package in word_packages %}<li>{{ package.created_at }} · <a href="{{ url_for('main.download_prepared_word_package', package_id=package.id) }}">{{ 'Aktuelle Ausgabe' if loop.first else 'Frühere Ausgabe' }} erneut herunterladen</a></li>{% endfor %}</ul><p>Einzelne Personenausgaben sind keine Versandpakete. Den Outlook-Status siehst du unter «Word-Versand».</p></details>{% endif %}
 
   </section>

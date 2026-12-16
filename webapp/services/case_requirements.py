@@ -54,6 +54,8 @@ def plan(db,case_id,kind,*,action,reason,effective_date):
         blockers.append('Ein Outlook-Vorgang ist offen. Den tatsächlichen Versandstand zuerst klären.')
     if any(r['status'] in ('prepared','draft_created','failed') and not r['resolution'] for r in impact['reminders']):
         blockers.append('Ein Erinnerungsvorgang ist offen. Den tatsächlichen Outlook-Stand zuerst klären.')
+    if impact['reminder_mails']:
+        blockers.append(part_changes.REMINDER_MAIL_OPEN)
     value.update(action=action,reason=reason.strip(),effective_date=effective_date,blockers=blockers)
     value['fingerprint']=part_changes.digest(value)
     return value

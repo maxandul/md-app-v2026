@@ -105,9 +105,8 @@ def decorate(db, row):
         return
     row['word_returns'] = [dict(r) for r in db.execute('SELECT * FROM hr_word_returns WHERE obligation_id=? ORDER BY id', (row['id'],))]
     row['word_only'] = bool(db.execute('SELECT 1 FROM hr_resolved_obligations o WHERE o.id=? AND '+pending_sql(), (row['id'],)).fetchone())
-    row['last_reminded_at'] = db.execute('''SELECT MAX(r.updated_at) FROM reminders r
-        JOIN reminder_obligations ro ON ro.reminder_id=r.id
-        WHERE ro.obligation_id=? AND r.status='sent_confirmed' ''', (row['id'],)).fetchone()[0]
+    from .reminder_batches import last_reminded
+    row['last_reminded_at'] = last_reminded(db, row['id']) or None
 
 
 def assign(db, word_id, obligation_id, note):

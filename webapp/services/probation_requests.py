@@ -87,6 +87,8 @@ def plan(db,case_id,proposal,template_paths):
             blockers.append('Unterlagen sind bereits erstellt oder zugestellt. Den bestehenden Versand fortsetzen; keine zweite Ausgabe erzeugen.')
         if any(r['status'] in ('prepared','draft_created','failed') and not r['resolution'] for r in c['effects']['reminders']):
             blockers.append('Eine Erinnerung ist offen. Den Outlook-Stand zuerst klären.')
+        if c['effects']['reminder_mails']:
+            blockers.append(part_changes.REMINDER_MAIL_OPEN)
     if value['requests']:blockers.append('Eine Probezeitanfrage ist bereits vorbereitet. Bestehenden Vorgang öffnen.')
     templates={}
     for kind in (['probation','outlook'] if p['include_outlook']=='yes' else ['probation']):

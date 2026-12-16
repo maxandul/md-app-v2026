@@ -1,6 +1,7 @@
 """A case view that keeps each conversation part and its own OE visible."""
 import json
 from . import part_responsibilities as parts,word_returns
+from .reminder_batches import last_reminded
 
 
 def listing(db,cycle_id,*,org_unit='',state='all',q='',page=1,page_size=25):
@@ -26,8 +27,7 @@ def listing(db,cycle_id,*,org_unit='',state='all',q='',page=1,page_size=25):
             received=bool(docs and any(d['document_kind']==p['kind'] for d in docs)) and not waiver
             scan=db.execute('SELECT COUNT(*) FROM hr_return_status r JOIN official_documents d ON d.id=r.document_id WHERE d.case_id=? AND d.document_kind=? AND r.is_current=1 AND r.scan_missing=1',(case['case_id'],p['kind'])).fetchone()[0]
             p.update(waiver=waiver,pdf_received=received,scan_pending=bool(scan),documents=docs,
-                matched=not org_unit or p['form_org_unit']==org_unit,last_reminded_at=db.execute('''SELECT MAX(r.updated_at) FROM reminders r
-                    JOIN reminder_obligations ro ON ro.reminder_id=r.id WHERE ro.obligation_id=? AND r.status='sent_confirmed' ''',(raw['id'],)).fetchone()[0] or '')
+                matched=not org_unit or p['form_org_unit']==org_unit,last_reminded_at=last_reminded(db,raw['id']))
             word={'id':raw['id']};word_returns.decorate(db,word);p.update(word_only=word.get('word_only',False))
             units.add(p['form_org_unit']);values.append(p)
         if not values:continue

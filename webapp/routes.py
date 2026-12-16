@@ -260,14 +260,6 @@ def dialogs():
         selected_event_type=event_type,
         selected_event_status=event_status,
         cycle_status_labels=CYCLE_STATUS_LABELS,
-        reminder_rows=(
-            reminder_candidates(
-                connection,
-                cycle_id=selected_cycle_id,
-                sender_email=current_app.config["HR_MAILBOX_EMAIL"],
-            )
-            if selected_cycle_id else []
-        ),
         employee_choices=connection.execute("""
             SELECT a.id,a.assignment_number,a.org_unit,a.position,a.entry_date,a.probation_end,
                    e.first_name,e.last_name,a.person_number

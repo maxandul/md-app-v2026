@@ -35,18 +35,18 @@ def line(key, count, texts, endpoint, sub=False, note='', **args):
             'args': args, 'sub': sub, 'note': note}
 
 
-def overdue_managers(db, cycles, today=None) -> dict:
-    """Per cycle: managers its reminder page lists (``reminders.reminder_candidates``), counted only."""
-    from webapp.migrations import available
-    if not available(db):
-        from .reminders import reminder_candidates
-        return {cycle_id: len(reminder_candidates(db, cycle_id=cycle_id, today=today)) for cycle_id in cycles}
-    # The selection of ``reminders._part_candidates`` without a manual choice, for all cycles at once.
-    return {row[0]: row[1] for row in db.execute('''SELECT o.cycle_id,COUNT(DISTINCT o.manager_pn)
-        FROM hr_resolved_obligations o WHERE o.required=1 AND o.active=1
-        AND o.document_kind IN ('review','outlook') AND o.status IN ('open','rejected','scan_pending')
-        AND o.event_status<>'cancelled' AND o.due_date<>'' AND o.due_date<? GROUP BY o.cycle_id''',
-                                             ((today or date.today()).isoformat(),))}
+def reminder_counts(db, cycles, today=None) -> dict:
+    """Per cycle: managers the page «Erinnern» would remind now (``reminder_batches.plan``)."""
+    from . import reminder_batches
+    if not reminder_batches.available(db):
+        return {}
+    # Only cycles with an overdue part need the plan.
+    overdue = {row[0] for row in db.execute('''SELECT DISTINCT o.cycle_id FROM hr_resolved_obligations o
+        WHERE o.required=1 AND o.active=1 AND o.document_kind IN ('review','outlook')
+        AND o.status IN ('open','rejected','scan_pending') AND o.event_status<>'cancelled'
+        AND o.due_date<>'' AND o.due_date<?''', ((today or date.today()).isoformat(),))}
+    return {cycle_id: reminder_batches.plan(db, cycle_id, today=today)['messages']
+            for cycle_id in cycles if cycle_id in overdue}
 
 
 def intake_lines(db, intakes) -> dict:
@@ -112,6 +112,10 @@ def overview(db, *, template_paths=None, today=None) -> dict:
     decide = list(intakes['decide'])
     decide += [line('open:' + kind, task(kind, 'open'), texts, 'hr.work', state='open', kind=kind)
                for kind, texts in DECIDE_KINDS]
+    from . import reminder_batches
+    decide.append(line('reminders_unclear', len(reminder_batches.unclear(db)),
+                       ('Erinnerung mit unklarem Sendestand klären', 'Erinnerungen mit unklarem Sendestand klären'),
+                       'reminder_batches.index', _anchor='unklar'))
     decide += [line(f'sap_attention:{c}', sap[c]['attention'],
                     (f'Rückblick für die SAP-Datei zuerst klären (Durchlauf {cycles[c]})',
                      f'Rückblicke für die SAP-Datei zuerst klären (Durchlauf {cycles[c]})'),
@@ -137,16 +141,11 @@ def overview(db, *, template_paths=None, today=None) -> dict:
                       ('Übernommenes Dokument noch nicht im Personaldossier-Ausgang',
                        'Übernommene Dokumente noch nicht im Personaldossier-Ausgang'), 'main.returns_overview',
                       tab='documents', cycle_id='', _anchor='ergebnis'))
-    paused = ''
-    overdue = overdue_managers(db, order, today)
-    reminders = [(c, overdue.get(c, 0)) for c in order]
-    if any(n for _c, n in reminders):
-        from .reminders import blocking_pdfs
-        if blocking_pdfs(db):
-            paused = 'Erinnern ist möglich, sobald die offenen Eingänge geprüft sind.'
-    ready += [line(f'reminders:{c}', n, (f'Führungskraft mit überfälligen Unterlagen erinnern (Durchlauf {cycles[c]})',
-                                         f'Führungskräfte mit überfälligen Unterlagen erinnern (Durchlauf {cycles[c]})'),
-                   'main.dialogs', note=paused, cycle_id=c, _anchor='reminders-title') for c, n in reminders]
+    reminders = reminder_counts(db, order, today)
+    ready += [line(f'reminders:{c}', reminders.get(c, 0),
+                   (f'Führungskraft mit überfälligen Unterlagen erinnern (Durchlauf {cycles[c]})',
+                    f'Führungskräfte mit überfälligen Unterlagen erinnern (Durchlauf {cycles[c]})'),
+                   'reminder_batches.index', cycle_id=c) for c in order]
     ready += [line(f'sap_ready:{c}', sap[c]['ready'], (f'Rückblick bereit für die SAP-Datei (Durchlauf {cycles[c]})',
                                                       f'Rückblicke bereit für die SAP-Datei (Durchlauf {cycles[c]})'),
                    'export_work.export', cycle_id=c, state='ready') for c in order]

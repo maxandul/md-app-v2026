@@ -10,7 +10,7 @@ from tests.test_return_requests import Crash, RequestFixture, SENDER
 from tests.test_sap_export_workflow import SapWorkflowTest
 from webapp.services import hr_views as views
 from webapp.services import intake_views
-from webapp.services import reminders
+from webapp.services import reminder_batches
 from webapp.services import return_decisions as decisions
 from webapp.services import return_overview as overview
 from webapp.services import return_requests as requests
@@ -150,12 +150,12 @@ class PartTest(TodayHelpers, unittest.TestCase):
         self.assertEqual(waiting['parts_overdue'], overdue)
         self.assertEqual(views.work(self.db, kind='Gesprächsteil', state='open')['total'], 0)
         self.assertIn('15 Treffer', self.client.get(self.href('waiting', 'parts_overdue')).get_data(as_text=True))
-        # Reminder page of the cycle: the same managers as ``reminder_candidates``.
+        # The page «Erinnern» of the cycle: the same managers as its plan.
         text = f'reminders:{self.cycle_id}'
-        candidates = reminders.reminder_candidates(self.db, cycle_id=self.cycle_id)
-        self.assertEqual(ready[text], len(candidates))
-        self.assertEqual(ready[text], 3)
-        self.assertIn('<span class="section-count">3</span>', self.client.get(self.href('ready', text)).get_data(as_text=True))
+        plan = reminder_batches.plan(self.db, self.cycle_id)
+        self.assertEqual((ready[text], plan['messages'], plan['documents']), (3, 3, 15))
+        self.assertIn('<strong>3 Führungskräfte, 15 Unterlagen</strong>',
+                      self.client.get(self.href('ready', text)).get_data(as_text=True))
         html = self.today_page()
         self.assertIn('Nichts zu entscheiden.', html)
         self.assertIn('Alle 0 anzeigen', html)

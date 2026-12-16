@@ -993,7 +993,7 @@ class WebAppIntegrationTest(unittest.TestCase):
             confirmed = confirm_reminder_sent(connection, reminder_id=reminder["id"])
             self.assertEqual(confirmed["status"], "sent_confirmed")
 
-    def test_dialog_page_offers_deadlines_and_reminder_preview(self) -> None:
+    def test_dialog_page_offers_deadlines_and_links_reminders(self) -> None:
         cycle_id = self._prepare_cycle()
         response = self.client.get(f"/dialoge?cycle_id={cycle_id}")
         self.assertEqual(response.status_code, 200)
@@ -1002,8 +1002,9 @@ class WebAppIntegrationTest(unittest.TestCase):
         self.assertIn("Rückblick:</strong> 2026-01-31", page)
         self.assertIn("Ausblick:</strong> 2026-02-28", page)
         self.assertIn("maximal 50 pro Seite", page)
-        self.assertIn("Erinnerungsentwürfe", page)
-        self.assertIn("S/MIME-markierte Outlook-Entwürfe", page)
+        # Reminders are made on the page «Erinnern»; the dialog page links to it for the cycle.
+        self.assertIn(f'href="/arbeit/erinnern?cycle_id={cycle_id}">Zur Seite «Erinnern»', page)
+        self.assertNotIn("Outlook-Entwürfe erstellen", page)
 
     def test_analytics_filters_aggregates_and_exports_without_small_groups(self) -> None:
         cycle_id = self._prepare_cycle()

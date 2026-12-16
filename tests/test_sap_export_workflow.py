@@ -137,8 +137,10 @@ class SapWorkflowTest(unittest.TestCase):
         self.assertTrue(item['correction']);self.assertEqual(item['exported_rating'],'B');self.assertEqual(item['export_row']['overall_rating'],'C')
         page=self.client.get(f'/abschluss-export/{self.cycle_id}/sap');token=self.token(page)
         self.assertIn('B → C',page.text)
-        self.assertIn('ausdrücklich',self.export(token).text)
-        response=self.client.post(f'/abschluss-export/{self.cycle_id}/sap',data={'csrf_token':self.csrf,'review_token':token,'checked':'yes','corrections_checked':'yes'})
+        # The one confirmation names the correction; no second checkbox.
+        self.assertIn('Gesamtbeurteilung bisher B, neu C',page.text);self.assertIn('davon 1 Korrektur</button>',page.text)
+        self.assertNotIn('corrections_checked',page.text)
+        response=self.export(token)
         self.assertEqual(response.status_code,302)
         rows=self.db.execute('SELECT * FROM sap_export_rows ORDER BY id').fetchall()
         self.assertEqual([r['overall_rating'] for r in rows],['B','C']);self.assertEqual(rows[1]['correction_of'],rows[0]['id'])

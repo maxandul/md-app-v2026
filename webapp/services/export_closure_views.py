@@ -3,22 +3,61 @@ import json
 from dataclasses import asdict
 from . import sap_export,part_changes,part_responsibilities as parts,person_display,hr_workflow
 
-LABELS={'ready':'Im neuen Batch','attention':'Zuerst klären','waiting':'Rückblick noch offen','exported':'Bereits exportiert','excluded':'Nicht im neuen Batch'}
+LABELS={'ready':'Kommt in die Datei','attention':'Zuerst klären','waiting':'Rückblick noch nicht zurück','exported':'Schon in einer früheren Datei','excluded':'Keine Beurteilung für SAP'}
+
+# Each unclear case gets one reason HR can act on, matched on the canonical
+# collector's message, and the place where it is resolved.
+HINTS=(('führende SAP-Ereignis','Es ist nicht festgelegt, welcher Rückblick für SAP zählt.','leading'),
+    ('nicht eindeutig verknüpft','Das Gespräch ist keiner Anstellung zugeordnet.','case'),
+    ('Eintrittsdatum fehlt','Das Eintrittsdatum fehlt in den Stammdaten.','person'),
+    ('kein Zeitraum','Das Jahr des Rückblicks liegt ausserhalb der Anstellung.','person'),
+    ('nicht numerisch','Personalnummer oder Anstellungsnummer fehlt in den Stammdaten.','person'),
+    ('Gesamtbeurteilung','Im Rückblick fehlt die Gesamtbeurteilung (A bis E).','case'),
+    ('Datum MAB','Das Gesprächsdatum fehlt, und der Eingang des Rückblicks ist nicht belegt.','case'),
+    ('Ersatzdatum','Das Eingangsdatum des Rückblicks liegt in der Zukunft.','case'),
+    ('ungültig','Die gespeicherten Angaben zum Rückblick sind beschädigt.','case'))
+FALLBACK=('Die Angaben zum Rückblick sind unvollständig.','case')
+CHANGES=(('overall_rating','Gesamtbeurteilung'),('dialog_date','Gesprächsdatum'),('assessment_period_start','Zeitraum von'),
+    ('assessment_period_end','Zeitraum bis'),('employment_assignment','Anstellung'),('employee_pn','Personalnummer'))
 
 
 def packed(value):
     return json.loads(json.dumps(value,default=str,sort_keys=True,ensure_ascii=False))
 
 
+def hint(reason):
+    return next(((text,target) for key,text,target in HINTS if key in reason),FALLBACK)
+
+
+def corrections(db,rows):
+    """Names every re-export of an already exported assessment with old and new values."""
+    from .intake_views import date_label
+    result=[]
+    for row in rows:
+        if not row['correction']:continue
+        new=row['export_row'];old=db.execute('SELECT * FROM sap_export_rows WHERE id=?',(new['correction_of'],)).fetchone()
+        current={**new,'employee_pn':new['personal_number']}
+        changes=[]
+        for key,label in CHANGES:
+            before,after=str(old[key]) if old else '',str(current[key])
+            if before!=after:
+                if key in ('dialog_date','assessment_period_start','assessment_period_end'):before,after=date_label(before),date_label(after)
+                changes.append({'label':label,'old':before,'new':after})
+        result.append({'case_id':row['case_id'],'first_name':row['first_name'],'last_name':row['last_name'],'changes':changes})
+    return result
+
+
 def export_plan(db,cycle_id):
     cycle=db.execute('SELECT * FROM cycles WHERE id=?',(cycle_id,)).fetchone()
     if not cycle:raise LookupError('Durchlauf nicht gefunden.')
     rows=sap_export.inspect_sap_upload(db,cycle_id)
+    fingerprint=sap_export.file_fingerprint(rows)
     ready=[]
     for row in rows:
         if row['export_row']:
             row['export_row']=packed(asdict(row['export_row']))
             ready.append(row['export_row'])
+        if row['state']=='attention':row['hint'],row['hint_target']=hint(row['reason'])
         row['part']=None
         try:
             row['part']=parts.resolve(db,row['case_id'],'review')
@@ -28,9 +67,15 @@ def export_plan(db,cycle_id):
     if not ready:
         error='; '.join(r['first_name']+' '+r['last_name']+': '+r['reason'] for r in rows if r['state']=='attention')
     person_display.enrich(db,rows)
+    groups={}
+    for row in rows:
+        if row['state']=='attention':groups.setdefault(row['hint'],[]).append(row)
     value={'cycle':dict(cycle),'rows':rows,'ready':ready,'error':error,
-        'counts':{k:sum(r['state']==k for r in rows) for k in LABELS}}
-    value['fingerprint']=part_changes.digest(value)
+        'counts':{k:sum(r['state']==k for r in rows) for k in LABELS},
+        'corrections':corrections(db,rows),
+        'attention_groups':sorted(({'reason':k,'rows':v} for k,v in groups.items()),key=lambda g:(-len(g['rows']),g['reason']))}
+    # Only the file content is confirmed; see sap_export.file_fingerprint.
+    value['fingerprint']=fingerprint
     return value
 
 

@@ -37,12 +37,13 @@ def export(cycle_id):
     if request.method=='POST':
         try:
             value=proof('sap',cycle_id)
-            if request.form.get('checked')!='yes':raise ValueError('Bitte den gezeigten Batch-Umfang prüfen.')
+            # One confirmation for the whole file: the button names the counts
+            # and every correction, and the signed fingerprint binds exactly them.
             batch=sap_export.create_sap_upload_batch(db,cycle_id=cycle_id,template_path=Path(current_app.root_path).parent/'templates'/'massenupload.xlsx',
                 output_dir=Path(current_app.config['STORAGE_ROOT'])/'sap_exports',user_id=actor(),expected_fingerprint=value['fingerprint'],
-                request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest(),corrections_checked=request.form.get('corrections_checked')=='yes')
+                request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest(),corrections_checked=True)
             return redirect(url_for('export_work.batch',batch_id=batch['id']))
-        except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Vorschau abgelaufen. Bitte erneut prüfen.','error')
+        except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Die Bestätigung ist abgelaufen. Bitte den Stand unten erneut bestätigen.','error')
     try:plan=views.export_plan(db,cycle_id)
     except LookupError:abort(404)
     filtered=[r for r in plan['rows'] if (not request.args.get('state') or r['state']==request.args['state']) and request.args.get('q','').casefold() in (r['first_name']+' '+r['last_name']+' '+str(r.get('manager_name',''))+' '+str(r['part']['employee_org_unit'] if r['part'] else '')).casefold()]

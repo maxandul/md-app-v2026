@@ -505,10 +505,12 @@ verschiedene Personen, ist die Person nicht eindeutig.
 
 ### Phase 2 – Erinnern und SAP-Datei
 
-- [ ] Seite «Heute»: «Zu entscheiden» getrennt von «Wir warten auf Führungskräfte».
+- [x] Seite «Heute»: «Zu entscheiden» getrennt von «Wir warten auf Führungskräfte», dazu «Bereit»
+      (Zahlen mit Links; Einzelliste nur noch für Aufgaben, die eine Entscheidung brauchen).
 - [x] Erinnerungen als Stapel für alle Ausstehenden, eine Mail je Führungskraft (Seite «Erinnern»;
       alte Einzelwege noch erreichbar, aber nicht mehr verlinkt).
-- [ ] SAP-Datei aus allen bereiten Rückblicken mit einer Bestätigung für die ganze Datei.
+- [x] SAP-Datei aus allen bereiten Rückblicken mit einer Bestätigung für die ganze Datei
+      (Korrekturen namentlich mit bisherigem und neuem Wert, ein Knopf, keine Häkchen).
 
 ### Phase 3 – Stammdaten ohne Einzelprüfung
 

@@ -550,7 +550,7 @@ class EndToEndWalkthroughTest(unittest.TestCase):
 
         browser.step = '8 create the SAP batch'
         browser.open(f'/abschluss-export/{cycle_id}/sap')
-        browser.submit('Geprüften Batch erstellen', check=['checked'])
+        browser.submit('SAP-Datei mit 1 Rückblick erstellen')
         batches = self.query('SELECT * FROM sap_export_batches WHERE cycle_id=?', (cycle_id,))
         browser.expect(len(batches) == 1, f'expected one SAP batch, found {len(batches)}')
         export_path = Path(batches[0]['stored_path'])

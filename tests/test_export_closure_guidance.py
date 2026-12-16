@@ -36,7 +36,7 @@ class ExportClosureTest(unittest.TestCase):
         canonical=sap_export.collect_sap_upload_rows(self.db,self.cycle_id)
         self.assertEqual([r['case_id'] for r in plan['ready']],[r.case_id for r in canonical])
         page=self.client.get(f'/abschluss-export/{self.cycle_id}/sap')
-        self.assertIn('Rufname3 Nachname3',page.text);self.assertIn('Filter begrenzen die Anzeige, nicht den Batch',page.text)
+        self.assertIn('Rufname3 Nachname3',page.text);self.assertIn('Filter begrenzen nur die Anzeige, nicht die Datei',page.text)
         self.assertEqual(self.db.total_changes,before)
 
     def test_creation_redirects_to_preserved_batch_and_repeat_does_not_create_another(self):
@@ -66,7 +66,7 @@ class ExportClosureTest(unittest.TestCase):
         plan=views.export_plan(self.db,self.cycle_id)
         self.assertIn('Rufname3 Nachname3',plan['error']);self.assertEqual(plan['counts']['attention'],1)
         page=self.client.get(f'/abschluss-export/{self.cycle_id}/sap')
-        self.assertIn('Massgebenden Rückblick auswählen',page.text);self.assertNotIn('Geprüften Batch erstellen',page.text)
+        self.assertIn('Massgebenden Rückblick auswählen',page.text);self.assertNotIn('SAP-Datei mit',page.text)
         self.db.execute('UPDATE dialog_events SET sap_leading=1 WHERE legacy_case_id=?',(self.case_id,))
         self.db.execute("UPDATE dialog_cases SET dialog_date='' WHERE case_id=?",(self.case_id,));self.db.commit()
         plan=views.export_plan(self.db,self.cycle_id);self.assertIn('Datum MAB',plan['error'])

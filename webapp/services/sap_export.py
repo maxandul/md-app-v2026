@@ -8,7 +8,7 @@ import re
 import sqlite3
 import uuid
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -274,6 +274,17 @@ def inspect_sap_upload(connection, cycle_id, *, today=None):
     return decisions
 
 
+def file_fingerprint(decisions):
+    """Covers only what the file and its batch record would contain.
+
+    Waiting, excluded or unclear cases do not enter the file, so they do not
+    invalidate a confirmation; a new, changed or corrected ready row does.
+    """
+    content = [{'row': asdict(d['export_row']), 'exported_rating': d['exported_rating']}
+               for d in decisions if d['state'] == 'ready']
+    return hashlib.sha256(json.dumps(content, default=str, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def collect_sap_upload_rows(connection, cycle_id, *, _case_id=None):
     decisions = inspect_sap_upload(connection,cycle_id)
     rows = [r['export_row'] for r in decisions if r['state']=='ready' and (_case_id is None or r['case_id']==_case_id)]
@@ -355,6 +366,7 @@ def _create_sap_upload_batch(
     user_id: int | None = None,
     created_at: datetime | None = None,
     request_key: str = "",
+    rows: list[SapUploadRow] | None = None,
 ) -> dict[str, Any]:
     cycle = connection.execute(
         "SELECT review_year FROM cycles WHERE id = ?", (cycle_id,)
@@ -367,7 +379,10 @@ def _create_sap_upload_batch(
     output_path = output_dir / (
         f"SAP_Massenupload_MD_{cycle['review_year']}_{timestamp}_{token}.xlsx"
     )
-    rows = collect_sap_upload_rows(connection, cycle_id)
+    if rows is None:
+        rows = collect_sap_upload_rows(connection, cycle_id)
+    if not rows:
+        raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
     try:
         write_sap_upload(rows, template_path, output_path)
         file_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
@@ -466,15 +481,17 @@ def create_sap_upload_batch(connection, *, expected_fingerprint=None, request_ke
                 batch = dict(get_sap_export_batch(connection,int(previous[0])))
                 connection.rollback()
                 return {**batch,'path':Path(batch['stored_path'])}
-        from .export_closure_views import export_plan
-        plan = export_plan(connection,values['cycle_id'])
-        if expected_fingerprint is not None and plan['fingerprint'] != expected_fingerprint:
-            raise ValueError('Die Exportgrundlage hat sich inzwischen geändert. Bitte die Vorschau erneut prüfen.')
-        if not plan['ready']:
+        # One decision per case for this request: the confirmed fingerprint
+        # and the written rows come from the same inspection.
+        decisions = inspect_sap_upload(connection,values['cycle_id'])
+        if expected_fingerprint is not None and file_fingerprint(decisions) != expected_fingerprint:
+            raise ValueError('Der Inhalt der SAP-Datei hat sich inzwischen geändert. Bitte den neuen Stand unten bestätigen.')
+        ready = [d for d in decisions if d['state']=='ready']
+        if not ready:
             raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
-        if any(r['correction'] for r in plan['rows']) and not corrections_checked:
+        if any(d['correction'] for d in ready) and not corrections_checked:
             raise ValueError('Bitte die erneute Übermittlung der Korrekturen ausdrücklich bestätigen.')
-        return _create_sap_upload_batch(connection,request_key=request_key,**values)
+        return _create_sap_upload_batch(connection,request_key=request_key,rows=[d['export_row'] for d in ready],**values)
     except Exception:
         connection.rollback()
         raise

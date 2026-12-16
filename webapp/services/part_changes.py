@@ -8,6 +8,7 @@ from .form_data import validate_review_period
 from .person_display import enrich
 
 OPEN=('processing','draft_created','failed')
+REMINDER_MAIL_OPEN='Eine Erinnerung für diesen Teil ist in Arbeit oder ihr Ausgang ist unklar. Zuerst auf der Seite «Erinnern» klären.'
 
 
 def digest(value):
@@ -45,7 +46,10 @@ def effects(db,part):
     for row in documents:row['manager_name']=names.get(row['manager_pn']) or 'Name nicht hinterlegt'
     documents.sort(key=lambda r:r['created_at'],reverse=True)
     documents.sort(key=lambda r:r['status'] not in OPEN)
-    return {'files':documents,'goal_outputs':outputs,'reminders':reminders,'evidence':return_evidence(db,part)}
+    # Batch reminders block only while a mail is in work or its outcome is unclear.
+    from .reminder_batches import unsettled
+    return {'files':documents,'goal_outputs':outputs,'reminders':reminders,'reminder_mails':unsettled(db,part['obligation_id']),
+            'evidence':return_evidence(db,part)}
 
 
 def context(db,case_id,kind):
@@ -85,6 +89,8 @@ def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,ex
         blockers.append('Für diesen Teil ist ein Outlook-Vorgang offen. Tatsächlichen Versand zuerst bestätigen oder einen nicht versandten Entwurf in Outlook löschen und hier klären.')
     if any(r['status'] in ('prepared','draft_created','failed') and not r['resolution'] for r in impact['reminders']):
         blockers.append('Ein Erinnerungsvorgang für diesen Teil ist noch offen. Zuerst dessen tatsächlichen Outlook-Stand klären.')
+    if impact['reminder_mails']:
+        blockers.append(REMINDER_MAIL_OPEN)
     value.update(proposal=proposed,changed_fields=changed,blockers=blockers)
     value['fingerprint']=digest(value)
     return value

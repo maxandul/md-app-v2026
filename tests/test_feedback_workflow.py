@@ -182,7 +182,7 @@ class FeedbackWorkflowTest(unittest.TestCase):
         self.assertEqual(value['total'],1);self.assertEqual(len(value['rows'][0]['parts']),2)
         self.assertEqual(value['counts']['waived'],1);self.assertEqual(value['counts']['expected'],0)
         page=self.client.get(f'/arbeit/jahresabschluss/{self.cycle_id}?org_unit=A&state=waiver')
-        self.assertEqual(page.status_code,200);self.assertIn('Verzicht – nicht durchgeführt',page.text);self.assertIn('PDF ausstehend',page.text);self.assertIn('Erinnerung prüfen',page.text)
+        self.assertEqual(page.status_code,200);self.assertIn('Verzicht – nicht durchgeführt',page.text);self.assertIn('PDF ausstehend',page.text);self.assertIn(f'href="/arbeit/erinnern?cycle_id={self.cycle_id}">Erinnern</a>',page.text)
         self.assertIn('Weiterer Teil ausserhalb des OE-Filters',page.text)
 
     def test_explicit_requirement_waiver_is_not_a_submitted_conversation_waiver(self):
@@ -262,13 +262,11 @@ class FeedbackWorkflowTest(unittest.TestCase):
         value=year_end.listing(self.db,self.cycle_id,org_unit='PaginationOE',page=2)
         self.assertEqual(value['total'],30);self.assertEqual(len(value['rows']),5);self.assertEqual(set(value['open_ids']),set(ids))
         url=f'/arbeit/jahresabschluss/{self.cycle_id}?org_unit=PaginationOE&page=2'
-        page=self.client.get(url);self.assertEqual(page.status_code,200);self.assertIn('alle 30 gefilterten',page.text)
+        page=self.client.get(url);self.assertEqual(page.status_code,200)
         self.assertIn('org_unit=PaginationOE',page.text)
-        token=re.search(r'name="review_token" value="([^"]+)"',page.text)[1]
-        response=self.client.post(f'/arbeit/jahresabschluss/{self.cycle_id}/erinnerung',data={'csrf_token':self.csrf,'review_token':token})
-        self.assertEqual(response.status_code,302)
-        self.assertIn('/aktionen/',response.location)
-        self.assertEqual(self.client.get(response.location).status_code,200)
+        # Reminders go out as one batch on the page «Erinnern» (no reminder preview per filter any more).
+        self.assertIn(f'href="/arbeit/erinnern?cycle_id={self.cycle_id}">Führungskräfte mit überfälligen Unterlagen erinnern',page.text)
+        self.assertEqual(self.client.get(f'/arbeit/erinnern?cycle_id={self.cycle_id}').status_code,200)
 
     def test_selected_reminders_allow_future_deadlines_and_ignore_unrelated_feedback(self):
         from webapp.services import part_actions

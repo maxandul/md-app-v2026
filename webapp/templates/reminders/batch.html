@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% block title %}Erinnern · MD{% endblock %}
+{% block content %}
+<section class="page-head"><h1>Erinnern</h1><p>Führungskräfte mit überfälligen Unterlagen in einem Schritt erinnern: eine Mail je Führungskraft mit allen Unterlagen, die nach Ablauf der Frist noch fehlen. Die Mails sind immer verschlüsselt.</p></section>
+{% if cycles %}<form method="get" class="content-card"><label>Durchlauf<select name="cycle_id"{% if running %} disabled{% endif %}>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id==cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></label>{% if not running %} <button class="button">Anzeigen</button>{% endif %}</form>{% else %}<div class="empty-state">Es gibt noch keinen Durchlauf.</div>{% endif %}
+{% if not available %}<div class="message message--error" role="alert">Die Datenbank kennt diese Funktion noch nicht. Bitte die App einmal neu starten.</div>{% endif %}
+{% if result %}<div class="message message--success" role="status"><strong>Erinnern beendet.</strong>{% for line in result %} {{ line }}{% endfor %}</div>{% endif %}
+
+{% if running %}<section class="content-card" id="stapel"><h2>Stapel läuft</h2>
+<p><strong>{{ running_text }}</strong></p>
+{% if pause_text %}<p class="message message--error" role="alert">{{ pause_text }}</p>{% endif %}
+<form action="{{ url_for('reminder_batches.proceed') }}" method="post"{% if not pause_text %} data-auto-continue="{{ 5000 if waiting else '' }}"{% endif %}><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="batch_id" value="{{ running.id }}"><input type="hidden" name="cycle_id" value="{{ running.cycle_id }}"><button class="button button--primary">Weiter</button></form>
+{% if not pause_text %}<p class="muted">Die Seite macht automatisch weiter. Bitte das Fenster offen lassen.</p>{% endif %}
+<form action="{{ url_for('reminder_batches.end') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="batch_id" value="{{ running.id }}"><input type="hidden" name="cycle_id" value="{{ running.cycle_id }}"><button class="button button--small">Stapel beenden</button></form>
+</section>{% endif %}
+
+{% if unclear %}<section class="content-card" id="unklar"><h2>Ausgang unklar: {{ unclear|length }}</h2>
+<p>{{ unclear_text }}. Bis zur Klärung erhält diese Führungskraft keine weitere Erinnerung.</p>
+<form action="{{ url_for('reminder_batches.resolve') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id or '' }}">
+<ul>{% for mail in unclear %}<li><label><input type="checkbox" name="message_id" value="{{ mail.id }}" checked> {{ mail.manager_name }} · {{ mail.documents }} {{ 'Unterlage' if mail.documents==1 else 'Unterlagen' }} · {{ 'Entwurf' if mail.mode=='draft' else 'Senden' }}</label></li>{% endfor %}</ul>
+<p><button class="button" name="outcome" value="sent">Gesendet bzw. Entwurf vorhanden</button> <button class="button" name="outcome" value="not_sent">Nicht gesendet</button></p>
+<p class="muted">«Nicht gesendet»: Die Führungskraft wird beim nächsten Stapel wieder erinnert.</p></form></section>{% endif %}
+
+{% if legacy %}<section class="content-card" id="frueher"><h2>Frühere Erinnerungen nicht bestätigt: {{ legacy|length }}</h2>
+<p>Diese Erinnerungen wurden früher einzeln als Entwurf vorbereitet. Ihre Gesprächsteile bleiben im Stapel aussen vor, bis sie erledigt sind. Bitte zuerst in Outlook nicht gesendete Entwürfe senden oder löschen.</p>
+<form action="{{ url_for('reminder_batches.settle_legacy') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}">
+<p>Verschlüsselt erstellte Entwürfe gelten danach als gesendet, die übrigen als verworfen.</p>
+<label>Begründung<input name="reason" required placeholder="In Outlook geprüft"></label>
+<label><input type="checkbox" name="checked" value="yes" required> Ich habe den Stand in Outlook geprüft.</label>
+<button class="button">Alle {{ legacy|length }} erledigen</button></form></section>{% endif %}
+
+{% if confirm %}{% set c = confirm %}{% set p = c.plan %}<section class="content-card" id="bestaetigen"><h2>Erinnerungen vorbereiten</h2>
+<form method="get" action="{{ url_for('reminder_batches.index') }}#bestaetigen"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><label>Mindestabstand zur letzten Erinnerung an dieselbe Führungskraft (Tage)<input name="abstand" value="{{ c.gap }}" inputmode="numeric" pattern="[0-9]+" required></label> <button class="button button--small">Liste aktualisieren</button><p class="muted">Wer in dieser Zeit schon erinnert wurde, wird ausgelassen. 0 heisst: kein Abstand.</p>{% if c.gap_error %}<p class="message message--error" role="alert">{{ c.gap_error }}</p>{% endif %}</form>
+{% if p.messages %}<p><strong>{{ p.messages }} {{ 'Führungskraft' if p.messages==1 else 'Führungskräfte' }}, {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }}</strong> · Absender: {{ c.sender or 'nicht konfiguriert' }}</p>
+{% if p.messages>10 %}<details><summary>Alle {{ p.messages }} Führungskräfte einzeln ansehen (freiwillig)</summary>{% endif %}
+{% for g in p.groups %}<details><summary>{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</summary><ul>{% for part in g.parts %}<li>{{ part.person }} · {{ part.document }}</li>{% endfor %}</ul></details>{% endfor %}
+{% if p.messages>10 %}</details>{% endif %}
+{% else %}<p>Zurzeit gibt es niemanden zu erinnern.</p>{% endif %}
+{% if p.reasons %}<h3>Ausgelassen</h3>{% for reason in p.reasons %}<details><summary>{{ reason.text }}: {{ reason.rows|length }} {{ 'Unterlage' if reason.rows|length==1 else 'Unterlagen' }}</summary><ul>{% for row in reason.rows %}<li>{{ row.manager_name }} · {{ row.person }} · {{ row.document }}</li>{% endfor %}</ul></details>{% endfor %}{% endif %}
+{% if c.sender_error %}<p class="message message--error" role="alert">{{ c.sender_error }}</p>
+{% elif p.messages %}<form action="{{ url_for('reminder_batches.start') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><input type="hidden" name="request_key" value="{{ c.request_key }}"><input type="hidden" name="preview_manager_pn" value="{{ p.groups[0].manager_pn }}"><input type="hidden" name="gap_days" value="{{ p.gap_days }}">
+<details><summary>Nachricht bearbeiten</summary><p class="muted">Platzhalter: {% for name in c.placeholders %}{{ '{' ~ name ~ '}' }}{% if not loop.last %}, {% endif %}{% endfor %}. Gilt nur für diesen Stapel.</p><label>Betreff<input name="subject_template" value="{{ c.subject }}" maxlength="200" required></label><label>Text<textarea name="body_template" rows="14" required>{{ c.body }}</textarea></label><button type="button" class="button" data-mail-preview="{{ url_for('reminder_batches.preview') }}">Vorschau aktualisieren</button></details>
+<p data-preview-status role="status"></p>
+<details open><summary>Vorschau: Mail an {{ p.groups[0].manager_name }}</summary><div data-preview-result class="info-box">{% if c.preview %}<h3>{{ c.preview.subject }}</h3><div>{{ c.preview.body_html|safe }}</div>{% else %}<p>{{ c.preview_error }}</p>{% endif %}</div></details>
+<p><button class="button button--primary" name="mode" value="send">Jetzt senden</button> <button class="button" name="mode" value="draft">Als Entwürfe in Outlook ablegen</button></p>
+<p class="muted">Eine gesendete Mail und ein in Outlook abgelegter Entwurf gelten als Erinnerung; eine einzelne Bestätigung ist nicht nötig.</p></form>{% endif %}
+</section>{% endif %}
+{% endblock %}
+{% block scripts %}{% if running %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if confirm and confirm.plan.messages and not confirm.sender_error %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}

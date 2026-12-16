@@ -97,23 +97,8 @@
   </section>
 
   <section class="content-section" aria-labelledby="reminders-title">
-    <div class="section-heading"><div><p class="kicker">Überfällige Pflichten</p><h2 id="reminders-title">Erinnerungsentwürfe</h2></div><span class="section-count">{{ reminder_rows|length }}</span></div>
-    <div class="info-box"><p>Die Anwendung erstellt nur S/MIME-markierte Outlook-Entwürfe. Absender, Empfänger, Inhalt und Verschlüsselung müssen in Outlook geprüft werden; der Versand erfolgt ausschliesslich manuell.</p></div>
-    {% if reminder_rows %}
-    <form action="{{ url_for('main.prepare_reminder_drafts', cycle_id=selected_cycle_id) }}" method="post">
-      <div class="table-wrap"><table data-bulk-selection="manager_pn"><thead><tr><th>Auswahl</th><th>Führungskraft</th><th>Überfällig</th><th>Älteste Frist</th><th>Letzte Erinnerung</th></tr></thead><tbody>
-      {% for row in reminder_rows %}<tr>
-        <td><input type="checkbox" name="manager_pn" value="{{ row.manager_pn }}" aria-label="{{ row.manager_name }} auswählen"{% if not row.ready %} disabled{% endif %}></td>
-        <td><strong>{{ row.manager_name }}</strong><br><span class="muted">{{ row.recipient_email or 'E-Mail-Adresse fehlt' }}</span></td>
-        <td>{{ row.overdue_count }}<br><span class="muted">{{ row.document_kinds }}</span></td>
-        <td>{{ row.oldest_due_date }}{% if row.readiness_error %}<p class="issue-text">{{ row.readiness_error }}</p>{% endif %}</td>
-        <td>{% if row.latest_status == 'draft_created' %}<span class="status status--warning">Entwurf offen</span><br><button class="link-button compact-action" type="submit" formaction="{{ url_for('main.mark_reminder_sent', reminder_id=row.latest_reminder_id) }}" formmethod="post">Versand manuell bestätigen</button>{% elif row.latest_status == 'sent_confirmed' %}<span class="status status--staged">Versand bestätigt</span><br><span class="muted">{{ row.latest_updated_at }}</span>{% elif row.latest_status == 'failed' %}<span class="status status--danger">Fehler</span><br><span class="muted">{{ row.error_message }}</span>{% else %}<span class="muted">Noch keine</span>{% endif %}</td>
-      </tr>{% endfor %}
-      </tbody></table></div>
-      <button class="button button--primary" type="submit" name="selection" value="selected">Ausgewählte Outlook-Entwürfe erstellen</button>
-      <button class="button" type="submit" name="selection" value="all">Alle verfügbaren Outlook-Entwürfe erstellen</button>
-    </form>
-    {% else %}<div class="empty-state">Für diesen Durchlauf bestehen aktuell keine überfälligen Dokumentpflichten.</div>{% endif %}
+    <div class="section-heading"><div><p class="kicker">Überfällige Unterlagen</p><h2 id="reminders-title">Erinnerungen</h2></div></div>
+    <div class="info-box"><p>Führungskräfte mit überfälligen Unterlagen werden auf der Seite «Erinnern» in einem Schritt erinnert: eine Mail je Führungskraft, gesendet oder als Entwurf in Outlook.</p><p><a class="button button--primary" href="{{ url_for('reminder_batches.index', cycle_id=selected_cycle_id) }}">Zur Seite «Erinnern»</a></p></div>
   </section>
   {% endif %}
 

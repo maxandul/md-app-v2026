@@ -63,6 +63,7 @@ def plan(db,case_id,proposal):
                 blockers.append('Zum bisherigen Auftrag liegt ein Rücklauf vor oder ein Eingang ist ungeklärt. Zuerst den konkreten Eingang bzw. Korrekturbedarf prüfen.')
             if any(f['status'] in part_changes.OPEN for f in impact['files']):blockers.append('Zum bisherigen Auftrag ist ein Outlook-Vorgang offen. Tatsächlichen Versandstand zuerst klären.')
             if any(r['status'] in ('prepared','draft_created','failed') and not r['resolution'] for r in impact['reminders']):blockers.append('Zum bisherigen Auftrag ist eine Erinnerung offen. Tatsächlichen Versandstand zuerst klären.')
+            if impact['reminder_mails']:blockers.append(part_changes.REMINDER_MAIL_OPEN)
     value.update(proposal=p,blockers=list(dict.fromkeys(blockers)),duplicate=duplicate)
     value['fingerprint']=part_changes.digest(value)
     return value

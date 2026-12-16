@@ -44,8 +44,7 @@ def overview(cycle_id):
     filters=dict(org_unit=request.args.get('org_unit',''),state=request.args.get('state','all'),q=request.args.get('q',''),page_size=request.args.get('page_size',25,type=int))
     try:value=year_end.listing(get_db(),cycle_id,page=request.args.get('page',1,type=int),**filters)
     except ValueError as exc:abort(400,str(exc))
-    reminder_tokens={p['obligation_id']:token('reminder',cycle_id,ids=[p['obligation_id']],back=request.full_path) for c in value['rows'] for p in c['parts'] if p['required'] and not p['pdf_received'] and not p['waiver']}
-    return render('year_end/overview.html',reminder_tokens=reminder_tokens,reminder_all=token('reminder',cycle_id,ids=value['open_ids'],back=request.full_path),filters=filters,page_url=lambda p:url_for('year_end.overview',cycle_id=cycle_id,page=p,**filters),**value)
+    return render('year_end/overview.html',filters=filters,page_url=lambda p:url_for('year_end.overview',cycle_id=cycle_id,page=p,**filters),**value)
 
 
 @bp.route('/<int:cycle_id>/feedback',methods=['GET','POST'])

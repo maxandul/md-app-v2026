@@ -694,6 +694,13 @@ Entschieden am 17.12.:
 3. Suche in der Kopfzeile nach Name oder Personalnummer; ein eindeutiger Treffer öffnet die Person.
 4. Einrichtung: Absender, Ordner und Vorlagen ändert nur das Administrationskonto; Stufen der
    Automatik jedes HR-Konto.
+5. Die Phase des Durchlaufs führt die App selbst (ohne Versand «Vorbereitung», ab dem ersten Versand
+   «Versand», ab dem ersten Rücklauf «Rücklauf»). Der Abschluss bleibt ein bewusster Schritt mit
+   Bestätigung; «wieder öffnen» bleibt.
+6. Die Handkorrektur der Fachdaten eines Falls entfällt.
+7. Die Begründung ist freiwillig, wenn Zuständigkeit oder Zeitraum geändert oder ein zusätzliches
+   Gespräch erfasst wird.
+8. Unterlagen einzeln neu erstellen und senden bleibt als Ausnahme, nur noch als Aktion in der Akte.
 
 Annahmen, bis sie korrigiert werden:
 

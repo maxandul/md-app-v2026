@@ -208,6 +208,18 @@ class ReminderRuleTest(RunFixture):
         result = html.split('Erinnern beendet.')[1].split('</div>')[0]
         self.assertEqual(result.strip(), '</strong> 1 Mail gesendet (5 Unterlagen).')
 
+    def test_word_file_that_came_back_proves_the_receipt_without_a_dispatch_on_record(self):
+        review = self.part('111113', 'review')
+        with self.db:
+            self.db.execute("""INSERT INTO hr_word_returns(sha256,original_filename,stored_path,parsed_json,
+                obligation_id,created_at,assigned_at) VALUES ('0','Rueckblick.docx','nicht-vorhanden.docx','{}',?,
+                '2020-02-01T10:00:00+00:00','2020-02-01T10:00:00+00:00')""", (review['id'],))
+        value = reminder_batches.plan(self.db, self.cycle_id)
+        reminded = [part for group in value['groups'] for part in group['parts']]
+        self.assertEqual([part['obligation_id'] for part in reminded], [review['id']])
+        self.assertIn('Rueckblick.docx', reminded[0]['line'])
+        self.assertEqual(value['not_sent'], 14)
+
     def test_draft_counts_only_once_confirmed_as_sent(self):
         self.begin('draft')
         self.assertEqual(self.reminded(), ({}, 15))
@@ -259,6 +271,10 @@ class DispatchLinesTest(RunFixture):
                       self.client.get('/start').get_data(as_text=True))
         rows = views.work(self.db, kind='Versand', state='open')['rows']
         self.assertEqual([row['title'] for row in rows], ['Versand: 3 Führungskräfte, 15 Unterlagen bereit'])
+        # The rows stay under the year filter of the task list, and only under their own year.
+        year = self.db.execute('SELECT review_year FROM cycles WHERE id=?', (self.cycle_id,)).fetchone()[0]
+        self.assertEqual(views.work(self.db, kind='Versand', state='open', year=year)['total'], 1)
+        self.assertEqual(views.work(self.db, kind='Versand', state='open', year=year - 1)['total'], 0)
         self.assertIn(f'href="{self.url}"', self.client.get('/arbeit', query_string={'kind': 'Versand'}).get_data(as_text=True))
         self.assertIn('Versand: 3 Führungskräfte, 15 Unterlagen bereit', self.cycle_page())
 

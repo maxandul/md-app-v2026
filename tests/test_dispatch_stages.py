@@ -54,8 +54,10 @@ class DispatchStagesTest(unittest.TestCase):
         self.assertEqual(len(self.candidates()),len(ids_a)+len(ids_b))
         self.assertFalse(self.plan(org_units=['A','B'])['groups'])
         for id in ids_a+ids_b:
+            # A regular package is settled on «Versand»; its page leads there.
             page=self.client.get(f'/versand/pakete/{id}')
-            self.assertEqual(page.status_code,200)
+            self.assertEqual(page.status_code,302)
+            self.assertIn('/arbeit/versandetappen',page.location)
         self.assertTrue(Path(saved['stored_path']).is_file())
 
     def test_overlap_union_and_exclude(self):
@@ -129,23 +131,15 @@ class DispatchStagesTest(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_dispatch_packages').fetchone()[0],0)
         self.assertEqual(list((self.root/'stages').iterdir()),[])
 
-    def test_http_csrf_session_binding_preview_and_commit(self):
+    def test_http_composition_is_gone_and_a_run_needs_csrf(self):
+        # The stage was composed by POST to the page; the page now only starts a run, with CSRF.
         self.setup_units();url=f'/arbeit/versandetappen/{self.cycle_id}'
         self.assertEqual(self.client.get(url).status_code,200)
-        self.assertEqual(self.client.post(url,data={'org_unit':'A'}).status_code,400)
-        response=self.client.post(url,data={'org_unit':'A','csrf_token':self.csrf})
-        self.assertIn('Vorschau: 1 Empfänger',response.text)
-        import re
-        token=re.search(r'name="stage_token" value="([^"]+)"',response.text)[1]
+        self.assertEqual(self.client.post(url,data={'org_unit':'A','csrf_token':self.csrf}).status_code,405)
+        self.assertEqual(self.client.post(url+'/start',data={'org_unit':'A','mode':'draft','request_key':'x'}).status_code,400)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_dispatch_packages').fetchone()[0],0)
-        response=self.client.post(url,data={'action':'prepare','stage_token':token,'csrf_token':self.csrf})
-        self.assertEqual(response.status_code,302)
-        self.assertIn('word_batch=',response.location)
-        page=self.client.get(response.location)
-        self.assertEqual(page.status_code,200)
-        self.assertIn('Unterlagen dieser Etappe',page.text)
-        self.client.post(url,data={'action':'prepare','stage_token':token,'csrf_token':self.csrf})
-        self.assertEqual(len(self.candidates()),1)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_dispatch_runs').fetchone()[0],0)
+        self.assertEqual(self.client.get('/arbeit/versandetappen/99999').status_code,404)
 
     def test_empty_selection_and_unknown_cycle(self):
         with self.assertRaises(ValueError):self.plan()
@@ -174,25 +168,13 @@ class DispatchStagesTest(unittest.TestCase):
         self.setup_units();_,a=self.prepare(self.plan(org_units=['A']));self.prepare(self.plan(org_units=['B']))
         item=next(c for c in self.candidates() if c['id']==a[0])
         manifest=json.loads(item['manifest_json'])
-        data=dict(preview_word_package_id=a[0],subject_template='',body_template=dispatch.DEFAULT_WORD_BODY)
-        response=self.client.post(f'/cycles/{self.cycle_id}/word-mail-preview',data=data)
+        data=dict(subject_template='',body_template=dispatch.DEFAULT_WORD_BODY,csrf_token=self.csrf)
+        response=self.client.post(f'/versand/pakete/{a[0]}/vorschau',data=data)
         self.assertEqual(response.status_code,200)
         fake=FakeOutlook();self.send(a,fake,body_template=dispatch.DEFAULT_WORD_BODY)
         self.assertEqual(response.json['body_html'],fake.calls[0]['body_html'])
         for doc in manifest['documents']:self.assertIn(doc['filename'],response.json['body_html'])
-        self.assertEqual(self.client.post(f'/cycles/{self.cycle_id}/word-mail-preview',data={'preview_word_package_id':99999}).status_code,400)
-
-    def test_signature_cannot_be_used_in_another_session(self):
-        self.setup_units();url=f'/arbeit/versandetappen/{self.cycle_id}'
-        response=self.client.post(url,data={'org_unit':'A','csrf_token':self.csrf})
-        import re
-        token=re.search(r'name="stage_token" value="([^"]+)"',response.text)[1]
-        other=self.app.test_client();other.get(url)
-        with other.session_transaction() as session:csrf=session['goal_csrf']
-        response=other.post(url,data={'csrf_token':csrf,'action':'prepare','stage_token':token})
-        self.assertIn('anderen Sitzung',response.text)
-        self.assertFalse(self.candidates())
-        self.assertEqual(other.get('/arbeit/versandetappen/99999').status_code,404)
+        self.assertEqual(self.client.post('/versand/pakete/99999/vorschau',data={'csrf_token':self.csrf}).status_code,404)
 
     def test_received_parts_and_parent_units(self):
         self.setup_units()

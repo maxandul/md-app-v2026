@@ -6,6 +6,7 @@ from tests import test_goal_workflow as fixtures
 from tests import test_return_review as return_fixtures
 from tests import test_part_consumers as part_fixtures
 from tests import test_word_feedback as feedback_fixtures
+from tests.test_reminder_batches import send_everything
 from webapp.services import hr_views as views, return_review, word_feedback
 
 class ConsolidationTest(unittest.TestCase):
@@ -52,6 +53,7 @@ class ConsolidationTest(unittest.TestCase):
 
     def test_old_years_are_open_by_default_even_when_cycle_is_closed(self):
         with self.db:self.db.execute("UPDATE cycles SET status='abgeschlossen',review_year=2020,outlook_year=2021 WHERE id=?",(self.cycle_id,))
+        send_everything(self.db,self.cycle_id)  # we wait only for what was sent
         rows=views.work(self.db,kind='Gesprächsteil',state='waiting',year=2020)['rows']
         self.assertTrue(any(r['person_number']==self.person_pn() for r in rows))
         self.assertTrue(views.parts(self.db,person=self.person_pn(),year=2020)['total'])
@@ -185,6 +187,7 @@ class ConsolidationTest(unittest.TestCase):
                     clone('dialog_cases',case,case_id=case_id,employee_pn=pn,cycle_id=cycle_id)
                     event_id=clone('dialog_events',event,event_id=case_id,legacy_case_id=case_id,cycle_id=cycle_id,employment_id=employment_id,manager_assignment_id=manager_id,review_year=year)
                     for o in obligations:clone('document_obligations',o,obligation_id=case_id+'-'+o['document_kind'],dialog_event_id=event_id)
+        for _,cycle_id in cycles:send_everything(self.db,cycle_id)  # we wait only for what was sent
         statements=[]
         self.db.set_trace_callback(statements.append)
         start=time.perf_counter()
@@ -205,6 +208,7 @@ class ConsolidationTest(unittest.TestCase):
         self.assertNotIn('aria-label="Arbeitsbereiche"',page.text)
         manager=self.db.execute("SELECT first_name,last_name FROM employees WHERE pn='111116'").fetchone()
         name=manager['first_name']+' '+manager['last_name']
+        send_everything(self.db,self.cycle_id)  # we wait only for what was sent
         rows=views.work(self.db,kind='Gesprächsteil',state='waiting',manager=name)['rows']
         self.assertTrue(rows)
         self.assertTrue(all(r['manager_pn']=='111116' for r in rows))

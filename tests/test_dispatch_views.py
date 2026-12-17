@@ -1,4 +1,5 @@
 """Shipping guidance follows existing records and validates again before Outlook."""
+import json
 import unittest
 from unittest.mock import patch
 from tests import test_goal_workflow as fixtures, test_part_consumers
@@ -17,10 +18,21 @@ class DispatchViewsTest(unittest.TestCase):
     ready=fixtures.GoalWorkflowTest.ready
     assign=test_part_consumers.PartConsumersTest.assign
 
-    def prepare(self,manager='111116'):
+    def prepare(self,manager='111116',own=True):
+        """A package of ``manager``; ``own``: marked as a probation request, which keeps the package page.
+
+        Regular packages are sent on «Versand»; the package page serves probation
+        requests and repeated deliveries only.
+        """
         _,batch=word_dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=[manager],
             template_paths=self.paths,output_dir=self.root/'dispatch')
-        return batch['packages'][0]['id']
+        id=batch['packages'][0]['id']
+        if own:
+            row=self.db.execute('SELECT manifest_json FROM word_dispatch_packages WHERE id=?',(id,)).fetchone()
+            manifest=json.loads(row[0]);manifest['probation_request']={'person_name':'Rufname3 Nachname3',
+                'review_due_date':'2026-01-31','outlook_due_date':'2026-02-28','source_case_id':self.case_id}
+            self.db.execute('UPDATE word_dispatch_packages SET manifest_json=? WHERE id=?',(json.dumps(manifest),id));self.db.commit()
+        return id
 
     def post(self,id,action,**values):
         return self.client.post(f'/versand/pakete/{id}',data=dict(csrf_token=self.csrf,checked='yes',action=action,**values))
@@ -120,9 +132,27 @@ class DispatchViewsTest(unittest.TestCase):
         self.assign('outlook')
         id=self.prepare('111114')
         self.assertEqual(self.client.get(f'/versand/pakete/{id}').status_code,200)
-        response=self.client.post(f'/cycles/{self.cycle_id}/word-mail-preview',data={
-            'csrf_token':self.csrf,'preview_manager_pn':'111114','subject_template':'Hallo','body_template':'Text'})
+        response=self.client.post(f'/versand/pakete/{id}/vorschau',data={
+            'csrf_token':self.csrf,'subject_template':'Hallo','body_template':'Text'})
         self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json['subject'],'Hallo')
+        self.assertEqual(self.client.post('/versand/pakete/99999/vorschau',data={'csrf_token':self.csrf}).status_code,404)
+
+    def test_regular_package_page_leads_to_dispatch_and_changes_nothing(self):
+        id=self.prepare(own=False);fake=FakeOutlook()
+        response=self.client.get(f'/versand/pakete/{id}')
+        self.assertEqual(response.status_code,302)
+        self.assertTrue(response.location.endswith(f'/arbeit/versandetappen?cycle_id={self.cycle_id}'))
+        with patch('webapp.services.word_dispatch.OutlookDraftAdapter',return_value=fake):
+            self.assertEqual(self.post(id,'draft').status_code,302)
+            self.assertEqual(self.post(id,'discard').status_code,302)
+        self.assertFalse(fake.calls)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_mail_deliveries').fetchone()[0],0)
+        self.assertFalse(self.db.execute('SELECT discarded_at FROM word_dispatch_packages WHERE id=?',(id,)).fetchone()[0])
+        # The ledger is information only: an open regular package leads to «Versand».
+        html=self.client.get('/versand?view=overview').text
+        self.assertIn(f'href="/arbeit/versandetappen/{self.cycle_id}"',html)
+        self.assertNotIn(f'/versand/pakete/{id}',html)
 
     def test_sandbox_blocks_outlook_and_foreign_package_is_404(self):
         id=self.prepare();self.app.config['HR_REVIEW_SANDBOX']=True

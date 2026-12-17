@@ -338,9 +338,10 @@ def plan(db, cycle_id, *, gap_days: int = DEFAULT_GAP_DAYS, today: date | None =
         manager_name = f"{part['manager_first_name'] or ''} {part['manager_last_name'] or ''}".strip() \
             or 'Führungskraft ohne Namen'
         # Reminded is only what reached the manager responsible today: a part never sent, or sent
-        # to an earlier manager only, goes with the next dispatch instead.
-        received = part_delivery.delivered(held.get((part['case_id'], part['document_kind']), []),
-                                           manager, part['status'])
+        # to an earlier manager only, goes with the next dispatch instead. A Word file that came
+        # back for the part proves the receipt, even where no dispatch is on record.
+        received = part['id'] in words or part_delivery.delivered(
+            held.get((part['case_id'], part['document_kind']), []), manager, part['status'])
         checks = (('not_delivered', not received),
                   ('requested', (part['case_id'], part['document_kind']) in requested),
                   ('pending_intake', part['employee_pn'] in people),

@@ -18,7 +18,7 @@ bp=Blueprint('goal_work',__name__,url_prefix='/arbeit/ziele')
 
 @bp.before_app_request
 def protect_legacy_goal_aliases():
-    aliases={'main.legacy_goal_upload','main.create_goal_batch','main.upload_goal_batch_file','main.legacy_goal_preview','main.upload_sap_import','main.add_dialog_event','main.word_pdf_review','main.upload_word_pdfs','main.feedback_collection','main.dispatch_package'}
+    aliases={'main.legacy_goal_upload','main.create_goal_batch','main.upload_goal_batch_file','main.legacy_goal_preview','main.upload_sap_import','main.add_dialog_event','main.word_pdf_review','main.upload_word_pdfs','main.feedback_collection','main.dispatch_package','main.dispatch_package_preview'}
     if current_app.config.get('HR_GOAL_WORKFLOW') and request.method=='POST' and request.endpoint in aliases:
         token=request.form.get('csrf_token','') or request.headers.get('X-CSRF-Token','')
         expected=session.get('goal_csrf','')
@@ -434,6 +434,7 @@ def dispatch(dispatch_id):
     except ValueError:
         abort(404)
     if request.method=='POST':
+        if request.form.get('action')=='draft' and current_app.config.get('HR_REVIEW_SANDBOX'):abort(403,'HR-Test: Outlook bleibt gesperrt.')
         try:
             delivery.act(db,dispatch_id,action=request.form.get('action'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],
                 lock_root=root('locks'),sender_email=current_app.config.get('HR_MAILBOX_EMAIL',''),

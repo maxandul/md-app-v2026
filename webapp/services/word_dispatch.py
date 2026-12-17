@@ -203,11 +203,10 @@ def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn
                     decision=connection.execute('SELECT * FROM word_change_decisions WHERE package_id=? AND case_id=? AND source_signature=? ORDER BY id DESC LIMIT 1',(row['id'],change['case_id'],change['signature'])).fetchone()
                     change['decision']=dict(decision) if decision else None
                 item['changes_resolved']=bool(item['source_changes']) and all(c['decision'] for c in item['source_changes'])
-                if row['delivery_status']=='sent_confirmed':
-                    if not item['changes_resolved']:
-                        raise ValueError('Änderungen seit dieser versendeten Ausgabe: unten je Person prüfen und Vorgehen dokumentieren. Ein neuer Gesamtversand ist nicht automatisch nötig.')
-                else:
-                    raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendete Ausgabe ist veraltet. Vor einem Versand neu erzeugen; Einzelkorrekturen bereits versendeter Pakete kannst du unten dokumentieren.')
+                # A sent output stays as it is: a new manager or a new part is ready on «Versand»,
+                # other changes need nothing (no decision or reason per person).
+                if row['delivery_status']!='sent_confirmed':
+                    raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendete Ausgabe ist veraltet. Vor einem Versand neu erzeugen.')
             if not row['recipient_email']:
                 raise ValueError('Geschäftliche E-Mail-Adresse fehlt.')
             if manifest.get('redelivery') and row['delivery_status'] not in ('sent_confirmed','cancelled'):

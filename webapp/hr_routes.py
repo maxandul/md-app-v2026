@@ -63,7 +63,7 @@ def task_link(row):
         if manifest.get('probation_request') or manifest.get('redelivery'):
             return url_for('main.dispatch_package',package_id=key,back=request.full_path)
         return url_for('dispatch_stages.index',cycle_id=row['cycle_id'])
-    return url_for('main.dispatch',cycle_id=row['cycle_id'])
+    return url_for('dispatch_stages.entry',cycle_id=row['cycle_id'])
 
 @bp.get('/start')
 def start():

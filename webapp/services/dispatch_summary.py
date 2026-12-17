@@ -33,7 +33,8 @@ def for_cycle(db, cycle) -> dict | None:
         return None
     numbers = dispatch_runs.counts(db, cycle['id'])
     after_first = not cycle_follow.follows(db, cycle['id'])
-    return {'cycle_id': cycle['id'], 'label': f"{cycle['review_year']}/{cycle['outlook_year']}",
+    return {'cycle_id': cycle['id'], 'review_year': cycle['review_year'],
+            'label': f"{cycle['review_year']}/{cycle['outlook_year']}",
             'after_first': after_first, **numbers,
             'new_people': cycle_additions.count(db, cycle['id']) if after_first else 0}
 

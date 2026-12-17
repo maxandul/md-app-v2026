@@ -118,15 +118,18 @@ class PageTest(RunFixture):
         self.assertEqual(self.count('word_dispatch_packages'), 0)
         self.assertEqual(self.count('hr_dispatch_runs'), 0)
 
-    def test_package_open_on_the_earlier_page_is_named_and_not_sent_again(self):
+    def test_package_prepared_on_the_earlier_page_is_never_sent_twice(self):
         preview = stages.plan(self.db, self.cycle_id, manager_pns=['111116'], template_paths=self.paths)
-        stages.prepare(self.db, self.cycle_id, expected=preview['fingerprint'], manager_pns=['111116'],
-                       template_paths=self.paths, output_dir=self.root / 'word_dispatch')
+        _batch, ids = stages.prepare(self.db, self.cycle_id, expected=preview['fingerprint'], manager_pns=['111116'],
+                                     template_paths=self.paths, output_dir=self.root / 'word_dispatch')
         html = self.page()
-        self.assertIn('1 Paket der bisherigen Versandseite ist noch offen und wird hier nicht nochmals versendet.', html)
-        self.assertIn('Bereit: 2 Führungskräfte, 10 Unterlagen', html)
+        # Never handed to Outlook: its documents are ready again and go with the run, once.
+        self.assertNotIn('bisherigen Versandseite', html)
+        self.assertIn('Bereit: 3 Führungskräfte, 15 Unterlagen', html)
         self.begin('send')
-        self.assertEqual(sorted(self.mails.recipients()), MANAGERS[1:])
+        self.assertEqual(sorted(self.mails.recipients()), MANAGERS)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_mail_deliveries WHERE package_id=?',
+                                         (ids[0],)).fetchone()[0], 0)
 
     def test_navigation_and_links_lead_to_the_new_page(self):
         response = self.client.get('/arbeit/versandetappen')
@@ -138,9 +141,11 @@ class PageTest(RunFixture):
         self.assertIn(f'href="{self.url}"', plan.get_data(as_text=True))
         manager = self.client.get(f'/cycles/{self.cycle_id}/managers/111116').get_data(as_text=True)
         self.assertIn(f'href="{self.url}"', manager)
-        # A run and the old pages stay reachable.
+        # The ledger stays; the earlier dispatch page leads to «Versand».
         self.assertEqual(self.client.get('/versand', query_string={'view': 'overview'}).status_code, 200)
-        self.assertEqual(self.client.get('/versand', query_string={'cycle_id': self.cycle_id}).status_code, 200)
+        response = self.client.get('/versand', query_string={'cycle_id': self.cycle_id})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith(f'/arbeit/versandetappen?cycle_id={self.cycle_id}'))
 
     def test_task_list_leads_regular_dispatch_to_the_page(self):
         from webapp.hr_routes import task_link

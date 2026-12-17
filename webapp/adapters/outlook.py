@@ -141,6 +141,18 @@ def _resolve_inbox(namespace, mailbox_name: str):
     )
 
 
+def review_sandbox() -> bool:
+    """Die Testumgebung (``HR_REVIEW_SANDBOX``) erstellt und sendet nie eine Nachricht.
+
+    Letzte Sperre für jeden Versandweg; die Routen weisen den Versand schon vorher ab.
+    """
+    try:
+        from flask import current_app, has_app_context
+        return has_app_context() and bool(current_app.config.get("HR_REVIEW_SANDBOX"))
+    except ImportError:
+        return False
+
+
 class OutlookDraftAdapter:
     """Erzeugt oder versendet S/MIME-markierte Outlook-Nachrichten."""
 
@@ -190,6 +202,8 @@ class OutlookDraftAdapter:
         attachments: list[Path],
         send_now: bool,
     ) -> DraftResult:
+        if review_sandbox():
+            raise OutlookUnavailableError("HR-Test: Outlook-Zugriff bleibt gesperrt.")
         try:
             import pythoncom
             import win32com.client as win32

@@ -8,7 +8,6 @@ from .goal_routes import protect,actor
 from .db import get_db
 from .auth import audit
 from .services import redeliveries as service
-from .services.intake_views import date_label
 
 bp=Blueprint('redelivery',__name__,url_prefix='/versand/pakete')
 bp.before_request(protect)
@@ -64,7 +63,7 @@ def prepare(package_id):
                     evidence['href']=url_for('return_work.detail',document_id=evidence['document_id'],back=request.full_path)
     page=max(1,request.args.get('page',1,type=int));pages=max(1,((len(plan['documents']) if plan else 0)+49)//50);page=min(page,pages)
     return render_template('shipping/redelivery.html',page=page,pages=pages,documents=plan['documents'][(page-1)*50:page*50] if plan else [],active_nav='dispatch',plan=plan,package_id=package_id,case_id=case_id,
-        csrf_token=session['goal_csrf'],error=error,token=token,existing=destination(existing) if existing else None,date_label=date_label,reason=request.form.get('reason',''))
+        csrf_token=session['goal_csrf'],error=error,token=token,existing=destination(existing) if existing else None,reason=request.form.get('reason',''))
 
 
 @bp.route('/gespeichert/<kind>/<int:source_id>',methods=['GET','POST'])
@@ -101,7 +100,7 @@ def saved(kind,source_id):
     else:source_href=url_for('goal_work.dispatch',dispatch_id=source_id)
     page=max(1,request.args.get('page',1,type=int));pages=max(1,((len(plan['documents']) if plan else 0)+49)//50);page=min(page,pages)
     return render_template('shipping/saved_redelivery.html',active_nav='dispatch',plan=plan,error=error,token=signed_token,kind=kind,source_id=source_id,
-        existing=destination(existing) if existing else None,source_href=source_href,csrf_token=session['goal_csrf'],date_label=date_label,reason=request.form.get('reason',''),
+        existing=destination(existing) if existing else None,source_href=source_href,csrf_token=session['goal_csrf'],reason=request.form.get('reason',''),
         page=page,pages=pages,documents=plan['documents'][(page-1)*50:page*50] if plan else [])
 
 

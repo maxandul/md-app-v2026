@@ -4,7 +4,7 @@
 <nav class="breadcrumbs" aria-label="Pfad"><a href="{{ url_for('main.worklist',cycle_id='') }}">Arbeit</a> / Zielnachreichungen</nav>
 <div class="page-heading"><p class="kicker">Arbeit · alle Jahre</p><h1>Alte Ziele übernehmen</h1><p>Alte Ausblicke prüfen, betroffene Rückblicke aktualisieren und den Versand nachvollziehen.</p></div>
 <p class="goal-actions"><a class="button button--secondary" href="{{ url_for('main.returns_overview',cycle_id='') }}">Eingänge</a> <a class="button button--secondary" href="{{ url_for('goal_work.dispatches') }}">Versand fortsetzen</a></p>
-{% if group %}<div class="notice"><strong>{{ group.title }}</strong> · Eingang {{ group.created_at }} · <a href="{{ url_for('goal_work.index') }}">Alle Zielnachreichungen</a></div>{% endif %}
+{% if group %}<div class="notice"><strong>{{ group.title }}</strong> · Eingang {{ group.created_at|zeitpunkt }} · <a href="{{ url_for('goal_work.index') }}">Alle Zielnachreichungen</a></div>{% endif %}
 <section class="goal-panel" aria-labelledby="goal-overview-title">
 <h2 id="goal-overview-title">Was ist als Nächstes zu tun?</h2>
 {% include 'goal_work/_steps.html' %}

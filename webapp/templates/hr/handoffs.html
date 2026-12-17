@@ -5,5 +5,5 @@
 {{ search(filters,years=true,states={'open':'Bereitstellung / Klärung offen','done':'Lokal bereitgestellt','all':'Alle'}) }}
 {% include 'hr/_pager.html' %}
 <div class="table-wrap"><table><thead><tr><th>Person / Art</th><th>Fassung</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
-{% for row in rows %}<tr><td>{{ row.subject }} · PN {{ row.pn }}<br>{{ {'review':'Rückblick','outlook':'Ausblick','feedback':'Feedback','no_md':'Kein MD'}.get(row.kind,row.kind) }} · {{ row.year }}</td><td>{{ row.filename or 'Noch kein Ablagename' }}<br>{{ row.stamp }}</td><td>{{ row.label }}</td><td><a href="{{ row.href }}">{{ 'Bündel herunterladen' if row.target=='feedback_bundle' else 'Nachweis / Verlauf öffnen' }}</a></td></tr>{% else %}<tr><td colspan="4">Keine passenden Übergaben.</td></tr>{% endfor %}
+{% for row in rows %}<tr><td>{{ row.subject }} · PN {{ row.pn }}<br>{{ {'review':'Rückblick','outlook':'Ausblick','feedback':'Feedback','no_md':'Kein MD'}.get(row.kind,row.kind) }} · {{ row.year }}</td><td>{{ row.filename or 'Noch kein Ablagename' }}<br>{{ row.stamp|zeitpunkt }}</td><td>{{ row.label }}</td><td><a href="{{ row.href }}">{{ 'Bündel herunterladen' if row.target=='feedback_bundle' else 'Nachweis / Verlauf öffnen' }}</a></td></tr>{% else %}<tr><td colspan="4">Keine passenden Übergaben.</td></tr>{% endfor %}
 </tbody></table></div>{% endblock %}

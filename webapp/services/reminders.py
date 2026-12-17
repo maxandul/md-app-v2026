@@ -11,6 +11,7 @@ from typing import Any
 from webapp.adapters.outlook import OutlookDraftAdapter
 from webapp.services.mail_dispatch import DEFAULT_SENDER, configured_sender
 from webapp.migrations import available
+from ..formatting import datum
 from .outlook_lock import serialized_goal_delivery
 
 
@@ -18,7 +19,7 @@ def _message(candidate: dict[str, Any], sender_email: str) -> tuple[str, str]:
     term='ausstehende' if candidate.get('manual_selection') else 'überfällige'
     subject = f"Mitarbeitenden-Dialog: Erinnerung an {candidate['overdue_count']} {term} Unterlage(n)"
     name = html.escape(candidate["manager_name"])
-    oldest = html.escape(candidate["oldest_due_date"])
+    oldest = html.escape(datum(candidate["oldest_due_date"]))
     kinds = html.escape(candidate["document_kinds"])
     sections = candidate.get('missing_sections')
     if sections is None:
@@ -115,7 +116,7 @@ def reminder_candidates(
               AND o.due_date<>'' AND o.due_date<? ORDER BY p.last_name,p.first_name,o.id""",(cycle_id,item['manager_pn'],cutoff)).fetchall()
         item['missing_details'] = [f"{d['first_name']} {d['last_name']} (PN {d['person_number']}, Ans. {d['assignment_number']}): "
             f"{'Rückblick' if d['document_kind']=='review' else 'Ausblick'} – "
-            f"{ {'open':'noch ausstehend','rejected':'Korrektur erforderlich','scan_pending':'unterschriebener Scan ausstehend'}[d['status']] }, Frist {d['due_date']}" for d in details]
+            f"{ {'open':'noch ausstehend','rejected':'Korrektur erforderlich','scan_pending':'unterschriebener Scan ausstehend'}[d['status']] }, Frist {datum(d['due_date'])}" for d in details]
         item["subject"], item["body_html"] = _message(item, sender_email)
         item["obligation_ids"] = [
             value["id"] for value in connection.execute(
@@ -268,7 +269,7 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
         item['document_kinds']=', '.join(f'{label} ({item[key]})' for key,label in [('review_count','Rückblick'),('outlook_count','Ausblick')] if item[key])
         review_details, outlook_details, scan_details = [], [], []
         for part in parts:
-            detail = f"{part['first_name']} {part['last_name']} · {part['form_org_unit']} · Frist {part['due_date']}"
+            detail = f"{part['first_name']} {part['last_name']} · {part['form_org_unit']} · Frist {datum(part['due_date'])}"
             if part['status'] == 'scan_pending':
                 scan_details.append(detail + ' – PDF bereits eingegangen; bitte nur den vollständigen unterschriebenen Scan nachreichen.')
             elif part.get('word_only'):

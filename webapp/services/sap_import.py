@@ -13,6 +13,8 @@ from typing import Any
 
 import pandas as pd
 
+from ..formatting import zeitpunkt
+
 
 REQUIRED_COLUMNS = {"ID_NO_ZERO", "Rufname", "Nachname", "Dir. Vorgesetzter (PN)", "lange ID/Nummer"}
 CORE_FIELDS = ("Rufname", "Nachname", "lange ID/Nummer", "BsGrd", "BG", "Eintritt", "Austritt", "Ende Probezeit")
@@ -205,7 +207,7 @@ def import_sap_workbook(connection: sqlite3.Connection, path: Path, *, original_
     digest = file_sha256(path)
     duplicate = connection.execute("SELECT id, imported_at FROM sap_imports WHERE sha256 = ? ORDER BY id DESC LIMIT 1", (digest,)).fetchone()
     if duplicate:
-        raise ValueError(f"Diese SAP-Datei wurde bereits importiert (Import {duplicate['id']} vom {duplicate['imported_at']}).")
+        raise ValueError(f"Diese SAP-Datei wurde bereits importiert (Import {duplicate['id']} vom {zeitpunkt(duplicate['imported_at'])}).")
 
     source = pd.read_excel(path, dtype=object) if source_frame is None else source_frame.copy()
     source.columns = [str(column).strip() for column in source.columns]

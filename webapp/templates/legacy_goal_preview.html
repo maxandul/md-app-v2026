@@ -18,7 +18,7 @@
   <details><summary>Erkannte Ziele: {{ item.performance_goals|length }} Leistungsziele, {{ item.development_goals|length }} Entwicklungsziele</summary>
   {% for goals, label in [(item.performance_goals,'Leistungsziele'),(item.development_goals,'Entwicklungsziele')] %}
     {% if goals %}<h3>{{ label }}</h3><div class="table-wrap"><table class="goal-import-table"><thead><tr><th>Ziel / Kompetenz</th><th>Messkriterien</th><th>Weg zum Ziel</th><th>Termin</th></tr></thead><tbody>
-    {% for goal in goals %}<tr><td>{% if goal.get('competency') %}<strong>{{ goal.competency }}</strong><br>{% endif %}{{ goal.title }}</td><td>{{ goal.criteria }}</td><td>{{ goal.steps }}</td><td>{{ goal.target_date }}</td></tr>{% endfor %}
+    {% for goal in goals %}<tr><td>{% if goal.get('competency') %}<strong>{{ goal.competency }}</strong><br>{% endif %}{{ goal.title }}</td><td>{{ goal.criteria }}</td><td>{{ goal.steps }}</td><td>{{ goal.target_date|datum }}</td></tr>{% endfor %}
     </tbody></table></div>{% endif %}
   {% endfor %}
   </details>

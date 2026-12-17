@@ -11,7 +11,7 @@
   <p>{{ result.page_count }} Seiten · {{ result.text_length }} Zeichen lesbarer Text</p>
   <div class="table-wrap"><table><thead><tr><th>Angabe</th><th>Erkannt</th></tr></thead><tbody>
   {% for key, label in [('document_kind', 'Dokumenttyp'), ('pn', 'Personalnummer'), ('manager_pn', 'Personalnummer VG'), ('period_start', 'Zeitraum von'), ('period_end', 'Zeitraum bis'), ('dialog_date', 'Gesprächsdatum'), ('conducted', 'Rückblick durchgeführt')] %}
-  <tr><th>{{ label }}</th><td>{% if key == 'document_kind' %}{{ {'review': 'Rückblick', 'outlook': 'Ausblick'}.get(result.data.get(key), 'Nicht erkannt') }}{% else %}{{ result.data.get(key) or 'Nicht erfasst / nicht erkannt' }}{% endif %}</td></tr>
+  <tr><th>{{ label }}</th><td>{% if key == 'document_kind' %}{{ {'review': 'Rückblick', 'outlook': 'Ausblick'}.get(result.data.get(key), 'Nicht erkannt') }}{% elif key in ('period_start', 'period_end', 'dialog_date') %}{{ result.data.get(key)|datum('Nicht erfasst / nicht erkannt') }}{% else %}{{ result.data.get(key) or 'Nicht erfasst / nicht erkannt' }}{% endif %}</td></tr>
   {% endfor %}
   </tbody></table></div>
   {% if result.issues %}<ul>{% for issue in result.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% else %}<p>Die Grundangaben sind eindeutig lesbar.</p>{% endif %}

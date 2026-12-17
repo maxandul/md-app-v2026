@@ -10,7 +10,6 @@ from flask import Blueprint,abort,current_app,flash,redirect,render_template,req
 from .db import get_db
 from .goal_routes import protect,actor
 from .services import sap_staging as service, planning_views, sap_history, sap_views, sap_overview, sap_actions
-from .services.intake_views import date_label
 
 logger=logging.getLogger(__name__)
 bp=Blueprint('sap_work',__name__,url_prefix='/stammdaten/abgleich')
@@ -54,7 +53,7 @@ def render(name,**values):
     plan_id=request.values.get('plan_cycle',type=int)
     plan_cycle=get_db().execute('SELECT * FROM cycles WHERE id=?',(plan_id,)).fetchone() if plan_id else None
     if plan_id and not plan_cycle:abort(404)
-    return render_template(name,plan_cycle=plan_cycle,date_label=date_label,active_nav='master_data',csrf_token=session['goal_csrf'],category_labels=sap_history.KINDS,back=back,**values)
+    return render_template(name,plan_cycle=plan_cycle,active_nav='master_data',csrf_token=session['goal_csrf'],category_labels=sap_history.KINDS,back=back,**values)
 
 
 @bp.get('')

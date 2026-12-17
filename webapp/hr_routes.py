@@ -144,7 +144,7 @@ def person(pn):
         outlook=next((r for r in open_parts if r['document_kind']=='outlook'),None),
         returns=intake_views.returns(db,person=pn,state='all',newest=True)['rows'][:10],
         history=person_history.entries(db,pn,page=history) if history else None,
-        event_labels=EVENT_TYPE_LABELS,date_label=intake_views.date_label,here=here,back=back_link(url_for('hr.people')))
+        event_labels=EVENT_TYPE_LABELS,here=here,back=back_link(url_for('hr.people')))
 
 @bp.get('/fuehrungskraefte/<pn>')
 def manager(pn):
@@ -174,7 +174,6 @@ def cycle_plan():
     from datetime import date
     from .services import planning_views
     from .services.cycles import CLOSED, create_cycle, cycle_phase, phase_labels
-    from .services.intake_views import date_label
     from .auth import audit
     db=get_db()
     imports=db.execute('SELECT * FROM sap_imports ORDER BY id DESC LIMIT 1').fetchone()
@@ -217,7 +216,7 @@ def cycle_plan():
         counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=state['facts']['master_data'],
         dispatch=dispatch,additions=additions,returns=returns,sap=sap,
         ready_text=dispatch_summary.ready_text,held_text=dispatch_summary.held_text,
-        now_year=request.args.get('year',date.today().year,type=int),date_label=date_label)
+        now_year=request.args.get('year',date.today().year,type=int))
 
 @bp.post('/durchlauf/<int:cycle_id>/neue-personen')
 def cycle_additions(cycle_id):

@@ -140,8 +140,6 @@ class PageTest(RunFixture):
         self.assertIn(f'href="{self.url}"', self.client.get('/durchlauf').get_data(as_text=True))
         plan = self.client.get('/durchlauf', query_string={'cycle_id': self.cycle_id})
         self.assertIn(f'href="{self.url}"', plan.get_data(as_text=True))
-        manager = self.client.get(f'/cycles/{self.cycle_id}/managers/111116').get_data(as_text=True)
-        self.assertIn(f'href="{self.url}"', manager)
         # The ledger stays; the earlier dispatch page leads to «Versand».
         self.assertEqual(self.client.get('/versand', query_string={'view': 'overview'}).status_code, 200)
         response = self.client.get('/versand', query_string={'cycle_id': self.cycle_id})

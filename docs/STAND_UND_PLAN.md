@@ -635,9 +635,22 @@ verschiedene Personen, ist die Person nicht eindeutig.
       Spalte «Team»). Eine Akte je Person: Kopf mit Anstellungen, alle Rückblicke und Ausblicke mit
       «Öffnen» und höchstens drei weiteren Aktionen, «Team» für Zuständige, die letzten Eingänge und
       auf Wunsch der Verlauf. `/fuehrungskraefte` und `/fuehrungskraefte/<pn>` leiten um.
-- [ ] Alte Fall-, Führungslinien- und Durchlaufseiten ablösen (`case_detail`, `manager_detail`,
-      `cycle_detail`, Cockpit).
-- [ ] Abgelöste Seiten entfernen (alte Adressen leiten um), Begriffe und Datumsformat vereinheitlichen.
+- [x] Scheibe 3: Alte Fall-, Führungslinien- und Durchlaufseiten abgelöst. Die Fallseite, die Seite
+      der Führungslinie, die Seite des Durchlaufs und das alte Cockpit sind entfernt; ihre Adressen
+      leiten in die Akte der Person, zum Abschnitt «Team» bzw. zum Durchlauf. Die Dokumente eines
+      Rückblicks oder Ausblicks (Eingang, Stand, Original, Rücklauf) stehen auf seiner Seite unter
+      «Dokumente». Die Phase des Durchlaufs leitet die App aus Versand und Rücklauf ab
+      (`cycles.cycle_phase`); gespeichert wird nur offen oder abgeschlossen. «Durchlauf abschliessen»
+      und «Wieder öffnen» stehen im Schritt 5 des Durchlaufs; der Abschluss ist aus jeder offenen
+      Phase möglich, die Bedingungen sind unverändert. Entfernt sind die Handkorrektur der Fachdaten,
+      das Ersetzen eines PDFs am Fall, die Unterschriftenbestätigung und der Scan-Upload am Fall; die
+      Frist wird nur noch für den ganzen Durchlauf oder über die Auswahl in der Gesprächsübersicht
+      angepasst. Die Begründung bei Zuständigkeit, Zeitraum und zusätzlichem Gespräch ist freiwillig.
+      «Unterlagen neu erstellen» ist eine Aktion der Akte; eine bereits laufende Einzelausgabe bleibt
+      aus Versandübersicht, Auswirkungen einer Änderung und Wiederzustellung direkt erreichbar.
+      Nach der Übernahme eines Rücklaufs werden Gesamtbeurteilung und Einigkeit nur noch über eine
+      neue Fassung des PDFs geändert.
+- [ ] Begriffe und Datumsformat vereinheitlichen; verwaiste Routen und tote Reste entfernen.
 - [x] Scheibe «Einrichtung in der Oberfläche»: Absender, Outlook-Postfach, Outlook-Ordner für erledigte
       Mails, Übergabeordner, Adresse der App und Word-Vorlagen (Hochladen mit derselben Prüfung wie bei
       der Erzeugung; «Mitgelieferte Vorlage verwenden» für Reflexion und Feedback) ändert das

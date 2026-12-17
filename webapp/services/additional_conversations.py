@@ -30,7 +30,7 @@ def plan(db,case_id,proposal):
         raise ValueError('Der Rückblick Probezeit wird als zusätzlicher Auftrag erfasst. Der bisherige Auftrag bleibt bestehen.')
     if p['disposition'] not in ('keep','replace'):raise ValueError('Bitte ausdrücklich entscheiden, was mit dem bisherigen Auftrag geschieht.')
     if p['form_org_source'] not in ('employee','manager'):raise ValueError('Bitte die Formular-OE wählen.')
-    if not p['reason'].strip():raise ValueError('Bitte den Anlass und die Entscheidung zum bisherigen Auftrag begründen.')
+    p['reason']=(p.get('reason') or '').strip()  # optional
     manager=db.execute('SELECT * FROM employees WHERE pn=? AND active=1',(p['manager_pn'],)).fetchone()
     if not manager:raise ValueError('Bitte eine aktive Führungskraft aus der Namensauswahl wählen.')
     try:
@@ -88,7 +88,7 @@ def apply(db,case_id,proposal,*,expected,request_key,user_id=None):
             db.execute('UPDATE manager_assignments SET active=0 WHERE id=(SELECT manager_assignment_id FROM dialog_events WHERE event_id=?)',(new_id,))
         if p['disposition']=='replace':
             now=parts.stamp()
-            db.execute("UPDATE dialog_events SET status='cancelled',sap_leading=0,source_reason=source_reason || ?,updated_at=? WHERE legacy_case_id=?",('\nErübrigt durch '+new_id+': '+p['reason'],now,case_id))
+            db.execute("UPDATE dialog_events SET status='cancelled',sap_leading=0,source_reason=source_reason || ?,updated_at=? WHERE legacy_case_id=?",('\nErübrigt durch '+new_id+(': '+p['reason'] if p['reason'] else ''),now,case_id))
             db.execute("UPDATE document_obligations SET status='waived',updated_at=? WHERE dialog_event_id IN (SELECT id FROM dialog_events WHERE legacy_case_id=?)",(now,case_id))
             db.execute('UPDATE dialog_cases SET active=0,updated_at=? WHERE case_id=?',(now,case_id))
         details={'request_key':request_key,'new_case_id':new_id,'proposal':p,'new':current['new'],'before':[c['part'] for c in current['parts']]}

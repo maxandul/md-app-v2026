@@ -26,16 +26,16 @@ from flask import (
 from werkzeug.utils import secure_filename
 
 from .auth import audit, login_required, system_admin_required
+from .case_links import person_file
 from .db import close_db, connect_database, get_db
 from .services import hr_workflow as workflow
 from .services.mail_schedule import run_scan, schedule_state
 from .services.cycles import (
-    CYCLE_STATUS_LABELS,
-    change_cycle_status,
+    CLOSED,
+    close_cycle,
     create_cycle,
-    cycle_overview,
     dashboard_data,
-    manager_case_overview,
+    phase_labels,
     synchronize_open_cycles,
 )
 from .services.cockpit import cockpit_overview
@@ -50,13 +50,11 @@ from .services.documents import (
     confirm_digital_signature,
     import_handwritten_scan,
     import_official_pdf,
-    inspect_pdf,
 )
 from .services.sap_import import import_sap_workbook
 from .services.word_pdf import inspect_word_pdf
 from .services.word_pdf_imports import stage_pdf, matching_cases, confirm_import
 from .services.legacy_forms import COMPETENCY_TAGS
-from .services.word_packages import word_template_status
 from .services.word_dispatch import DEFAULT_WORD_SUBJECT, DEFAULT_WORD_BODY, word_message, discard_word_package, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft
 from .services.sap_export import (
     create_sap_upload_batch,
@@ -70,7 +68,6 @@ from .services.mail_intake import (
 )
 from .services.feedback import feedback_overview
 from .services import word_feedback
-from .services.case_review import case_review_detail, correct_case_data
 from .services.deadlines import extend_deadlines
 from .services.reminders import (
     confirm_reminder_sent,
@@ -103,8 +100,7 @@ def protect_hr_cockpit():
 
 @bp.url_defaults
 def preserve_cycle(endpoint, values):
-    if current_app.config.get('HR_GOAL_WORKFLOW') and endpoint=='main.dashboard':return
-    if endpoint in {'main.dashboard','main.dialogs','main.dispatch','main.returns_overview','main.worklist','main.analytics'} and 'cycle_id' not in values and not values.get('unassigned') and session.get('active_cycle_id'):
+    if endpoint in {'main.dialogs','main.dispatch','main.returns_overview','main.worklist','main.analytics'} and 'cycle_id' not in values and not values.get('unassigned') and session.get('active_cycle_id'):
         values['cycle_id']=session['active_cycle_id']
 
 
@@ -134,15 +130,13 @@ def _backup_root() -> Path:
 
 @bp.get("/")
 def dashboard():
-    if current_app.config.get("HR_GOAL_WORKFLOW") and request.args.get("view")!="cycles":
-        return redirect(url_for("hr.start"))
-    selected_cycle_id = request.args.get("cycle_id", type=int)
-    return render_template(
-        "dashboard.html",
-        now_year=request.args.get('next_year',datetime.now().year,type=int),
-        active_nav="overview",
-        **cockpit_overview(get_db(), selected_cycle_id=selected_cycle_id),
-    )
+    """The start: «Heute». The former cockpit (``view=cycles``) is the cycle page «Durchlauf»."""
+    if request.args.get("view") == "cycles":
+        return redirect(url_for("hr.cycle_plan", cycle_id=request.args.get("cycle_id", type=int)))
+    if not current_app.config.get("HR_GOAL_WORKFLOW"):
+        # Historical database fixtures only: they have no «Heute».
+        return redirect(url_for("main.master_data"))
+    return redirect(url_for("hr.start"))
 
 
 @bp.get("/stammdaten")
@@ -217,7 +211,7 @@ def dialogs():
         event_query=query,
         selected_event_type=event_type,
         selected_event_status=event_status,
-        cycle_status_labels=CYCLE_STATUS_LABELS,
+        phases=phase_labels(connection, data["cycles"]),
         employee_choices=connection.execute("""
             SELECT a.id,a.assignment_number,a.org_unit,a.position,a.entry_date,a.probation_end,
                    e.first_name,e.last_name,a.person_number
@@ -234,17 +228,18 @@ def dialogs():
 
 @bp.post("/cycles/<int:cycle_id>/deadlines")
 def change_deadlines(cycle_id: int):
+    """The deadline of a whole cycle; single parts and managers in the overview of conversations (``parts.index``)."""
+    if request.form.get("scope", "cycle") != "cycle":
+        abort(400)
     try:
         result = extend_deadlines(
             get_db(),
             cycle_id=cycle_id,
-            scope=request.form.get("scope", ""),
+            scope="cycle",
             document_kind=request.form.get("document_kind", ""),
             new_due_date=request.form.get("new_due_date", ""),
             reason=request.form.get("reason", ""),
             user_id=g.user["id"] if g.user else None,
-            manager_pn=request.form.get("manager_pn", ""),
-            case_id=request.form.get("case_id", ""),
         )
     except (LookupError, ValueError) as exc:
         flash(str(exc), "error")
@@ -351,10 +346,8 @@ def add_dialog_event():
             "SELECT cycle_id,legacy_case_id FROM dialog_events WHERE event_id=?", (event_id,)
         ).fetchone()
         if saved and saved['legacy_case_id'] and current_app.config.get('HR_GOAL_WORKFLOW'):
-            flash('Rückblick Probezeit erfasst. Ein bestehender Ausblick bleibt als eigener Auftrag bestehen. Hier kannst du die Word-Vorlage erstellen.', 'success')
-            return redirect(url_for('main.person_word_correction', cycle_id=saved['cycle_id'],
-                case_id=saved['legacy_case_id'], kind='probation',
-                back=url_for('main.dialogs', cycle_id=saved['cycle_id'])))
+            flash('Rückblick Probezeit erfasst. Ein bestehender Ausblick bleibt als eigener Auftrag bestehen. In der Akte kannst du die Unterlagen erstellen.', 'success')
+            return redirect(person_file(saved['legacy_case_id']))
     flash(f"Dialogereignis {event_id} wurde angelegt.", "success")
     return redirect(_planning_back() or (url_for("main.dialogs", cycle_id=cycle_id) if cycle_id else url_for("main.dialogs")))
 
@@ -387,6 +380,7 @@ def dispatch():
             row['href']=url_for('main.dispatch_package',package_id=row['id'],back=request.full_path) if row['own_page'] else \
                 url_for('dispatch_stages.index',cycle_id=row['cycle_id']) if row['current'] and row['status'] not in ('sent_confirmed','cancelled') else \
                 url_for('main.download_prepared_word_package',package_id=row['id'])
+        # An existing single output is opened where it is; a new one starts in the file of the person.
         elif row['kind']=='person':row['href']=url_for('main.person_word_correction',cycle_id=row['cycle_id'],case_id=row['case_id'],back=request.full_path,_anchor='correction-'+str(row['id']))
         else:row['href']=url_for('goal_work.dispatch',dispatch_id=row['id'],back=request.full_path)
     return render_template('shipping/index.html',active_nav='dispatch',filters=filters,date_label=date_label,labels=dispatch_views.LABELS,kinds=dispatch_views.KINDS,
@@ -534,12 +528,13 @@ def returns_overview():
 @bp.get("/sap-export")
 def sap_exports():
     connection = get_db()
+    data = dashboard_data(connection)
     return render_template(
         "sap_exports.html",
         active_nav="sap_export",
-        cycle_status_labels=CYCLE_STATUS_LABELS,
         export_batches=sap_export_batches(connection),
-        **dashboard_data(connection),
+        **data,
+        phases=phase_labels(connection, data["cycles"]),
     )
 
 
@@ -826,161 +821,43 @@ def add_cycle():
         return redirect(url_for("main.dialogs"))
     audit("cycle_created", "cycle", str(cycle_id), review_year=review_year)
     flash(f"Jahresprozess {review_year}/{review_year + 1} wurde angelegt.", "success")
-    return redirect(url_for("main.cycle_detail", cycle_id=cycle_id))
+    return redirect(url_for("hr.cycle_plan", cycle_id=cycle_id))
 
 
 @bp.get("/cycles/<int:cycle_id>")
 def cycle_detail(cycle_id: int):
-    try:
-        cycle, managers = cycle_overview(get_db(), cycle_id)
-    except LookupError:
-        abort(404)
-    manager_rows = []
-    for row in managers:
-        item = dict(row)
-        manager_rows.append(item)
-    return render_template(
-        "cycle.html", cycle=cycle, managers=manager_rows,
-        word_status={item['manager_pn']: item for item in word_dispatch_candidates(get_db(),cycle_id=cycle_id,template_paths=current_app.config['WORD_TEMPLATE_PATHS'])},
-        export_batches=sap_export_batches(get_db(), cycle_id=cycle_id),
-        closure_record=get_db().execute("SELECT * FROM workflow_cycle_closures WHERE cycle_id=?",(cycle_id,)).fetchone(),
-        cycle_status_labels=CYCLE_STATUS_LABELS,
-        active_nav="dialogs"
-    )
+    """Former page of a cycle: the cycle page «Durchlauf»."""
+    return redirect(url_for("hr.cycle_plan", cycle_id=cycle_id))
 
 
 @bp.post("/cycles/<int:cycle_id>/status")
 def set_cycle_status(cycle_id: int):
-    if current_app.config.get('HR_GOAL_WORKFLOW') and request.form.get('status')=='abgeschlossen':
-        return redirect(url_for('export_work.close',cycle_id=cycle_id))
-    try:
-        old_status, new_status = change_cycle_status(
-            get_db(), cycle_id=cycle_id,
-            new_status=request.form.get("status", "").strip(),
-            closure_reason=request.form.get('closure_reason',''),closure_owner=request.form.get('closure_owner',''),external_checked=request.form.get('external_checked')=='yes',
-        )
-    except LookupError:
+    """Former phase switch: the app derives the phase; a closure goes to the closure check."""
+    if not get_db().execute("SELECT 1 FROM cycles WHERE id = ?", (cycle_id,)).fetchone():
         abort(404)
-    except ValueError as exc:
-        flash(str(exc), "error")
-    else:
-        audit(
-            "cycle_status_changed", "cycle", str(cycle_id),
-            old_status=old_status, new_status=new_status,
-        )
-        flash(
-            f"Der Durchlauf befindet sich jetzt in der Phase "
-            f"«{CYCLE_STATUS_LABELS[new_status]}».",
-            "success",
-        )
-    return redirect(url_for("main.cycle_detail", cycle_id=cycle_id))
+    if request.form.get("status") == CLOSED:
+        closure = "export_work.close" if current_app.config.get("HR_GOAL_WORKFLOW") else "main.cycle_closure"
+        return redirect(url_for(closure, cycle_id=cycle_id))
+    flash("Die App führt die Phase des Durchlaufs selbst; es wurde nichts geändert.", "info")
+    return redirect(url_for("hr.cycle_plan", cycle_id=cycle_id))
 
 
 @bp.get("/cycles/<int:cycle_id>/managers/<manager_pn>")
 def manager_detail(cycle_id: int, manager_pn: str):
-    try:
-        cycle, manager, cases, events = manager_case_overview(
-            get_db(), cycle_id, manager_pn
-        )
-    except LookupError:
-        abort(404)
-    return render_template(
-        "manager.html",
-        cycle=cycle,
-        manager=manager,
-        cases=cases,
-        events=events,
-        word_templates=word_template_status(current_app.config["WORD_TEMPLATE_PATHS"]),
-        word_packages=get_db().execute("SELECT id,created_at FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? ORDER BY id DESC LIMIT 5", (cycle_id,manager_pn)).fetchall(),
-        active_nav="dialogs",
-    )
-
-
-def _analysis_return():
-    from urllib.parse import urlsplit
-    value=request.values.get('back','');parsed=urlsplit(value)
-    return value if not parsed.scheme and not parsed.netloc and '\\' not in value and parsed.path in ('/hr-klaerungen','/auswertungen') else ''
+    """Former page of a reporting line: the file of the manager, at the team."""
+    kept = {"back": request.args["back"]} if request.args.get("back") else {}
+    return redirect(url_for("hr.person", pn=manager_pn, _anchor="team", **kept))
 
 
 @bp.get("/cycles/<int:cycle_id>/cases/<case_id>")
 def case_detail(cycle_id: int, case_id: str):
-    try:
-        detail = case_review_detail(get_db(), cycle_id=cycle_id, case_id=case_id)
-    except LookupError:
+    """Former page of a case: the file of its person, at the reviews and outlooks."""
+    if not get_db().execute(
+        "SELECT 1 FROM dialog_cases WHERE cycle_id = ? AND case_id = ?", (cycle_id, case_id)
+    ).fetchone():
         abort(404)
-    declined_returns=get_db().execute(
-        "SELECT id,original_filename,created_at,review_note FROM word_pdf_imports WHERE case_id=? AND json_extract(NULLIF(reviewed_json,''),'$._intake_decision.action')='expect_current' ORDER BY id",(case_id,)).fetchall()
-    return render_template(
-        "case_detail.html", active_nav="dialogs", cycle_id=cycle_id, selection_back=_analysis_return(), declined_returns=declined_returns, **detail
-    )
-
-
-@bp.post("/cycles/<int:cycle_id>/cases/<case_id>/correction")
-def correct_case(cycle_id: int, case_id: str):
-    try:
-        changed = correct_case_data(
-            get_db(),
-            cycle_id=cycle_id,
-            case_id=case_id,
-            values={
-                field: request.form.get(field, "")
-                for field in (
-                    "official_scope", "dialog_date", "period_start", "period_end",
-                    "overall_rating_code", "agreement",
-                )
-            },
-            reason=request.form.get("reason", ""),
-            user_id=g.user["id"] if g.user else None,
-        )
-    except (LookupError, ValueError) as exc:
-        flash(str(exc), "error")
-    else:
-        audit(
-            "case_data_corrected", "dialog_case", case_id,
-            fields=changed, reason=request.form.get("reason", "").strip(),
-        )
-        flash(f"{len(changed)} Angabe(n) wurden korrigiert.", "success")
-    return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id,back=_analysis_return() or None))
-
-
-@bp.post("/cycles/<int:cycle_id>/cases/<case_id>/replacement-pdf")
-def replace_case_pdf(cycle_id: int, case_id: str):
-    upload = request.files.get("replacement_pdf")
-    reason = request.form.get("replacement_reason", "").strip()
-    if not upload or not upload.filename or not upload.filename.lower().endswith(".pdf"):
-        flash("Bitte wähle eine korrigierte PDF-Datei aus.", "error")
-        return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id))
-    stored_name = _stored_name(upload.filename)
-    temporary = _storage_dir("pdf_pending") / stored_name
-    upload.save(temporary)
-    try:
-        inspection = inspect_pdf(temporary)
-        if inspection.data.get("case_id", "") != case_id:
-            raise ValueError("Die korrigierte PDF-Datei gehört zu einem anderen MD-Fall.")
-        target_case = get_db().execute(
-            "SELECT cycle_id FROM dialog_cases WHERE case_id = ?", (case_id,)
-        ).fetchone()
-        if not target_case or target_case["cycle_id"] != cycle_id:
-            raise ValueError("Der MD-Fall gehört zu einem anderen Durchlauf.")
-        result = import_official_pdf(
-            get_db(),
-            path=temporary,
-            original_filename=upload.filename,
-            accepted_dir=_storage_dir("pdf_processed"),
-            replacement_reason=reason,
-        )
-    except Exception as exc:
-        rejected = _storage_dir("pdf_rejected") / stored_name
-        if temporary.exists():
-            shutil.move(str(temporary), str(rejected))
-        flash(str(exc), "error")
-    else:
-        audit(
-            "document_version_replaced", "official_document",
-            str(result["document_id"]), case_id=case_id, reason=reason,
-        )
-        flash("Die korrigierte PDF-Version wurde übernommen und protokolliert.", "success")
-    return redirect(url_for("main.case_detail", cycle_id=cycle_id, case_id=case_id))
+    kept = {"back": request.args["back"]} if request.args.get("back") else {}
+    return redirect(person_file(case_id, **kept))
 
 
 @bp.post("/cycles/<int:cycle_id>/sap-export")
@@ -1090,16 +967,9 @@ def upload_pdf_returns():
         flash(" ".join(errors), "error")
     if len(imported) == 1:
         item = imported[0]
-        case = get_db().execute(
-            "SELECT manager_pn FROM dialog_cases WHERE case_id = ?", (item["case_id"],)
-        ).fetchone()
-        return redirect(
-            url_for(
-                "main.manager_detail",
-                cycle_id=item["cycle_id"],
-                manager_pn=case["manager_pn"],
-            )
-        )
+        if item["document_kind"] in ("review", "outlook"):
+            return redirect(url_for("parts.detail", case_id=item["case_id"], kind=item["document_kind"], _anchor="dokumente"))
+        return redirect(person_file(item["case_id"]))
     return redirect(url_for("main.returns_overview"))
 
 
@@ -1226,75 +1096,6 @@ def document_original(document_id):
     document=get_db().execute('SELECT stored_path,original_filename FROM official_documents WHERE id=?',(document_id,)).fetchone()
     if not document or not Path(document['stored_path']).is_file(): abort(404)
     return send_file(document['stored_path'],download_name=document['original_filename'],mimetype='application/pdf')
-
-
-@bp.post("/documents/<int:document_id>/signature-checked")
-def mark_signature_checked(document_id: int):
-    from .services.return_review import available as return_model
-    if return_model(get_db()):
-        return redirect(url_for('return_work.detail',document_id=document_id))
-    try:
-        result = confirm_digital_signature(
-            get_db(), document_id=document_id, handoff_dir=_handoff_dir()
-        )
-    except OSError:
-        get_db().rollback()
-        flash('Die Dossierübergabe ist fehlgeschlagen. Prüfe, ob der Ablageordner erreichbar und beschreibbar ist. Der Fall bleibt zur Prüfung offen. Vor einem erneuten Versuch den PDF-Verlauf und Übergabeordner vergleichen; bei Unklarheit die Systemadministration beiziehen.', 'error')
-        return redirect(request.referrer or url_for('main.returns_overview'))
-    except ValueError as exc:
-        flash(str(exc), "error")
-        return redirect(request.referrer or url_for("main.dashboard"))
-    if result["scan_required"]:
-        flash("Rückblick D/E: Der unterschriebene Scan muss noch geprüft werden.", "success")
-    else:
-        flash(
-            f"Kopie von «{result['handoff_filename']}» für die Personaldossier-Ablage bereitgestellt.",
-            "success",
-        )
-    return redirect(request.referrer or url_for("main.dashboard"))
-
-
-@bp.post("/cases/<case_id>/scans/<document_kind>")
-def upload_scan(case_id: str, document_kind: str):
-    from .services.return_review import available as return_model
-    if return_model(get_db()):
-        doc=get_db().execute("SELECT id FROM official_documents WHERE case_id=? AND document_kind=? AND variant='digital' AND is_current=1",(case_id,document_kind)).fetchone()
-        flash('Den Scan beim Rücklauf zuordnen. Ohne vorhandene Datenquelle den Scan über die PDF-Prüfung vollständig erfassen.','info')
-        return redirect(url_for('return_work.detail',document_id=doc['id']) if doc else url_for('main.returns_overview'))
-    if request.form.get('scan_checked') != 'yes':
-        flash('Bitte Person, Zeitraum, Vollständigkeit und erforderliche Unterschriften am Scan prüfen und bestätigen.', 'error')
-        return redirect(request.referrer or url_for('main.returns_overview'))
-    upload = request.files.get("scan_file")
-    if not upload or not upload.filename:
-        flash("Bitte wähle den handschriftlich unterzeichneten PDF-Scan aus.", "error")
-        return redirect(request.referrer or url_for("main.dashboard"))
-    if not upload.filename.lower().endswith(".pdf"):
-        flash("Der handschriftliche Rücklauf muss ein PDF sein.", "error")
-        return redirect(request.referrer or url_for("main.dashboard"))
-
-    stored_name = _stored_name(upload.filename)
-    temporary = _storage_dir("scan_pending") / stored_name
-    upload.save(temporary)
-    try:
-        result = import_handwritten_scan(
-            get_db(),
-            case_id=case_id,
-            document_kind=document_kind,
-            path=temporary,
-            original_filename=upload.filename,
-            handoff_dir=_handoff_dir(),
-        )
-    except Exception as exc:
-        rejected = _storage_dir("scan_rejected") / stored_name
-        if temporary.exists():
-            shutil.move(str(temporary), str(rejected))
-        flash(str(exc), "error")
-        return redirect(request.referrer or url_for("main.dashboard"))
-    flash(
-        f"Handschriftlicher Scan «{result['handoff_filename']}» für die Personaldossier-Ablage bereitgestellt.",
-        "success",
-    )
-    return redirect(request.referrer or url_for("main.dashboard"))
 
 
 @bp.app_errorhandler(413)
@@ -1687,7 +1488,7 @@ def attach_dialog_event(event_id):
         case_id=workflow.attach_event(get_db(),event_id,cycle_id,reason)
         audit('event_attached','dialog_event',str(event_id),cycle_id=cycle_id,reason=reason)
         flash('Ereignis zugeordnet. Die Unterlagen gehen mit dem nächsten Versand mit.','success')
-        return redirect(url_for('main.case_detail',cycle_id=cycle_id,case_id=case_id))
+        return redirect(person_file(case_id))
     except ValueError as exc:
         flash(str(exc),'error')
         return redirect(url_for('main.dialogs',unassigned='yes'))
@@ -1709,11 +1510,21 @@ def help_document(name):
     return send_file(Path(current_app.root_path).parent/'docs'/name,as_attachment=True,download_name=name)
 
 
-@bp.get('/cycles/<int:cycle_id>/abschluss')
+@bp.route('/cycles/<int:cycle_id>/abschluss',methods=['GET','POST'])
 def cycle_closure(cycle_id):
+    """The closure check of historical database fixtures; with the HR workflow the reviewed closure."""
     cycle=get_db().execute('SELECT * FROM cycles WHERE id=?',(cycle_id,)).fetchone()
     if not cycle:abort(404)
     if current_app.config.get('HR_GOAL_WORKFLOW'):return redirect(url_for('export_work.close',cycle_id=cycle_id))
+    if request.method=='POST':
+        try:
+            close_cycle(get_db(),cycle_id=cycle_id,closure_reason=request.form.get('closure_reason',''),
+                closure_owner=request.form.get('closure_owner',''),external_checked=request.form.get('external_checked')=='yes')
+        except ValueError as exc:flash(str(exc),'error')
+        else:
+            audit('cycle_closed','cycle',str(cycle_id))
+            flash('Durchlauf abgeschlossen. Restfälle bleiben bearbeitbar.','success')
+        return redirect(url_for('main.cycle_closure',cycle_id=cycle_id))
     return render_template('cycle_closure.html',active_nav='dialogs',cycle=cycle,summary=workflow.closure_summary(get_db(),cycle_id))
 
 
@@ -1927,7 +1738,7 @@ def feedback_review(import_id):
     submission=connection.execute('SELECT * FROM word_feedback_submissions WHERE import_id=?',(import_id,)).fetchone()
     managers=connection.execute('SELECT DISTINCT e.pn,e.first_name,e.last_name FROM employees e JOIN dialog_cases d ON d.manager_pn=e.pn ORDER BY e.last_name,e.first_name').fetchall()
     cycles=connection.execute('SELECT * FROM cycles ORDER BY review_year DESC').fetchall()
-    return render_template('feedback_review.html',active_nav='returns',item=item,parsed=parsed,reviewed=reviewed,pdf_state=state,managers=managers,cycles=cycles,fields=word_feedback.FIELDS,submission=submission)
+    return render_template('feedback_review.html',active_nav='returns',item=item,parsed=parsed,reviewed=reviewed,pdf_state=state,managers=managers,cycles=cycles,phases=phase_labels(connection,cycles),fields=word_feedback.FIELDS,submission=submission)
 
 
 @bp.route('/feedback-collections/<int:cycle_id>/<manager_pn>',methods=['GET','POST'])
@@ -1993,6 +1804,11 @@ def reopen_feedback(import_id):
     return redirect(url_for('main.feedback_review',import_id=import_id))
 
 
+def _correction_back(case):
+    """Where the single recreation of documents returns to: the calling page, else the file of the person."""
+    return _dispatch_back(url_for('hr.person',pn=case['employee_pn'],_anchor='rueckblicke'))
+
+
 @bp.route('/cycles/<int:cycle_id>/cases/<case_id>/word-correction', methods=['GET','POST'])
 def person_word_correction(cycle_id, case_id):
     from .services import person_corrections as corrections
@@ -2007,7 +1823,7 @@ def person_word_correction(cycle_id, case_id):
             for correction_id in correction_ids:audit('person_word_correction_prepared','word_correction',str(correction_id),case_id=case_id)
             for error in errors:flash(error,'error')
             if correction_ids:flash(f'{len(correction_ids)} Ausgabe(n) nach zuständiger Führungskraft erzeugt. Dateien und Nachricht prüfen, dann Outlook-Entwurf erstellen.','success')
-            return redirect(url_for('main.person_word_correction',cycle_id=cycle_id,case_id=case_id,**({'back':_dispatch_back()} if request.values.get('back') else {}))+('#correction-'+str(correction_ids[0]) if correction_ids else ''))
+            return redirect(url_for('main.person_word_correction',cycle_id=cycle_id,case_id=case_id,back=_correction_back(case))+('#correction-'+str(correction_ids[0]) if correction_ids else ''))
         except (ValueError,LookupError,OSError) as exc:
             flash(str(exc),'error')
     rows = [dict(r) for r in db.execute('SELECT * FROM word_person_corrections WHERE case_id=? ORDER BY id DESC',(case_id,))]
@@ -2027,7 +1843,7 @@ def person_word_correction(cycle_id, case_id):
         JOIN word_mail_deliveries d ON d.package_id=p.id LEFT JOIN employees m ON m.pn=p.manager_pn
         WHERE p.cycle_id=? AND d.status='sent_confirmed' AND p.discarded_at=''
         AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
-        AND EXISTS(SELECT 1 FROM json_each(p.manifest_json,'$.documents') j WHERE json_extract(j.value,'$.case_id')=?) ORDER BY p.id DESC""",(cycle_id,case_id)).fetchall(),correction_back=_dispatch_back() if request.args.get('back') else '')
+        AND EXISTS(SELECT 1 FROM json_each(p.manifest_json,'$.documents') j WHERE json_extract(j.value,'$.case_id')=?) ORDER BY p.id DESC""",(cycle_id,case_id)).fetchall(),correction_back=_correction_back(case))
 
 
 @bp.get('/word-corrections/<int:correction_id>/download')
@@ -2040,7 +1856,7 @@ def download_person_correction(correction_id):
 @bp.post('/word-corrections/<int:correction_id>/action')
 def person_correction_action(correction_id):
     from .services.person_corrections import act
-    row = get_db().execute('SELECT p.case_id,dc.cycle_id FROM word_person_corrections p JOIN dialog_cases dc ON dc.case_id=p.case_id WHERE p.id=?',(correction_id,)).fetchone()
+    row = get_db().execute('SELECT p.case_id,dc.cycle_id,dc.employee_pn FROM word_person_corrections p JOIN dialog_cases dc ON dc.case_id=p.case_id WHERE p.id=?',(correction_id,)).fetchone()
     if not row: abort(404)
     if request.form.get('action')=='draft' and current_app.config.get('HR_REVIEW_SANDBOX'):abort(403,'HR-Test: Outlook bleibt gesperrt.')
     try:
@@ -2048,4 +1864,8 @@ def person_correction_action(correction_id):
         audit('person_word_correction_action','word_correction',str(correction_id),action_taken=request.form.get('action'))
         flash('Outlook-Entwurf erstellt; in Outlook prüfen und versenden.' if request.form.get('action')=='draft' else 'Outlook-Stand der Einzelausgabe dokumentiert.','success')
     except (ValueError,OSError) as exc: flash(str(exc),'error')
-    return redirect(url_for('main.person_word_correction',cycle_id=row['cycle_id'],case_id=row['case_id'],**({'back':_dispatch_back()} if request.form.get('back') else {}))+'#correction-'+str(correction_id))
+    else:
+        # Everything settled (sent or discarded): back to where the recreation started, by default the file.
+        open_left=get_db().execute("SELECT 1 FROM word_person_corrections WHERE case_id=? AND status IN ('prepared','processing','draft_created','failed')",(row['case_id'],)).fetchone()
+        if request.form.get('action') in ('sent_confirmed','cancelled') and not open_left:return redirect(_correction_back(row))
+    return redirect(url_for('main.person_word_correction',cycle_id=row['cycle_id'],case_id=row['case_id'],back=_correction_back(row))+'#correction-'+str(correction_id))

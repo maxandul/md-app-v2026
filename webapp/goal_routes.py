@@ -280,7 +280,7 @@ def target_task(row, source):
         return '#generated-outputs', 'Erzeugte Datei prüfen'
     if row['task']=='clarify':
         return '#clarify-'+str(row['revision_id'])+'-'+row['case_id'], 'Rücklauf / Rückfrage klären'
-    return url_for('main.case_detail',cycle_id=row['cycle_id'],case_id=row['case_id']), 'Gesprächszuordnung prüfen'
+    return url_for('parts.detail',case_id=row['case_id'],kind='review',back=request.full_path), 'Gesprächszuordnung prüfen'
 
 
 def evidence_details(db, evidence):

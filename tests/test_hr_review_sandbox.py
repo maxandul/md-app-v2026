@@ -58,7 +58,7 @@ class HRReviewSandboxTest(unittest.TestCase):
             response=client.post(f'/arbeit/dialogteile/{case}/outlook',data={'csrf_token':csrf,
                 'action':'apply','change_token':proof.group(1),'checked':'yes'},follow_redirects=True)
             self.assertEqual(response.status_code,200)
-            self.assertIn('Nur für diesen Teil Unterlagen vorbereiten',response.text)
+            self.assertIn('Zuordnungsänderung dokumentiert',response.text)
             with app.app_context():cycle=get_db().execute('SELECT cycle_id FROM dialog_cases WHERE case_id=?',(case,)).fetchone()[0]
             response=client.post(f'/cycles/{cycle}/cases/{case}/word-correction',data={'kind':['review','outlook']},follow_redirects=True)
             self.assertEqual(response.status_code,200)

@@ -10,8 +10,8 @@ HR importiert SAP-Stammdaten, prüft Zuordnungen und legt Durchlauf und Pflichtu
 fest. Führungskräfte erhalten pro Person passende Word-Formulare und senden die
 fertig ausgefüllten PDFs zurück. HR prüft die Extraktion am Original, bestätigt die
 Fallzuordnung und gibt geeignete Dokumente separat für die Dossierübergabe frei.
-Die Phasen Vorbereitung, Versand, Rücklauf und Abschluss geben Orientierung;
-ein Phasenwechsel versendet keine Dateien.
+Die Phasen Vorbereitung, Versand, Rücklauf und Abschluss geben Orientierung. Die App
+leitet sie aus Versand und Rücklauf ab; nur der Abschluss ist ein bewusster Schritt.
 
 ## Anforderungen
 
@@ -44,7 +44,7 @@ Details: [Implementierungsstand](PLAN_B_WORD_PDF.md), [Prüfbefunde](historisch/
 
 ## Eigenständige HR-Betreuung
 
-Im Cockpit stehen **Hilfe → Einrichtung**, die **vollständige Arbeitsliste** und
+In der App stehen **Hilfe → Einrichtung**, die **vollständige Arbeitsliste** und
 konkrete Hinweise zur Fehlerbehebung zur Verfügung. PDF-Prüfungen lassen sich als
 Entwurf speichern, begründet zurückstellen und wieder öffnen. Die Warteschlange
 ist durchsuchbar und in Seiten unterteilt; parallele Änderungen werden erkannt.

@@ -5,7 +5,7 @@ unter [historisch](historisch/FLASK_SQLITE_MVP.md).
 
 ## Komponenten
 
-Flask stellt das HR-Cockpit bereit, Waitress dient als Server. SQLite speichert
+Flask stellt die HR-Oberfläche bereit, Waitress dient als Server. SQLite speichert
 Stammdaten, Durchläufe, Dialogfälle, Dokumentpflichten, Versionen und Auditdaten.
 `word_packages` befüllt DOCX-Vorlagen; `word_dispatch` verwaltet Versandpakete und
 Outlook-Status; `word_pdf`/`pdf_cells` extrahieren PDF-Inhalte;
@@ -49,7 +49,7 @@ Details: [Word/PDF](PLAN_B_WORD_PDF.md), [Betrieb](BETRIEBSKONZEPT.md), [Test](B
 
 ## Eigenständige HR-Betreuung
 
-Im Cockpit stehen **Hilfe → Einrichtung**, die **vollständige Arbeitsliste** und
+In der App stehen **Hilfe → Einrichtung**, die **vollständige Arbeitsliste** und
 konkrete Hinweise zur Fehlerbehebung zur Verfügung. PDF-Prüfungen lassen sich als
 Entwurf speichern, begründet zurückstellen und wieder öffnen. Die Warteschlange
 ist durchsuchbar und in Seiten unterteilt; parallele Änderungen werden erkannt.

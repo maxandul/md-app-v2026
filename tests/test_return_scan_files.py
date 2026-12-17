@@ -406,8 +406,6 @@ class PagesTest(ScanFixture, unittest.TestCase):
         state = self.state(item)
         cycle = state['cycle_id']
         pages = {
-            'cockpit': ('/?view=cycles&cycle_id=%d' % cycle, 'Scan erforderlich'),
-            'cycle': ('/cycles/%d' % cycle, '1 × Scan erforderlich'),
             'year_end': ('/arbeit/jahresabschluss/%d' % cycle, '1 × Scan erforderlich'),
             'analytics': ('/auswertungen?cycle_id=%d' % cycle, 'Scan erforderlich: 1'),
             'detail': ('/arbeit/ruecklaeufe/%d' % state['id'], 'Scan erforderlich'),
@@ -452,8 +450,8 @@ class TextTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / 'webapp'
         for name in ('migrations/019_return_file_handoffs.sql', 'templates/returns/detail.html',
                      'services/return_review.py', 'return_routes.py', 'services/help_content.py',
-                     'templates/word_pdf_review.html', 'templates/intake/index.html', 'templates/dashboard.html',
-                     'templates/cycle.html', 'templates/analytics.html', 'templates/year_end/overview.html'):
+                     'templates/word_pdf_review.html', 'templates/intake/index.html',
+                     'templates/analytics.html', 'templates/year_end/overview.html'):
             texts.append((root / name).read_text(encoding='utf-8'))
         self.assertFalse([text[:80] for text in texts if 'ß' in text])
 

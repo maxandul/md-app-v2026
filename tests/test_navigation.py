@@ -263,9 +263,9 @@ class NavigationTest(unittest.TestCase):
         former = ('hr.work', 'goal_work.index', 'hr.cycle_plan', 'parts.index', 'hr.people', 'main.dialogs',
                   'main.returns_overview', 'hr.feedback', 'dispatch_stages.entry', 'goal_work.dispatches', 'main.dispatch',
                   'sap_work.index', 'main.sap_exports', 'hr.handoffs', 'main.analytics', 'reminder_batches.index',
-                  'main.hr_clarifications', 'year_end.index', 'main.cycle_closure', 'main.setup_guide', 'main.help_page')
+                  'main.hr_clarifications', 'year_end.index', 'export_work.close', 'main.setup_guide', 'main.help_page')
         with self.app.test_request_context():
-            targets = {endpoint: url_for(endpoint, cycle_id=self.cycle_id) if endpoint == 'main.cycle_closure' else url_for(endpoint)
+            targets = {endpoint: url_for(endpoint, cycle_id=self.cycle_id) if endpoint == 'export_work.close' else url_for(endpoint)
                        for endpoint in former}
         for endpoint, path in targets.items():
             with self.subTest(endpoint=endpoint):

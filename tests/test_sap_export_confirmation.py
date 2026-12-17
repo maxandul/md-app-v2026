@@ -74,7 +74,7 @@ class SapConfirmationTest(unittest.TestCase):
         text=self.client.get(self.url()).text
         out=text[text.index('<h2>Bleibt vorerst draussen</h2>'):]
         out=out[:out.index('</section>')]
-        self.assertIn(row['hint'],out);self.assertIn(f'/cycles/{self.cycle_id}/cases/{other}">Rückblick öffnen</a>',out)
+        self.assertIn(row['hint'],out);self.assertRegex(out,f'/arbeit/dialogteile/{other}/review\\?back=[^"]*">Rückblick öffnen</a>')
         self.assertNotIn('PN ',out)
         self.assertIn('noch nicht zurück',out)
         self.db.execute('UPDATE dialog_events SET sap_leading=0 WHERE legacy_case_id=?',(other,));self.db.commit()

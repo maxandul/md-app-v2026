@@ -2,16 +2,8 @@
 import io
 import unittest
 from pathlib import Path
-from html.parser import HTMLParser
 from tests import test_word_packages as fixtures
 from tests.test_word_pdf_imports import sample_pdf
-
-
-class Forms(HTMLParser):
-    def __init__(self, html):
-        super().__init__(); self.actions=[]; self.feed(html)
-    def handle_starttag(self, tag, attrs):
-        if tag=='form': self.actions.append(dict(attrs).get('action',''))
 
 
 class WordWorkflowAuditTest(unittest.TestCase):
@@ -21,18 +13,17 @@ class WordWorkflowAuditTest(unittest.TestCase):
     def test_whole_http_workflow_download_review_handoff_and_sap(self):
         client=self.app.test_client()
         manager=f'/cycles/{self.cycle_id}/managers/111116'
-        case=f'/cycles/{self.cycle_id}/cases/{self.case_id}'
-        for page in ['/', '/stammdaten','/dialoge','/ruecklaeufe','/sap-export','/auswertungen',manager,case]:
+        for page in ['/stammdaten','/dialoge','/ruecklaeufe','/sap-export','/auswertungen']:
             self.assertEqual(client.get(page).status_code,200,page)
+        self.assertEqual(client.get('/',follow_redirects=True).status_code,200)
         self.assertEqual(client.get('/versand').status_code,302)
-        # Packages are made by «Versand»; the manager page offers the stored package.
+        # Packages are made by «Versand»; the former manager page is gone.
         self.assertEqual(client.post(manager+'/word-package').status_code,404)
         from tests import dispatch_packages
         dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=Path(self.app.config['STORAGE_ROOT'])/'word_dispatch')
         package=self.db.execute('SELECT id FROM word_dispatch_packages').fetchone()[0]
         with client.get(f'/word-packages/{package}/download') as response:
             self.assertTrue(response.data.startswith(b'PK'))
-        self.assertIn(f'/word-packages/{package}/download',client.get(manager).text)
         for kind,year in [('review',2025),('outlook',2026)]:
             path=sample_pdf(self.root/f'{kind}.pdf',kind=kind,year=year)
             response=client.post('/word-pdf-imports',data={'word_pdf_files':(io.BytesIO(path.read_bytes()),f'{kind}.pdf')})
@@ -44,12 +35,9 @@ class WordWorkflowAuditTest(unittest.TestCase):
             self.assertIn('Keine Unterschriftenprüfung erforderlich',response.text)
             row=self.db.execute('SELECT id,handoff_status FROM official_documents WHERE document_kind=?',(kind,)).fetchone()
             self.assertEqual(row['handoff_status'],'staged')
-            action=f"/documents/{row['id']}/signature-checked"
-            self.assertNotIn(action,Forms(client.get(case).text).actions)
             document=self.db.execute('SELECT * FROM official_documents WHERE id=?',(row['id'],)).fetchone()
             self.assertEqual(document['handoff_status'],'staged')
             self.assertTrue(Path(document['stored_path']).is_file())
-            self.assertNotIn(action,Forms(client.get(case).text).actions)
             with client.get(review_url+'/original') as response:
                 self.assertEqual(response.status_code,200)
         self.assertEqual(self.db.execute('SELECT status FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0],'vollstaendig')
@@ -103,33 +91,10 @@ class WordWorkflowAuditTest(unittest.TestCase):
         document_paths = [row[0] for row in self.db.execute('SELECT stored_path FROM official_documents')]
         self.assertTrue(all(Path(path).is_file() for path in document_paths))
 
-    def test_scan_action_available_after_signature_and_removed_after_handoff(self):
-        from webapp.services.word_pdf_imports import stage_pdf, confirm_import
-        from webapp.services.documents import update_scope_obligations
-        import json
-        # Scope is decided in the case before a return is reviewed.
-        with self.db:
-            self.db.execute("UPDATE dialog_cases SET official_scope='review_only' WHERE case_id=?",(self.case_id,))
-            update_scope_obligations(self.db,case_id=self.case_id,scope='review_only',timestamp='2026-11-11')
-        path=sample_pdf(self.root/'review.pdf')
-        item=stage_pdf(self.db,path,filename='review.pdf',directory=self.root/'queue')[0]
-        parsed=json.loads(self.db.execute('SELECT parsed_json FROM word_pdf_imports WHERE id=?',(item,)).fetchone()[0])
-        parsed['data']['rating']='D'; parsed['scope']='review_only'
-        confirm_import(self.db,item,reviewed=parsed,assignment='1',case_id=self.case_id,historical=False,reason='Nur Rückblick im geprüften Testfall')
-        document=self.db.execute('SELECT id FROM official_documents').fetchone()[0]
-        client=self.app.test_client();case=f'/cycles/{self.cycle_id}/cases/{self.case_id}'
-        client.post(f'/documents/{document}/signature-checked',headers={'Referer':'http://localhost'+case})
-        action=f'/cases/{self.case_id}/scans/review'
-        self.assertIn(action,Forms(client.get(case).text).actions)
-        scan=sample_pdf(self.root/'scan.pdf',marker='Unterschriebener Testscan')
-        client.post(action,data={'scan_checked':'yes','scan_file':(io.BytesIO(scan.read_bytes()),'scan.pdf')},headers={'Referer':'http://localhost'+case})
-        self.assertNotIn(action,Forms(client.get(case).text).actions)
-        self.assertEqual(self.db.execute("SELECT handoff_status FROM official_documents WHERE variant='scan'").fetchone()[0],'staged')
-
     def test_default_ui_hides_legacy_and_admin_shows_configured_address(self):
         from unittest.mock import patch
         client=self.app.test_client()
-        for page in ['/', '/stammdaten','/dialoge','/versand','/ruecklaeufe',f'/cycles/{self.cycle_id}',f'/cycles/{self.cycle_id}/managers/111116',f'/cycles/{self.cycle_id}/cases/{self.case_id}']:
+        for page in ['/', '/stammdaten','/dialoge','/versand','/ruecklaeufe',f'/cycles/{self.cycle_id}']:
             html=client.get(page).text
             self.assertNotIn('Arbeitsmappe',html,page)
             self.assertNotIn('START-Datei',html,page)
@@ -141,13 +106,5 @@ class WordWorkflowAuditTest(unittest.TestCase):
         self.assertIn('Erreichbarkeit nicht geprüft',html)
         self.app.config['LEGACY_WORKBOOKS']='enabled'
         self.assertNotIn('Arbeitsmappe',client.get('/versand?workflow=workbook').text)
-
-    def test_setup_explains_default_config_and_relative_paths(self):
-        self.app.config['WORD_TEMPLATE_PATHS']={}
-        # «Versand» shows the same help (tests/test_dispatch_takeover.py); this fixture predates its tables.
-        for page in [f'/cycles/{self.cycle_id}/managers/111116']:
-            html=self.app.test_client().get(page).text
-            self.assertIn('Einrichtung → Vorlagen',html)
-            self.assertNotIn('word_config',html)
 
 if __name__=='__main__': unittest.main()

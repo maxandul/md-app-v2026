@@ -2,10 +2,10 @@
 {% macro plural(count, one, many) %}{{ count }} {{ one if count==1 else many }}{% endmacro %}
 {% block title %}Durchlauf · MD{% endblock %}
 {% block content %}
-{% set plan_cycle=cycle.id if cycle else none %}{% set phases={'vorbereitung':'Vorbereitung','versand':'Versand','ruecklauf':'Rücklauf','abgeschlossen':'Abgeschlossen'} %}
+{% set plan_cycle=cycle.id if cycle else none %}
 <nav class="breadcrumb"><a href="{{ url_for('hr.start') }}">Heute</a> / Durchlauf</nav>
-<section class="page-head"><h1>{{ 'Durchlauf ' ~ cycle.review_year ~ '/' ~ cycle.outlook_year if cycle else 'Neuer Durchlauf' }}</h1><p>Fünf Schritte vom Datenstand bis zum Abschluss.</p></section>
-{% if cycles %}<form method="get" class="inline-form"><label>Bestehenden Durchlauf <select name="cycle_id">{% for c in cycles %}<option value="{{ c.id }}"{% if cycle and c.id==cycle.id %} selected{% endif %}>{{ c.review_year }}/{{ c.outlook_year }} · {{ phases.get(c.status,c.status) }}</option>{% endfor %}</select></label><button class="button">Öffnen</button> <a href="{{ url_for('hr.cycle_plan',new='yes') }}">Anderes Rückblickjahr</a>{% if cycle %} · <a href="{{ url_for('main.cycle_detail',cycle_id=cycle.id) }}">Phase und Durchlaufdetails</a>{% endif %}</form>{% endif %}
+<section class="page-head"><h1>{{ 'Durchlauf ' ~ cycle.review_year ~ '/' ~ cycle.outlook_year if cycle else 'Neuer Durchlauf' }}{% if cycle %} <span class="status" data-phase="{{ phase }}">{{ phases[cycle.id] }}</span>{% endif %}</h1><p>Fünf Schritte vom Datenstand bis zum Abschluss.</p></section>
+{% if cycles %}<form method="get" class="inline-form"><label>Bestehenden Durchlauf <select name="cycle_id">{% for c in cycles %}<option value="{{ c.id }}"{% if cycle and c.id==cycle.id %} selected{% endif %}>{{ c.review_year }}/{{ c.outlook_year }} · {{ phases[c.id] }}</option>{% endfor %}</select></label><button class="button">Öffnen</button> <a href="{{ url_for('hr.cycle_plan',new='yes') }}">Anderes Rückblickjahr</a></form>{% endif %}
 <section class="content-card" data-step="1"><h2>1. Stammdaten</h2>
 <p>{% if latest_import %}Datenstand vom {{ date_label(latest_import.imported_at) }}{% else %}Noch kein Datenstand übernommen{% endif %} · {% if master_data.decisions %}<a href="{{ url_for('sap_work.index',plan_cycle=plan_cycle,_anchor='zu-entscheiden') }}">{{ plural(master_data.decisions,'Entscheid','Entscheide') }} offen</a>{% else %}Nichts zu entscheiden.{% endif %}</p>
 {% if master_data.waiting %}<p class="notice"><a href="{{ url_for('sap_work.index',batch_id=master_data.waiting,plan_cycle=plan_cycle) }}">SAP-Datei wartet auf deine Bestätigung.</a></p>{% endif %}
@@ -32,7 +32,9 @@
 <a class="button" href="{{ url_for('main.returns_overview',cycle_id='') }}">Eingänge</a>
 <p class="muted"><a href="{{ url_for('reminder_batches.index',cycle_id=plan_cycle) }}">Führungskräfte erinnern</a>{% if returns.remind %} ({{ returns.remind }}){% endif %}</p></section>
 <section class="content-card" data-step="5"><h2>5. SAP und Abschluss</h2>
-<p>{% if cycle %}{{ plural(sap.ready,'Rückblick','Rückblicke') }} bereit für die SAP-Datei{% if sap.attention %} · {{ sap.attention }} zuerst klären{% endif %} · Phase: {{ phases.get(cycle.status,cycle.status) }}{% else %}Noch kein Durchlauf.{% endif %}</p>
+<p>{% if cycle %}{{ plural(sap.ready,'Rückblick','Rückblicke') }} bereit für die SAP-Datei{% if sap.attention %} · {{ sap.attention }} zuerst klären{% endif %}{% if closure %} · Abgeschlossen am {{ date_label(closure.created_at) }}, Restfälle: {{ closure.owner or 'keine vermerkt' }}{% endif %}{% else %}Noch kein Durchlauf.{% endif %}</p>
 <a class="button" href="{{ url_for('export_work.export',cycle_id=cycle.id) if cycle else url_for('main.sap_exports') }}">SAP-Datei</a>
-<p class="muted">{% if cycle %}<a href="{{ url_for('main.cycle_closure',cycle_id=cycle.id) }}">Abschluss</a> · {% endif %}<a href="{{ url_for('year_end.index') }}">Jahresabschluss und Feedbacks</a></p></section>
+{% if cycle and phase=='abgeschlossen' %}<form method="post" action="{{ url_for('hr.cycle_reopen',cycle_id=cycle.id) }}" class="inline-form muted" data-confirm="Durchlauf {{ cycle.review_year }}/{{ cycle.outlook_year }} wieder öffnen?"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><button class="link-button">Wieder öffnen</button> · <a href="{{ url_for('hr.cycle_plan',new='yes',year=cycle.outlook_year) }}">Nächsten Durchlauf vorbereiten</a> · <a href="{{ url_for('year_end.index') }}">Jahresabschluss und Feedbacks</a></form>
+{% else %}<p class="muted">{% if cycle %}<a href="{{ url_for('export_work.close',cycle_id=cycle.id) }}">Durchlauf abschliessen</a> · {% endif %}<a href="{{ url_for('year_end.index') }}">Jahresabschluss und Feedbacks</a></p>{% endif %}</section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='sap_decisions.js') }}" defer></script>{% endblock %}

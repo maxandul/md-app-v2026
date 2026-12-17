@@ -73,7 +73,7 @@ def close(cycle_id):
             value=proof('close',cycle_id)
             changed=reviewed_closure.apply(db,cycle_id,expected=value['fingerprint'],request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest(),
                 reason=reason,owner=owner,checked=request.form.get('external_checked')=='yes',user_id=actor())
-            flash('Kampagnenphase abgeschlossen. Restfälle bleiben bearbeitbar; eine Verarbeitung in SAP wurde dadurch nicht ausgelöst.' if changed else 'Diese Bestätigung wurde bereits dokumentiert. Der aktuelle Stand steht unten.','success')
+            flash('Durchlauf abgeschlossen. Restfälle bleiben bearbeitbar; eine Verarbeitung in SAP wurde dadurch nicht ausgelöst.' if changed else 'Diese Bestätigung wurde bereits dokumentiert. Der aktuelle Stand steht unten.','success')
             return redirect(url_for('export_work.close',cycle_id=cycle_id))
         except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Vorschau abgelaufen. Bitte neu prüfen.','error')
     try:plan=views.closure_plan(db,cycle_id)

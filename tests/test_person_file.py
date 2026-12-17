@@ -58,7 +58,7 @@ class PersonFileTest(unittest.TestCase):
         parts = self.section(html, 'rueckblicke')
         self.assertIn('<th>Jahr</th><th>Rückblick oder Ausblick</th><th>Zeitraum</th><th>Zuständig</th><th>Stand</th><th>Frist</th>', parts)
         self.assertEqual(parts.count('>Öffnen</a>'), 2)
-        self.assertEqual(parts.count('>Dokumente</a>'), 2)
+        self.assertNotIn('>Dokumente</a>', parts)  # nothing has come in yet
         self.assertRegex(parts, r'(?s)<td>2026</td><td>Ausblick</td>.*<td>2025</td><td>Rückblick</td>')  # newest first
         self.assertRegex(parts, r'<td>\d\d\.\d\d\.\d{4} – \d\d\.\d\d\.\d{4}</td>')
         self.assertIn('Weitere Aktionen:', parts)
@@ -75,7 +75,7 @@ class PersonFileTest(unittest.TestCase):
         self.assertIn('href="/mitarbeitende?q=Nachname">Zurück</a>', html)
         links = [href for text, href in anchors(self.section(html, 'rueckblicke'))
                  if text in ('Öffnen', 'Rückblick Probezeit erfassen', 'Zusätzliches Gespräch erfassen',
-                             'Probezeit-Unterlagen auf Anfrage', 'Unterlagen einzeln neu erstellen')]
+                             'Probezeit-Unterlagen auf Anfrage', 'Unterlagen neu erstellen')]
         self.assertGreaterEqual(len(links), 4)
         for href in links:
             with self.subTest(href=href):
@@ -243,7 +243,7 @@ class PersonFileVolumeTest(unittest.TestCase):
         html = response.get_data(as_text=True)
         self.assertEqual(len(re.findall(r'<li>\d\d\.\d\d\.\d{4} · ', self_section(html))), 50)
         self.assertIn('>Ältere</a>', html)
-        self.assertEqual(html.count('>Dokumente</a>'), 22)  # eleven years, two parts each, on one page of 25
+        self.assertEqual(len(re.findall(r'<td>\d{4}</td><td>(?:Rückblick|Ausblick)</td>', html)), 22)  # eleven years, two parts each, on one page of 25
         print(f'\nFile of a person with ten years of history (20\'000 foreign entries): {seconds:.2f}s')
         self.assertLess(seconds, 2)
 

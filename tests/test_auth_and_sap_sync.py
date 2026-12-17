@@ -67,7 +67,7 @@ class AuthAndSapSyncTest(unittest.TestCase):
             "confirmation": "Ein langes Testpasswort 2026!",
         }, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Mitarbeitenden-Dialoge verwalten", response.get_data(as_text=True))
+        self.assertIn("SAP-Datenstände", response.get_data(as_text=True))
 
         self.client.post("/auth/logout")
         response = self.client.get("/")
@@ -77,7 +77,7 @@ class AuthAndSapSyncTest(unittest.TestCase):
             "email": "hr@example.invalid",
             "password": "Ein langes Testpasswort 2026!",
         }, follow_redirects=True)
-        self.assertIn("Mitarbeitenden-Dialoge verwalten", response.get_data(as_text=True))
+        self.assertIn("SAP-Datenstände", response.get_data(as_text=True))
 
     def test_failed_login_is_audited_without_attempted_identity(self) -> None:
         self.client.post("/auth/setup", data={

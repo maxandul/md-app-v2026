@@ -33,9 +33,12 @@ class ConsolidationTest(unittest.TestCase):
 
     def test_new_default_and_old_bookmarks_preserve_filters(self):
         self.assertEqual(urlsplit(self.client.get('/').location).path,'/start')
+        # The former cockpit is the cycle page, and the task list links there.
         planning=self.client.get('/?view=cycles')
-        self.assertEqual(planning.status_code,200);self.assertIn('/cycles',planning.text)
-        self.assertIn('view=cycles',self.client.get('/arbeit').text)
+        self.assertEqual(urlsplit(planning.location).path,'/durchlauf')
+        self.assertEqual(self.client.get('/?view=cycles',follow_redirects=True).status_code,200)
+        work=self.client.get('/arbeit').text
+        self.assertIn('href="/durchlauf"',work);self.assertNotIn('view=cycles',work)
         response=self.client.get('/aufgaben?q=Test&state=waiting&page=3')
         self.assertEqual(urlsplit(response.location).path,'/arbeit')
         self.assertEqual(parse_qs(urlsplit(response.location).query)['state'],['waiting'])

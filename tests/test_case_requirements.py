@@ -223,7 +223,7 @@ class CaseRequirementsTest(unittest.TestCase):
         response=self.client.post(url,data={'csrf_token':self.csrf,'phase':'apply','checked':'yes','decision_token':token})
         self.assertEqual(response.status_code,302)
         page=self.client.get(url)
-        self.assertIn('Ausblick fürs Restjahr erstellen und zustellen',page.text)
+        self.assertIn('href="/mitarbeitende/111113#rueckblicke">Zur Akte: Ausblick fürs Restjahr erstellen</a>',page.text)
         self.assertIn('Probezeitrückblick und Nachweise öffnen',page.text)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM official_documents WHERE case_id=?',(source,)).fetchone()[0],1)
 
@@ -284,4 +284,6 @@ class CaseRequirementsTest(unittest.TestCase):
         part=parts.resolve(self.db,target,'outlook')
         self.assertNotEqual(part['cycle_id'],self.cycle_id)
         page=self.client.get(f'/arbeit/fallentscheide/{source}/probezeit-ausblick')
-        self.assertIn(f'/cycles/{part["cycle_id"]}/cases/{target}/word-correction',page.text)
+        self.assertIn('href="/mitarbeitende/111113#rueckblicke"',page.text);self.assertNotIn('word-correction',page.text)
+        # The action of the file recreates the outlook in the cycle of the target year.
+        self.assertIn(f'/cycles/{part["cycle_id"]}/cases/{target}/word-correction?kind=outlook',self.client.get('/mitarbeitende/111113').text)

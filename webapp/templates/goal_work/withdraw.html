@@ -1,15 +1,15 @@
 {% extends 'base.html' %}
 {% block title %}Zielfreigabe zurücknehmen · MD{% endblock %}
 {% block content %}
-<nav class="breadcrumbs"><a href="{{ url_for('goal_work.source',source_id=item.id,back=back) }}">Zielquelle</a> / Freigabe zurücknehmen</nav>
+<nav class="breadcrumbs"><a href="{{ url_for('goal_work.source',source_id=item.id,back=back) }}">Vorjahresziele</a> / Freigabe zurücknehmen</nav>
 <h1>Falsche Zielfreigabe zurücknehmen</h1>
 <p><strong>{{ item.first_name }} {{ item.last_name }}</strong> · Ans. {{ item.assignment_number }} · Zieljahr {{ item.goal_year }} · {{ item.original_filename }}</p>
-<p>Danach kannst du Person, Anstellung und Zieljahr im neuen Prüfentwurf korrigieren. Original, frühere Zuordnungen, Ausgaben und Versandnachweise bleiben erhalten. Die zurückgenommenen Zielversionen sind für neue Ausgaben gesperrt.</p>
-<div class="notice">Bereits vorbereitete Ziel-Versandgruppen werden abgebrochen. Enthaltene gültige Ausgaben anderer Personen kannst du danach erneut auswählen. Bestehende Outlook-Entwürfe oder tatsächlich versandte Nachrichten werden dadurch nicht zurückgerufen.</div>
+<p>Danach kannst du Person, Anstellung und Zieljahr im neuen Prüfentwurf korrigieren. Original, frühere Zuordnungen, Unterlagen und Versandnachweise bleiben erhalten. Die zurückgenommenen Zielversionen sind für neue Unterlagen gesperrt.</p>
+<div class="notice">Bereits vorbereitete Ziel-Versandgruppen werden abgebrochen. Enthaltene gültige Unterlagen anderer Personen kannst du danach erneut auswählen. Bestehende Outlook-Entwürfe oder tatsächlich versandte Nachrichten werden dadurch nicht zurückgerufen.</div>
 <h2>Betroffene Unterlagen und Vorgänge</h2>
-<p>{{ impact.cases|length }} bisherige Fälle · {{ impact.outputs|length }} bekannte Ausgaben · {{ impact.deliveries|length }} Versandvorgänge</p>
+<p>{{ impact.cases|length }} bisherige Gespräche · {{ impact.outputs|length }} bekannte Unterlagen · {{ impact.deliveries|length }} Versände</p>
 <ul>{% for case in impact.cases %}<li><a href="{{ person_file_url(case.case_id) }}">Akte · bisheriges Gespräch {{ case.case_id }}</a> · PN {{ case.employee_pn }} · Anstellung {{ case.employment_assignment }}</li>{% endfor %}</ul>
-<ul>{% for output in impact.outputs %}<li>{% if output.kind=='goal' %}<a href="{{ url_for('goal_work.download_output',output_id=output.id) }}">Bisherige Rückblick-Ausgabe {{ output.id }} öffnen</a>{% else %}Bisherige {{ 'Einzelausgabe' if output.kind=='person' else 'Führungskräfteausgabe' }} {{ output.id }}{% endif %} · {{ output.case_id }}</li>{% endfor %}</ul>
+<ul>{% for output in impact.outputs %}<li>{% if output.kind=='goal' %}<a href="{{ url_for('goal_work.download_output',output_id=output.id) }}">Bisherige Rückblick-Unterlagen {{ output.id }} öffnen</a>{% else %}Bisherige Unterlagen {{ output.id }} {{ 'für eine Person' if output.kind=='person' else 'für die Führungskraft' }}{% endif %} · {{ output.case_id }}</li>{% endfor %}</ul>
 <ul>{% for row in impact.deliveries %}<li>{{ row.recipient }} · {{ state_labels.get(row.status,row.status) }} · Vorgang {{ row.id }}{% if row.kind=='goal' %} · <a href="{{ url_for('goal_work.dispatch',dispatch_id=row.id,back=request.full_path) }}">Versand öffnen</a>{% endif %}</li>{% endfor %}</ul>
 {% for case,evidence in impact.returns.items() %}{% if evidence %}<p><strong>{{ case }}: Ein Rücklauf liegt vor oder ist noch unklar. Die Folgen müssen separat geprüft werden.</strong></p>{% endif %}{% endfor %}
 <p>Auch heruntergeladene oder manuell weitergegebene Dateien können betroffen sein. Die App kann eine Weitergabe ausserhalb ihrer Versandwege nicht feststellen.</p>

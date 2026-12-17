@@ -16,7 +16,7 @@ def person_snapshot(db,manifest,template_paths):
     from .form_data import _secondary_employment_text
     from .word_packages import check_sap_assignments
     documents=manifest['documents'];case_id=documents[0]['case_id']
-    if any(d['case_id']!=case_id for d in documents):raise ValueError('Die Einzelausgabe enthält mehrere Personen. Zuordnung zuerst klären.')
+    if any(d['case_id']!=case_id for d in documents):raise ValueError('Die Unterlagen enthalten mehrere Personen. Zuordnung zuerst klären.')
     manager=db.execute('SELECT pn,first_name,last_name,position,org_unit,email FROM employees WHERE pn=?',(manifest['manager_pn'],)).fetchone()
     if not manager:raise ValueError('Die Führungskraft fehlt in den Stammdaten.')
     value={'format':1,'manager':dict(manager),'parts':[],'templates':{}}
@@ -69,17 +69,17 @@ def source(db,kind,source_id,template_paths,*,dispatch_dir,exclude=None):
     issues=[]
     if kind=='person':
         found=db.execute('SELECT * FROM word_person_corrections WHERE id=?',(source_id,)).fetchone()
-        if not found:raise ValueError('Gespeicherte Einzelausgabe nicht gefunden.')
+        if not found:raise ValueError('Gespeicherte Unterlagen nicht gefunden.')
         row=dict(found);manifest=json.loads(row['manifest_json'])
-        if row['status']!='sent_confirmed':raise ValueError('Die Einzelausgabe zuerst tatsächlich versenden und den Versand bestätigen oder den offenen Vorgang klären.')
+        if row['status']!='sent_confirmed':raise ValueError('Die Unterlagen zuerst tatsächlich versenden und den Versand bestätigen oder den offenen Vorgang klären.')
         old=manifest.get('redelivery_snapshot')
-        if old is None:raise ValueError('Für diese ältere Einzelausgabe fehlt ein prüfbarer Grundlagenstand. Aktuelle Formulare für die Person erstellen; die alte Datei bleibt erhalten.')
-        if regular.digest(old)!=regular.digest(person_snapshot(db,manifest,template_paths)):issues.append('Grundlagen dieser Einzelausgabe geändert. Zuständigkeit, Stammdaten, Ziele und Vorlagen zuerst prüfen.')
+        if old is None:raise ValueError('Für diese älteren Unterlagen fehlt ein prüfbarer Grundlagenstand. Aktuelle Formulare für die Person erstellen; die alte Datei bleibt erhalten.')
+        if regular.digest(old)!=regular.digest(person_snapshot(db,manifest,template_paths)):issues.append('Grundlagen dieser Unterlagen geändert. Zuständigkeit, Stammdaten, Ziele und Vorlagen zuerst prüfen.')
         path=Path(row['stored_path']);sha=manifest['sha256'];documents=manifest['documents'];attachments=manifest.get('attachments',[])
         manager_pn=manifest['manager_pn'];attachment_meta=None;outputs=[]
     elif kind=='goals':
         row=goal_delivery.get(db,source_id)
-        if row['status']!='sent_confirmed':raise ValueError('Die Zielnachreichungs-Gruppe zuerst tatsächlich versenden und den Versand bestätigen oder den offenen Vorgang klären.')
+        if row['status']!='sent_confirmed':raise ValueError('Die Vorjahresziele zuerst tatsächlich versenden und den Versand bestätigen oder den offenen Vorgang klären.')
         outputs=goal_delivery.members(db,source_id)
         attachment_meta=row['attachment'] or (row.get('redelivery') or {}).get('attachment')
         if not attachment_meta:raise ValueError('Für diese Versandgruppe fehlt der gespeicherte Anhangnachweis. Frühere Outlook-Nachricht prüfen.')
@@ -99,16 +99,16 @@ def source(db,kind,source_id,template_paths,*,dispatch_dir,exclude=None):
                 if (data['manager_pn'],data['recipient_email'])!=(row['manager_pn'],row['recipient_email']):issues.append('Empfänger seit der ursprünglichen Zustellung geändert.')
             except (ValueError,OSError) as exc:issues.append(str(exc))
         manager_pn=row['manager_pn']
-    else:raise ValueError('Unbekannte gespeicherte Ausgabe.')
+    else:raise ValueError('Unbekannte gespeicherte Unterlagen.')
     if not path.is_file() or word_dispatch._hash(path)!=sha:raise ValueError('Der gespeicherte Versandanhang fehlt oder wurde verändert. Ausgangsdatei und Versandnachweis zuerst klären.')
-    if not documents:raise ValueError('Diese Ausgabe enthält keine zugeordneten Formulare.')
+    if not documents:raise ValueError('Diese Unterlagen enthalten keine zugeordneten Formulare.')
     blockers=[];copies=[]
     for doc in documents:
         part=resolve(db,doc['case_id'],'review' if doc['kind']=='probation' else doc['kind'])
         name=part['first_name']+' '+part['last_name'];evidence=part_changes.effects(db,part)
         copies.append({**doc,'person_name':name,'cycle_id':part['cycle_id']})
         if not part['active'] or not part['required'] or part['event_status'] in ('cancelled','no_md') or part['obligation_status'] in ('complete','waived') or evidence['evidence']:
-            blockers.append({'name':name,'kind':part['kind'],'message':'Gesprächsteil nicht mehr vorgesehen, bereits abgeschlossen oder Eingang zuerst klären.','evidence':evidence['evidence']})
+            blockers.append({'name':name,'kind':part['kind'],'message':'Rückblick oder Ausblick nicht mehr vorgesehen, bereits abgeschlossen oder Eingang zuerst klären.','evidence':evidence['evidence']})
         if (part['manager_pn'],part['recipient_email'])!=(manager_pn,row['recipient_email']):issues.append(name+': Empfänger oder Zuständigkeit geändert.')
         for item in evidence['files']:
             if item['status']=='cancelled' or (item['kind'],item['id']) in ((kind,source_id),exclude):continue

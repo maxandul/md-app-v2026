@@ -60,7 +60,7 @@ KIND_LABELS = {'review': 'Rückblick', 'outlook': 'Ausblick', 'probation': 'Rüc
 # Why an open part is held back, in the order they are checked.
 HELD = {
     'no_manager': 'Keine zuständige Führungskraft',
-    'unclear_part': 'Gesprächsteil nicht eindeutig verknüpft',
+    'unclear_part': 'Rückblick oder Ausblick nicht eindeutig verknüpft',
     'conflict': 'Widerspruch in den Stammdaten',
     'decision_open': 'Offener Entscheid im Stammdaten-Abgleich',
     'no_email': 'Keine Mailadresse der Führungskraft',
@@ -91,7 +91,7 @@ PAUSE_CODES = {
 STOP_CODES = {'': '', 'cancelled': 'Der Versand wurde beendet, bevor alle Führungskräfte an der Reihe waren.'}
 UNCLEAR_TEXT = 'Ausgang unklar – bitte in Outlook nachsehen'
 # The delivery text of a mail the run settled itself (no names, no paths).
-RETIRED = 'Nicht an Outlook übergeben; beim erneuten Versuch durch eine neue Ausgabe ersetzt.'
+RETIRED = 'Nicht an Outlook übergeben; beim erneuten Versuch durch neue Unterlagen ersetzt.'
 ENDED = 'Nicht an Outlook übergeben; Versandlauf beendet.'
 
 

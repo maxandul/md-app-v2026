@@ -22,7 +22,7 @@ def resolve(connection, case_id, kind='review'):
         ON ea.person_number=dc.employee_pn AND ea.assignment_number=dc.employment_assignment
         WHERE dc.case_id=?''', (case_id,)).fetchone()
     if not case or kind not in ('review','outlook'):
-        raise ValueError('Gesprächsteil nicht gefunden.')
+        raise ValueError('Rückblick oder Ausblick nicht gefunden.')
     case = dict(case)
     rows = connection.execute('''SELECT o.*,de.event_type,de.status AS event_status,
         fo.org_unit AS saved_org_unit,fo.source AS saved_org_source
@@ -30,7 +30,7 @@ def resolve(connection, case_id, kind='review'):
         LEFT JOIN dialog_form_org_units fo ON fo.dialog_event_id=de.id
         WHERE de.legacy_case_id=? AND o.document_kind=?''', (case_id,kind)).fetchall()
     if len(rows) != 1:
-        raise ValueError('Gesprächsteil ist nicht eindeutig verknüpft. Dialogzuordnung klären.')
+        raise ValueError('Rückblick oder Ausblick ist nicht eindeutig verknüpft. Dialogzuordnung klären.')
     obligation = dict(rows[0])
     override = connection.execute('SELECT * FROM hr_part_responsibilities WHERE obligation_id=?', (obligation['id'],)).fetchone() if available(connection) else None
     year = case['review_year'] if kind=='review' else case['outlook_year']
@@ -47,7 +47,7 @@ def resolve(connection, case_id, kind='review'):
               'event_status':obligation['event_status'], 'due_date':obligation['due_date'], 'obligation_status':obligation['status'],
               'form_org_unit':obligation['saved_org_unit'] if obligation['saved_org_unit'] is not None else case['employee_org_unit'],
               'form_org_source':obligation['saved_org_source'] or 'employee',
-              'period_start':start,'period_end':end,'responsibility_revision':0,'reason':'Bestehende Fallzuordnung'}
+              'period_start':start,'period_end':end,'responsibility_revision':0,'reason':'Bestehende Zuordnung'}
     if override:
         result.update({key:override[key] for key in ('manager_pn','form_org_unit','form_org_source','period_start','period_end','reason')})
         result['responsibility_revision']=override['revision']

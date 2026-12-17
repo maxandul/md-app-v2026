@@ -70,7 +70,7 @@ def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,ex
     if expected_revision!=part['responsibility_revision']:raise ValueError('Die Zuständigkeit wurde inzwischen geändert. Bitte die aktuelle Grundlage neu prüfen.')
     manager=db.execute('SELECT pn,first_name,last_name,org_unit,email FROM employees WHERE pn=? AND active=1',(manager_pn,)).fetchone()
     if not manager:raise ValueError('Bitte eine aktive Führungskraft aus der Namensauswahl wählen.')
-    if form_org_source not in ('employee','manager'):raise ValueError('Bitte die Herkunft der Formular-OE wählen.')
+    if form_org_source not in ('employee','manager'):raise ValueError('Bitte die Herkunft der OE wählen.')
     try:
         start,end=date.fromisoformat(period_start),date.fromisoformat(period_end)
         if start>end:raise ValueError()
@@ -90,7 +90,7 @@ def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,ex
     def block(code,text):
         codes.append(code);blockers.append(text)
     if not part['active'] or not part['required'] or part['event_status'] in ('cancelled','no_md'):
-        block(NOT_ACTIVE,'Dieser Gesprächsteil ist nicht mehr als aktiver Auftrag vorgesehen.')
+        block(NOT_ACTIVE,'Dieser Teil ist nicht mehr als aktiver Auftrag vorgesehen.')
     if part['obligation_status'] in ('complete','received','review','scan_pending') or impact['evidence']:
         block(RETURN_PRESENT,'Ein Rücklauf liegt vor oder ein Eingang ist noch ungeklärt. Zuerst den konkreten Eingang bzw. Korrekturbedarf prüfen.')
     if any(r['status'] in OPEN for r in impact['files']):

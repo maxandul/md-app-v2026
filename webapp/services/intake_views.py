@@ -5,7 +5,7 @@ from . import hr_workflow, hr_views, person_display, return_review
 
 PDF_STATES = {'pending':'Prüfung offen','dismissed':'Zurückgestellt','not_md':'Kein MD-Dokument',
               'external':'Ans HR-Postfach übergeben',
-              'imported':'Übernommen','historical':'Zielquelle','duplicate':'Dublette','all':'Alle'}
+              'imported':'Übernommen','historical':'Vorjahresziele','duplicate':'Dublette','all':'Alle'}
 
 
 def counts(db):

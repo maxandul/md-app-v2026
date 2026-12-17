@@ -83,7 +83,7 @@ class HRIndependenceTest(unittest.TestCase):
         client = self.app.test_client()
         self.assertIn(f'/word-pdf-imports/{item}', client.get('/aufgaben').text)
         self.confirm(item)
-        self.assertIn('Dossierübergabe', client.get('/aufgaben').text)
+        self.assertIn('Ablage im Personaldossier', client.get('/aufgaben').text)
 
     def test_inactive_late_return_allows_empty_reason_but_closed_cycle_requires_reopening(self):
         from webapp.services.word_pdf_imports import confirm_import, matching_cases
@@ -120,7 +120,7 @@ class HRIndependenceTest(unittest.TestCase):
         page = client.get('/zielquellen?pn=111113&assignment=1&year=2026')
         fingerprint = re.search('name="fingerprint" value="([a-f0-9]+)"', page.text)[1]
         result = client.post('/zielquellen', data={'pn': '111113', 'assignment': '1', 'year': '2026', 'source': '0', 'reason': 'Mit unterschriebenem Original verglichen', 'fingerprint': fingerprint})
-        self.assertIn('Zielquelle festgelegt', result.text)
+        self.assertIn('Vorjahresziele festgelegt', result.text)
         self.assertEqual(prior_goals(self.db, employee_pn='111113', assignment='1', year=2026)[0][0]['title'], 'Ziel A')
         payload['outlook']['performance_goals'][0]['title'] = 'Ziel B'
         self.db.execute('UPDATE dialog_cases SET data_json=? WHERE case_id=?', (json.dumps(payload), self.case))
@@ -144,7 +144,7 @@ class HRIndependenceTest(unittest.TestCase):
         event_id = row[0]
         client = self.app.test_client()
         self.assertIn(f'/dialog-events/{event_id}/attach', client.get(f'/dialoge?unassigned=yes&cycle_id={self.cycle}').text)
-        with self.assertRaisesRegex(ValueError, 'bereits ein Fall'):
+        with self.assertRaisesRegex(ValueError, 'bereits ein Gespräch'):
             workflow.attach_event(self.db, event_id, self.cycle, 'Zuordnung geprüft und bestätigt')
         self.db.execute("UPDATE dialog_cases SET manager_pn='anderer-test-vg' WHERE case_id=?", (self.case,))
         self.db.commit()
@@ -160,7 +160,7 @@ class HRIndependenceTest(unittest.TestCase):
         from tests.test_word_packages import WordPackagesTest
         WordPackagesTest.add_goals(self, title='Quelle A', source_hash='a')
         WordPackagesTest.add_goals(self, title='Quelle B', source_hash='b')
-        with self.assertRaisesRegex(ValueError, 'mehrere Zielquellen'):
+        with self.assertRaisesRegex(ValueError, 'mehrere Quellen für Vorjahresziele'):
             prior_goals(self.db, employee_pn='111113', assignment='1', year=2025)
         client = self.app.test_client()
         page = client.get('/zielquellen?pn=111113&assignment=1&year=2025')

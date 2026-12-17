@@ -33,7 +33,7 @@ REASONS = {
     (overview.OTHER_CHANGES, overview.SEEN): 'Gespräche bleiben, wie sie sind',
     (overview.EARLIER, overview.ARCHIVE): 'Frühere Gesprächsfolge als geprüft abgelegt',
 }
-BLOCKED_REASON = 'Führungswechsel: gesperrter Gesprächsteil nicht geändert'
+BLOCKED_REASON = 'Führungswechsel: gesperrter Rückblick oder Ausblick nicht geändert'
 # Audit action per group decision.
 ACTIONS = {
     (overview.CONFLICT, overview.KEEP): 'conflict_keep',

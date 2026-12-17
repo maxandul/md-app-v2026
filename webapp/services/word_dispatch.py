@@ -125,7 +125,7 @@ def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn
             # other changes need nothing (no decision or reason per person).
             current=source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
             if current!=row['source_fingerprint'] and row['delivery_status']!='sent_confirmed':
-                raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendete Ausgabe ist veraltet. Vor einem Versand neu erzeugen.')
+                raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendeten Unterlagen sind veraltet. Vor einem Versand neu erzeugen.')
             if not row['recipient_email']:
                 raise ValueError('Geschäftliche E-Mail-Adresse fehlt.')
             if manifest.get('redelivery') and row['delivery_status'] not in ('sent_confirmed','cancelled'):
@@ -274,13 +274,13 @@ def _dispatch_word_packages(connection, *, cycle_id, package_ids, template_paths
         raise ValueError('Bitte die HR-Absenderadresse in der lokalen Konfiguration hinterlegen.')
     selected = set(package_ids)
     if not selected:
-        raise ValueError('Bitte mindestens eine Word-Ausgabe auswählen.')
+        raise ValueError('Bitte mindestens eine Word-Unterlage auswählen.')
     candidates = {row['id']:row for row in word_dispatch_candidates(connection,cycle_id=cycle_id,template_paths=template_paths)}
     # Gesamte Auswahl vor dem ersten Outlook-Aufruf prüfen.
     for package_id in selected:
         row = candidates.get(package_id)
         if not row or not row['ready']:
-            raise ValueError((row or {}).get('readiness_error') or 'Die Auswahl enthält eine abgelöste oder bereits bearbeitete Word-Ausgabe.')
+            raise ValueError((row or {}).get('readiness_error') or 'Die Auswahl enthält abgelöste oder bereits bearbeitete Word-Unterlagen.')
         if row['delivery_status']=='failed' and not retry_confirmed:
             raise ValueError('Bitte vor einem erneuten Versuch in Outlook prüfen, ob bereits eine Nachricht angelegt oder versendet wurde, und die Wiederholung bestätigen.')
         manifest=json.loads(row['manifest_json'])
@@ -303,9 +303,9 @@ def _dispatch_word_packages(connection, *, cycle_id, package_ids, template_paths
             latest = connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(cycle_id,row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
             existing = connection.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?',(package_id,)).fetchone()
             if latest!=package_id or (existing and existing['status']!='failed'):
-                raise ValueError('Die Word-Ausgabe wurde inzwischen abgelöst oder bereits für Outlook übernommen.')
+                raise ValueError('Die Word-Unterlagen wurden inzwischen abgelöst oder bereits für Outlook übernommen.')
             if _hash(row['stored_path'])!=row['sha256'] or source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))!=row['source_fingerprint']:
-                raise ValueError('Die Word-Ausgabe ist nicht mehr aktuell. Bitte neu erzeugen.')
+                raise ValueError('Die Word-Unterlagen sind nicht mehr aktuell. Bitte neu erzeugen.')
             connection.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,created_at,updated_at)
                 VALUES (?,?,?,?,?,'processing',?,?) ON CONFLICT(package_id) DO UPDATE SET
                 sender_email=excluded.sender_email,recipient_email=excluded.recipient_email,subject=excluded.subject,body_html=excluded.body_html,status='processing',error_message='',updated_at=excluded.updated_at''',
@@ -335,7 +335,7 @@ def confirm_word_draft_sent(connection, package_id):
     with connection:
         cursor = connection.execute("UPDATE word_mail_deliveries SET status='sent_confirmed',encryption_flag_verified=1,updated_at=? WHERE package_id=? AND status IN ('draft_created','failed')", (_stamp(),package_id))
         if cursor.rowcount!=1:
-            raise ValueError('Für diese Ausgabe gibt es keinen offenen oder zu klärenden Outlook-Vorgang.')
+            raise ValueError('Für diese Unterlagen gibt es keinen offenen oder zu klärenden Outlook-Vorgang.')
 
 
 def discard_word_draft(connection, package_id):
@@ -350,7 +350,7 @@ def discard_word_package(connection, package_id):
     from .outlook_lock import package_lock
     row = connection.execute('SELECT * FROM word_dispatch_packages WHERE id=?', (package_id,)).fetchone()
     if not row:
-        raise ValueError('Word-Ausgabe nicht gefunden.')
+        raise ValueError('Word-Unterlagen nicht gefunden.')
     with package_lock(row['stored_path']):
         try:
             connection.execute('BEGIN IMMEDIATE')
@@ -358,9 +358,9 @@ def discard_word_package(connection, package_id):
                 WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?""", (row['cycle_id'], row['manager_pn'], json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
             delivery = connection.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?', (package_id,)).fetchone()
             if latest != package_id:
-                raise ValueError('Diese Ausgabe ist nicht mehr aktuell. Bitte die Ansicht aktualisieren.')
+                raise ValueError('Diese Unterlagen sind nicht mehr aktuell. Bitte die Ansicht aktualisieren.')
             if delivery and delivery['status'] != 'cancelled':
-                raise ValueError('Diese Ausgabe wurde bereits an Outlook übergeben. Zuerst den Outlook-Vorgang klären; bestätigte Versände bleiben erhalten.')
+                raise ValueError('Diese Unterlagen wurden bereits an Outlook übergeben. Zuerst den Outlook-Vorgang klären; bestätigte Versände bleiben erhalten.')
             connection.execute('UPDATE word_dispatch_packages SET discarded_at=? WHERE id=?', (_stamp(), package_id))
             connection.commit()
         except Exception:
@@ -375,7 +375,7 @@ def dispatch_word_packages(connection, *, cycle_id, package_ids, **kwargs):
     with ExitStack() as stack:
         for package_id in sorted(set(package_ids)):
             row=connection.execute('SELECT stored_path FROM word_dispatch_packages WHERE id=? AND cycle_id=?',(package_id,cycle_id)).fetchone()
-            if not row:raise ValueError('Die Word-Ausgabe gehört nicht zu diesem Durchlauf.')
+            if not row:raise ValueError('Die Word-Unterlagen gehören nicht zu diesem Durchlauf.')
             stack.enter_context(package_lock(row['stored_path']))
         return _dispatch_word_packages(connection,cycle_id=cycle_id,package_ids=package_ids,**kwargs)
 
@@ -385,7 +385,7 @@ def resolve_interrupted_delivery(connection, package_id, *, outcome, reason):
     if outcome not in ('sent_confirmed','cancelled'):
         raise ValueError('Bitte Ergebnis der Outlook-Prüfung wählen.')
     row=connection.execute('SELECT stored_path FROM word_dispatch_packages WHERE id=?',(package_id,)).fetchone()
-    if not row:raise ValueError('Word-Ausgabe nicht gefunden.')
+    if not row:raise ValueError('Word-Unterlagen nicht gefunden.')
     with package_lock(row['stored_path']):
         with connection:
             cursor=connection.execute("UPDATE word_mail_deliveries SET status=?,encryption_flag_verified=?,error_message=?,updated_at=? WHERE package_id=? AND status='processing'",(outcome,int(outcome=='sent_confirmed'),'Manuell geklärt: '+reason,_stamp(),package_id))

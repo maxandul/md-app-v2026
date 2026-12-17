@@ -208,7 +208,7 @@ def _store_current_document(
         (case['case_id'], document_kind, variant, variant, document_kind, document_kind),
     ).fetchone()
     if conflicting:
-        raise ValueError('Ein bestehendes Gesprächsdokument oder eine Nichtdurchführung widerspricht diesem Import. Bitte den Fall separat klären; bestehende Dokumente bleiben erhalten.')
+        raise ValueError('Ein bestehendes Gesprächsdokument oder eine Nichtdurchführung widerspricht diesem Import. Bitte das Gespräch separat klären; bestehende Dokumente bleiben erhalten.')
     current = connection.execute(
         """
         SELECT * FROM official_documents
@@ -468,7 +468,7 @@ def import_official_pdf(
     if return_review.available(connection) and inspection.data.get('document','').upper()!='KEIN_MD':
         raise ValueError('Dieses PDF bitte über die gemeinsame Rücklaufprüfung übernehmen. Die alte Datenblockroute bestätigt keine neue Unterschriftenprüfung oder Ablage.')
     if not inspection.data:
-        raise ValueError("Kein MD-Datenblock gefunden. Handschriftliche Scans bitte beim Fall hochladen.")
+        raise ValueError("Kein MD-Datenblock gefunden. Handschriftliche Scans bitte beim Gespräch hochladen.")
 
     data = inspection.data
     case = _case_row(connection, _required(data, "case_id"))
@@ -487,7 +487,7 @@ def import_official_pdf(
         (package_id, case["cycle_id"], case["manager_pn"]),
     ).fetchone()
     if not sent:
-        raise ValueError("Die Paket-ID ist für diesen Fall nicht als Versand registriert.")
+        raise ValueError("Die Paket-ID ist für dieses Gespräch nicht als Versand registriert.")
     case={**dict(case),'_document_manager':case['manager_pn']}
 
     document_kind = _document_kind(_required(data, "document"))
@@ -502,7 +502,7 @@ def import_official_pdf(
         raise ValueError("Der MD-Umfang im PDF ist unbekannt.")
     from .part_responsibilities import has_assignments
     if has_assignments(connection,case_id=case['case_id']) and (document_kind=='no_md' or (scope and scope!=(case['official_scope'] or case['suggested_scope']))):
-        raise ValueError('Der Umfang dieses früheren PDFs betrifft getrennt zugewiesene Teile. Bitte den gesamten MD-Umfang im Fall gesondert klären.')
+        raise ValueError('Der Umfang dieses früheren PDFs betrifft getrennt zugewiesene Teile. Bitte den gesamten MD-Umfang beim Gespräch gesondert klären.')
 
     # Nur genügend/ungenügend im Rückblick erfordert einen geprüften Scan.
     scan_required = document_kind == 'review' and data.get('rating', '').upper() in {'D', 'E'}
@@ -709,7 +709,7 @@ def import_handwritten_scan(
     if existing:
         if existing['sha256'] == file_sha256(path):
             return {'document_id':existing['id'], 'cycle_id':case['cycle_id'], 'case_id':case_id, 'handoff_filename':existing['handoff_filename']}
-        raise ValueError('Ein geprüfter Scan wurde bereits bereitgestellt. Korrekturen zuerst mit der Dossierverarbeitung klären.')
+        raise ValueError('Ein geprüfter Scan wurde bereits im Personaldossier-Ausgang abgelegt. Korrekturen zuerst mit der Dossierverarbeitung klären.')
     inspection = inspect_pdf(path)
     timestamp = (received_at or datetime.now().astimezone()).isoformat(timespec="seconds")
     digest = file_sha256(path)

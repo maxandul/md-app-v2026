@@ -145,7 +145,7 @@ class CaseRequirementsTest(unittest.TestCase):
         url=f'/arbeit/fallentscheide/{self.case_id}/outlook/pflicht'
         self.assertEqual(self.client.post(url,data=self.proposal()).status_code,400)
         page=self.client.post(url,data={'csrf_token':self.csrf,'phase':'preview',**self.proposal()})
-        self.assertIn('Fallentscheid speichern',page.text)
+        self.assertIn('Entscheid speichern',page.text)
         token=self.token(page)
         other=self.app.test_client();other.get('/arbeit/ziele')
         with other.session_transaction() as s:csrf=s['goal_csrf']

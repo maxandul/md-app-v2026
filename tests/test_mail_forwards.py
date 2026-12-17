@@ -65,7 +65,7 @@ class MailForwardsTest(TestCase):
                 message=self.message(('Rueckblick_Probezeit.pdf',self.pdf(probation=True,employment_continues=decision)))
                 def send(**kwargs):
                     self.assertEqual(len(list((self.root/'handoff').glob('*.pdf'))),1)
-                    self.assertIn('wurde dem Roboter',kwargs['body_text'])
+                    self.assertIn('wurde im Personaldossier-Ausgang abgelegt',kwargs['body_text'])
                     return 'notice'
                 self.assertEqual(self.scan(message,forward=send)['moved'],1)
                 self.assertEqual(intake_views.counts(self.db)['pdf'],0)
@@ -80,9 +80,9 @@ class MailForwardsTest(TestCase):
         self.forward.assert_called_once()
         call=self.forward.call_args.kwargs
         self.assertEqual(call['attachment_indices'],[1,2,4])
-        self.assertIn('wurde dem Roboter',call['body_text'])
+        self.assertIn('wurde im Personaldossier-Ausgang abgelegt',call['body_text'])
         self.assertIn('Anstellungsentscheid fehlt',call['body_text'])
-        self.assertIn('Dossierablage in der MD-App',call['body_text'])
+        self.assertIn('Ablage im Personaldossier in der MD-App',call['body_text'])
         self.assertEqual(len(hr_workflow.pending_pdfs(self.db)),2)
         self.assertEqual(intake_views.counts(self.db)['mail'],0)
 

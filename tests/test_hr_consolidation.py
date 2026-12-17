@@ -139,7 +139,7 @@ class ConsolidationTest(unittest.TestCase):
         part=self.db.execute("SELECT form_org_unit FROM hr_resolved_obligations WHERE case_id=? AND document_kind='outlook'",(self.case_id,)).fetchone()[0]
         rows=views.operational_counts(self.db,cycle_id=self.cycle_id)
         self.assertTrue(any(r['form_org_unit']==part and r['document_kind']=='outlook' for r in rows))
-        self.assertIn('Arbeitsstand nach Gesprächsteil',self.client.get('/auswertungen').text)
+        self.assertIn('Arbeitsstand nach Rückblick, Ausblick und OE',self.client.get('/auswertungen').text)
 
     def test_authentication_and_feature_flag_still_apply(self):
         self.app.config['HR_GOAL_WORKFLOW']=False
@@ -152,8 +152,8 @@ class ConsolidationTest(unittest.TestCase):
         doc,_=self.imported(rating='A');self.publish(doc)
         with self.db:self.db.execute("UPDATE official_documents SET handoff_status='needs_signature_check' WHERE id=?",(doc,))
         row=views.handoffs(self.db,state='done')['rows'][0]
-        self.assertEqual(row['id'],doc);self.assertEqual(row['label'],'Lokal bereitgestellt')
-        self.assertEqual(views.work(self.db,kind='Rücklauf',state='done')['rows'][0]['title'],'Für Dossier bereitgestellt')
+        self.assertEqual(row['id'],doc);self.assertEqual(row['label'],'Im Personaldossier-Ausgang abgelegt')
+        self.assertEqual(views.work(self.db,kind='Rücklauf',state='done')['rows'][0]['title'],'Im Personaldossier-Ausgang abgelegt')
 
     def test_person_lists_all_assignments_without_invented_feedback_author(self):
         person=self.db.execute('SELECT * FROM persons WHERE person_number=?',(self.person_pn(),)).fetchone()

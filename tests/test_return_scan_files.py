@@ -236,7 +236,7 @@ class FailingFileTest(ScanFixture, unittest.TestCase):
         self.assertEqual((first['staged'], first['handoff_failed'], first['remaining']), (0, 1, 1))
         html = self.post('/ruecklaeufe/regeln/ablegen').get_data(as_text=True)
         self.assertIn('Ablage beendet.', html)
-        self.assertIn('1 Bereitstellung fehlgeschlagen', html)
+        self.assertIn('1 Ablage fehlgeschlagen', html)
         self.assertNotIn('Weiter ablegen', html)
         self.assertNotIn('data-auto-continue', html)
         self.assertIn(UNFILED_ONE, html)

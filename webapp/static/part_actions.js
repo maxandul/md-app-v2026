@@ -9,7 +9,7 @@
       const checked = choices.filter(c => c.checked);
       const changed = checked.length !== initial.size || checked.some(c => !initial.has(c.value));
       const count = saved - initial.size + checked.length;
-      total.textContent = `${count} Gesprächsteile ausgewählt${changed ? ' · Änderungen dieser Seite noch nicht gespeichert' : ' · gespeichert'}`;
+      total.textContent = `${count} ausgewählt${changed ? ' · Änderungen dieser Seite noch nicht gespeichert' : ' · gespeichert'}`;
     };
     choices.forEach(choice => choice.addEventListener('change', update));
     update();

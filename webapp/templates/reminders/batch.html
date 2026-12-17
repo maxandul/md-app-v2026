@@ -22,7 +22,7 @@
 <p class="muted">«Nicht gesendet»: Die Führungskraft wird beim nächsten Stapel wieder erinnert.</p></form></section>{% endif %}
 
 {% if legacy %}<section class="content-card" id="frueher"><h2>Frühere Erinnerungen nicht bestätigt: {{ legacy|length }}</h2>
-<p>Diese Erinnerungen wurden früher einzeln als Entwurf vorbereitet. Ihre Gesprächsteile bleiben im Stapel aussen vor, bis sie erledigt sind. Bitte zuerst in Outlook nicht gesendete Entwürfe senden oder löschen.</p>
+<p>Diese Erinnerungen wurden früher einzeln als Entwurf vorbereitet. Ihre Rückblicke und Ausblicke bleiben im Stapel aussen vor, bis sie erledigt sind. Bitte zuerst in Outlook nicht gesendete Entwürfe senden oder löschen.</p>
 <form action="{{ url_for('reminder_batches.settle_legacy') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}">
 <p>Verschlüsselt erstellte Entwürfe gelten danach als gesendet, die übrigen als verworfen.</p>
 <label>Begründung<input name="reason" required placeholder="In Outlook geprüft"></label>

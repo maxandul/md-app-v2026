@@ -22,7 +22,7 @@ def revision(connection, revision_id, *, allow_withdrawn=False):
     if review.withdrawn(connection,revision_id):
         if allow_withdrawn:
             return dict(row)
-        raise ValueError('Diese Zielfreigabe wurde zurückgenommen. Alte Ausgaben bleiben erhalten und dürfen nicht erneut verwendet werden.')
+        raise ValueError('Diese Zielfreigabe wurde zurückgenommen. Alte Unterlagen bleiben erhalten und dürfen nicht erneut verwendet werden.')
     latest=connection.execute("SELECT MAX(id) FROM hr_goal_revisions WHERE source_id=? AND status='confirmed'",(row['source_id'],)).fetchone()[0]
     if latest!=row['id']:
         raise ValueError('Die Zielversion wurde inzwischen ersetzt. Bitte neu laden.')
@@ -81,9 +81,9 @@ def inputs(connection, revision_id, case_id, template_paths, *, allow_return=Fal
     part=resolve(connection,case_id)
     employment=connection.execute('SELECT * FROM employment_assignments WHERE id=?',(rev['employment_id'],)).fetchone()
     if (part['employee_pn'],part['employment_assignment'])!=(employment['person_number'],employment['assignment_number']):
-        raise ValueError('Zielquelle und Anstellung passen nicht zusammen.')
+        raise ValueError('Vorjahresziele und Anstellung passen nicht zusammen.')
     if not part['active'] or not part['required'] or part['event_status'] in ('cancelled','no_md'):
-        raise ValueError('Für diesen Fall ist kein aktiver Rückblick vorgesehen.')
+        raise ValueError('Für dieses Gespräch ist kein aktiver Rückblick vorgesehen.')
     if part['event_type']=='probation_review':
         raise ValueError('Diese Nachreichung betrifft reguläre Rückblicke, keinen Probezeit-Rückblick.')
     if part['period_end'][:4]!=str(rev['goal_year']):
@@ -93,7 +93,7 @@ def inputs(connection, revision_id, case_id, template_paths, *, allow_return=Fal
     except ValueError as exc:
         raise PreparationError(str(exc), 'source') from exc
     if goals[2].get('hr_goal_revision_id')!=revision_id:
-        raise PreparationError('Eine andere Zielquelle ist ausgewählt. Quellenwahl erneut prüfen.', 'source')
+        raise PreparationError('Andere Vorjahresziele sind ausgewählt. Quellenwahl erneut prüfen.', 'source')
     evidence=return_evidence(connection,part)
     if has_existing_return(evidence) and not allow_return:
         raise PreparationError('Ein Rückblick liegt bereits vor: Korrekturbedarf klären.', 'clarify')
@@ -159,7 +159,7 @@ def decide(connection, revision_id, case_id, *, outcome, reason, expected_eviden
         affected_cases=withdrawal['impact']['cases'] if withdrawal_id is not None else targets(connection,revision_id)
         if case_id:
             if case_id not in {r['case_id'] for r in affected_cases}:
-                raise ValueError('Dieser Rückblick gehört nicht zur Zielquelle.')
+                raise ValueError('Dieser Rückblick gehört nicht zu diesen Vorjahreszielen.')
             part=resolve(connection,case_id)
             evidence=return_evidence(connection,part)
         else:
@@ -186,14 +186,14 @@ def decide(connection, revision_id, case_id, *, outcome, reason, expected_eviden
             if old_ids-{None} and doc['replaces_document_id'] not in old_ids:
                 raise ValueError('Der neue Rücklauf muss die bisherige Fassung nachvollziehbar ersetzen.')
             if doc['handoff_status']!='staged':
-                raise ValueError('Die Prüfung und Bereitstellung des korrigierten Rücklaufs ist noch offen.')
+                raise ValueError('Die Prüfung und Ablage des korrigierten Rücklaufs ist noch offen.')
             external=connection.execute('''WITH RECURSIVE versions(id,replaces_document_id,handoff_at) AS (
                 SELECT id,replaces_document_id,handoff_at FROM official_documents WHERE id=?
                 UNION SELECT d.id,d.replaces_document_id,d.handoff_at FROM official_documents d
                 JOIN versions v ON d.id=v.replaces_document_id)
                 SELECT 1 FROM versions WHERE COALESCE(handoff_at,'')<>'' LIMIT 1''',(doc['id'],)).fetchone()
             if external or any(e.get('handoff_at') for e in json.loads(prior['evidence_json'])):
-                raise ValueError('Die externe Korrektur einer bereits bereitgestellten Fassung muss zuerst mit der zuständigen Stelle geklärt werden. Der Abschlussweg ist noch offen.')
+                raise ValueError('Die externe Korrektur einer bereits im Personaldossier abgelegten Fassung muss zuerst mit der zuständigen Stelle geklärt werden. Der Abschlussweg ist noch offen.')
         connection.execute('''INSERT INTO hr_goal_decisions(revision_id,case_id,outcome,reason,evidence_json,
             recipient_email,requested_at,corrected_document_id,user_id,created_at,withdrawal_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
             (revision_id,case_id,outcome,reason.strip(),review.dump(evidence),recipient_email,requested_at,corrected_document_id,user_id,stamp(),withdrawal_id))
@@ -248,13 +248,13 @@ def generate(connection, selections, *, template_paths, output_dir, user_id=None
 def validate_output(connection,output_id,template_paths):
     row=connection.execute('SELECT * FROM hr_goal_outputs WHERE id=?',(output_id,)).fetchone()
     if not row:
-        raise ValueError('Ausgabe nicht gefunden.')
+        raise ValueError('Unterlagen nicht gefunden.')
     data,fingerprint,evidence=inputs(connection,row['revision_id'],row['case_id'],template_paths)
     decision=latest_decision(connection,row['revision_id'],row['case_id'])
     if decision_effective(decision,evidence):
         raise ValueError('Folgeentscheidung geändert. Vor einem Versand die Klärung prüfen.')
     if fingerprint!=row['input_fingerprint']:
-        raise ValueError('Grundlagen dieser Ausgabe geändert. Bitte neu erstellen und prüfen.')
+        raise ValueError('Grundlagen dieser Unterlagen geändert. Bitte neu erstellen und prüfen.')
     manifest=json.loads(row['manifest_json'])
     if not Path(row['stored_path']).is_file() or hashlib.sha256(Path(row['stored_path']).read_bytes()).hexdigest()!=manifest['sha256']:
         raise ValueError('Ausgabedatei fehlt oder wurde verändert.')

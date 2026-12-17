@@ -167,7 +167,7 @@ class FeedbackWorkflowTest(unittest.TestCase):
         with other.session_transaction() as s:csrf=s['goal_csrf']
         denied=other.post(url,data={'csrf_token':csrf,'action':'apply','checked':'yes','review_token':token});self.assertIn('anderen Sitzung',denied.text)
         response=self.client.post(url,data={'csrf_token':self.csrf,'action':'apply','checked':'yes','review_token':token})
-        self.assertEqual(response.status_code,302);self.assertIn('Feedbackübergaben',self.client.get(response.location).text)
+        self.assertEqual(response.status_code,302);self.assertIn('Ablage der Feedbacks',self.client.get(response.location).text)
         self.client.post(url,data={'csrf_token':self.csrf,'action':'apply','checked':'yes','review_token':token});self.assertEqual(len(self.jobs()),1)
 
     def test_waiver_oe_filter_keeps_other_part_and_its_reminder(self):
@@ -208,13 +208,13 @@ class FeedbackWorkflowTest(unittest.TestCase):
     def test_pending_handoff_is_visible_to_year_end_worklist_and_ledger(self):
         from webapp.services import hr_workflow,hr_views,export_closure_views
         self.add();a=self.prepare()
-        self.assertEqual(hr_workflow.closure_summary(self.db,self.cycle_id)['Offene Feedbackübergaben'],1)
+        self.assertEqual(hr_workflow.closure_summary(self.db,self.cycle_id)['Offene Feedback-Ablagen'],1)
         rows=hr_views.handoffs(self.db,state='open')['rows'];self.assertTrue(any(r['target']=='feedback_bundle' and r['complete']==0 for r in rows))
         self.assertIn('Feedbackübergabe fortsetzen',self.client.get('/arbeit?kind=Feedback').text)
         before=export_closure_views.closure_plan(self.db,self.cycle_id)['fingerprint']
         flow.resume(self.db,a)
         self.assertNotEqual(export_closure_views.closure_plan(self.db,self.cycle_id)['fingerprint'],before)
-        self.assertEqual(hr_workflow.closure_summary(self.db,self.cycle_id)['Offene Feedbackübergaben'],0)
+        self.assertEqual(hr_workflow.closure_summary(self.db,self.cycle_id)['Offene Feedback-Ablagen'],0)
 
     def test_unassigned_feedback_does_not_block_other_collections_or_stale_individual_preview(self):
         self.add();p=flow.plan(self.db,self.cycle_id,mode='individual',manager_pn='111116')

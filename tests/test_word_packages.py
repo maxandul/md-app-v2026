@@ -142,7 +142,7 @@ class WordPackagesTest(unittest.TestCase):
 
     def test_conflicting_goal_sources_stop_generation_without_partial_output(self):
         self.add_goals(); self.add_goals('Andere Version', 'hash2')
-        with self.assertRaisesRegex(ValueError, 'mehrere Zielquellen'):
+        with self.assertRaisesRegex(ValueError, 'mehrere Quellen für Vorjahresziele'):
             self.generate()
         self.assertEqual(list((self.root / 'output').iterdir()), [])
 

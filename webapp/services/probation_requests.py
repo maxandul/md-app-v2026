@@ -49,7 +49,7 @@ def plan(db,case_id,proposal,template_paths):
     manager=db.execute('SELECT pn,first_name,last_name,email,org_unit FROM employees WHERE pn=? AND active=1',(p['manager_pn'],)).fetchone()
     if not manager or not manager['email']:raise ValueError('Bitte eine aktive Führungskraft mit E-Mail-Adresse auswählen.')
     if p['form_org_source'] not in ('employee','manager') or p['include_outlook'] not in ('yes','no'):
-        raise ValueError('Bitte Formular-OE und Ausblickentscheid wählen.')
+        raise ValueError('Bitte OE und Ausblickentscheid wählen.')
     if not p['reason'].strip():raise ValueError('Bitte die Anfrage der Führungskraft und den Fallentscheid festhalten.')
     try:
         start,end=date.fromisoformat(p['period_start']),date.fromisoformat(p['period_end'])
@@ -58,7 +58,7 @@ def plan(db,case_id,proposal,template_paths):
         if not 2020<=end.year<=2100:raise ValueError()
         if (employment['entry_date'] and p['period_start']<employment['entry_date']) or (employment['exit_date'] and p['period_end']>employment['exit_date']):raise ValueError()
     except (ValueError,TypeError):raise ValueError('Bitte gültigen Probezeitraum innerhalb der Anstellung, Anfragedatum und Frist angeben.') from None
-    if not value['source']['active'] or value['source']['event_status']=='cancelled':blockers.append('Der Ausgangsfall ist nicht aktiv. Von einem aktiven Fall starten.')
+    if not value['source']['active'] or value['source']['event_status']=='cancelled':blockers.append('Das Ausgangsgespräch ist nicht aktiv. Von einem aktiven Gespräch starten.')
     if p['include_outlook']=='yes':
         try:
             a,b=date.fromisoformat(p['outlook_start']),date.fromisoformat(p['outlook_end'])
@@ -68,14 +68,14 @@ def plan(db,case_id,proposal,template_paths):
         except (ValueError,TypeError):raise ValueError('Der Restjahr-Ausblick muss nach der Probezeit im selben Jahr und innerhalb der Anstellung liegen; eine Frist ist erforderlich.') from None
     org=employment['org_unit'] if p['form_org_source']=='employee' else manager['org_unit']
     if any(r['event_type']=='probation_review' for r in value['invalid_related']):
-        blockers.append('Ein bestehender Probezeitauftrag ist anhand der Stammdaten nicht auflösbar. Zuerst diesen Fall klären.')
+        blockers.append('Ein bestehender Probezeitauftrag ist anhand der Stammdaten nicht auflösbar. Zuerst diesen Auftrag klären.')
     selected=[];reuse={}
     for c in value['related']:
         part=c['part'];key=None
         if part['kind']=='review' and part['event_type']=='probation_review':key='review'
         elif p['include_outlook']=='yes' and part['kind']=='outlook' and part['required'] and part['period_start']<=p['outlook_end'] and part['period_end']>=p['outlook_start']:key='outlook'
         if not key:continue
-        if key in reuse:blockers.append('Mehrere passende Aufträge bestehen bereits. Zuerst die vorhandenen Fälle klären.');continue
+        if key in reuse:blockers.append('Mehrere passende Aufträge bestehen bereits. Zuerst die vorhandenen Aufträge klären.');continue
         reuse[key]=part['case_id'];selected.append(c)
         a,b=(p['period_start'],p['period_end']) if key=='review' else (p['outlook_start'],p['outlook_end'])
         expected_due=p['review_due_date'] if key=='review' else p['outlook_due_date']
@@ -84,7 +84,7 @@ def plan(db,case_id,proposal,template_paths):
         if c['effects']['evidence'] or part['obligation_status'] in ('complete','received','review','scan_pending'):
             blockers.append('Unterlagen sind bereits eingegangen oder ungeklärt. Den vorhandenen Rücklauf und gegebenenfalls den nachträglichen Ausblickentscheid öffnen.')
         if any(f['status']!='cancelled' for f in c['effects']['files']):
-            blockers.append('Unterlagen sind bereits erstellt oder zugestellt. Den bestehenden Versand fortsetzen; keine zweite Ausgabe erzeugen.')
+            blockers.append('Unterlagen sind bereits erstellt oder zugestellt. Den bestehenden Versand fortsetzen; keine zweiten Unterlagen erzeugen.')
         if any(r['status'] in ('prepared','draft_created','failed') and not r['resolution'] for r in c['effects']['reminders']):
             blockers.append('Eine Erinnerung ist offen. Den Outlook-Stand zuerst klären.')
         if c['effects']['reminder_mails']:
@@ -152,12 +152,12 @@ def reprepare_plan(db,request_id,template_paths):
         LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.id=?''',(row['package_id'],)).fetchone()
     blockers=[]
     if not package['discarded_at'] and package['status']!='cancelled':
-        blockers.append('Die gespeicherte Ausgabe ist noch verfügbar. Den bestehenden Versand fortsetzen.')
+        blockers.append('Die gespeicherten Unterlagen sind noch verfügbar. Den bestehenden Versand fortsetzen.')
     selected=[review]+([outlook] if outlook else [])
     if any(not p['active'] or not p['required'] or p['event_status']=='cancelled' for p in selected):
-        blockers.append('Ein Gesprächsteil ist nicht mehr vorgesehen. Den Fall zuerst prüfen.')
+        blockers.append('Ein Rückblick oder Ausblick ist nicht mehr vorgesehen. Das Gespräch zuerst prüfen.')
     if outlook and (outlook['cycle_id']!=review['cycle_id'] or outlook['manager_pn']!=review['manager_pn']):
-        blockers.append('Die Gesprächsteile haben unterschiedliche Empfänger oder Durchläufe. Zustellung einzeln am Fall prüfen.')
+        blockers.append('Rückblick und Ausblick haben unterschiedliche Empfänger oder Durchläufe. Zustellung einzeln in der Akte prüfen.')
     delivery=stages.plan(db,review['cycle_id'],obligation_ids=[p['obligation_id'] for p in selected],template_paths=template_paths)
     if delivery['excluded'] or sum(len(g['parts']) for g in delivery['groups'])!=len(selected):
         blockers.append('Unterlagen sind bereits bearbeitet oder anderweitig reserviert. Bestehenden Vorgang prüfen.')

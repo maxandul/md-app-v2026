@@ -42,7 +42,7 @@ def test_large_packages_and_colliding_names_keep_the_zip(tmp_path, names):
 def test_corrupted_document_is_rejected_before_outlook(tmp_path):
     path, documents = make_archive(tmp_path, ['Rückblick.docx'])
     documents[0]['sha256'] = 'modified'
-    with pytest.raises(ValueError, match='Word-Datei im Paket wurde verändert'):
+    with pytest.raises(ValueError, match='Word-Datei in den Unterlagen wurde verändert'):
         with outlook_attachments(path, documents):
             pytest.fail('Invalid bytes reached Outlook')
     assert list(tmp_path.iterdir()) == [path]

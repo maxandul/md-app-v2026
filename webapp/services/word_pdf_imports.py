@@ -202,18 +202,18 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
     part=None
     if historical:
         if data['conducted']=='nein':
-            raise ValueError('Ein nicht durchgeführter Ausblick kann nicht als vereinbarte Zielquelle übernommen werden.')
+            raise ValueError('Ein nicht durchgeführter Ausblick kann nicht als vereinbarte Vorjahresziele übernommen werden.')
         if kind!='outlook':
-            raise ValueError('Als nachgereichte Zielquelle sind nur Ausblicke zulässig.')
+            raise ValueError('Als nachgereichte Vorjahresziele sind nur Ausblicke zulässig.')
         if not data['period_end']:
-            raise ValueError('Bitte die Zielquelle einem Zieljahr zuordnen.')
+            raise ValueError('Bitte die Vorjahresziele einem Zieljahr zuordnen.')
         year=int(data['period_end'][:4])
         _fill_context_value(reviewed,'period_start',f'{year}-01-01','goal_year')
     else:
         case=_case_row(connection,case_id)
         current_scope = case['official_scope'] or case['suggested_scope']
         if reviewed.get('scope') and reviewed['scope'] != current_scope:
-            raise ValueError('Der gesamte MD-Umfang bleibt wie im bestehenden Fall. Eine Umfangsänderung separat im Fall klären.')
+            raise ValueError('Der gesamte MD-Umfang bleibt wie im bestehenden Gespräch. Eine Umfangsänderung separat in der Akte klären.')
         reviewed['scope'] = current_scope
         expected=case['outlook_year'] if kind=='outlook' else case['review_year']
         from webapp.migrations import available
@@ -223,7 +223,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             from .case_requirements import override
             decision=override(connection,part['obligation_id'])
             if decision and decision['mode']=='waived':
-                raise ValueError('Dieser Gesprächsteil ist nach HR-Entscheid entfallen. Für einen neuen Rücklauf zuerst den Auftrag ausdrücklich wieder aktivieren.')
+                raise ValueError('Dieser Rückblick oder Ausblick ist nach HR-Entscheid entfallen. Für einen neuen Rücklauf zuerst den Auftrag ausdrücklich wieder aktivieren.')
             if kind!='review' or data.get('probation')=='ja':
                 expected=int(part['period_end'][:4])
             case={**dict(case),'manager_pn':part['manager_pn']}
@@ -236,7 +236,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
                 _fill_context_value(reviewed,key,context[key],'selected_case')
         year=int(data['period_end'][:4])
         if case['employee_pn']!=pn or case['employment_assignment']!=assignment or expected!=year:
-            raise ValueError('Personalnummer, Anstellung oder Zielzeitraum passen nicht zum gewählten Fall.')
+            raise ValueError('Personalnummer, Anstellung oder Zielzeitraum passen nicht zum gewählten Gespräch.')
         event_status=connection.execute('SELECT status FROM dialog_events WHERE legacy_case_id=?',(case_id,)).fetchone()
         if event_status and event_status['status']=='cancelled':
             raise ValueError('Dieses Ereignis wurde aufgehoben. Bitte die Fallzuordnung fachlich klären.')
@@ -268,7 +268,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             return None
     if kind=='outlook' and data['conducted']=='nein' and connection.execute(
         'SELECT 1 FROM word_pdf_goal_versions WHERE employee_pn=? AND assignment_number=? AND goal_year=? AND is_current=1', (pn, assignment, year)).fetchone():
-        raise ValueError('Für dieses Jahr besteht bereits eine vereinbarte Zielquelle. Die Nichtdurchführung muss zuerst fachlich geklärt werden.')
+        raise ValueError('Für dieses Jahr bestehen bereits vereinbarte Vorjahresziele. Die Nichtdurchführung muss zuerst fachlich geklärt werden.')
     inspection=inspect_pdf(source)
     timestamp=now(); document_id=None
     with connection:
@@ -278,7 +278,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
             old=connection.execute('''SELECT * FROM word_pdf_goal_versions WHERE employee_pn=? AND assignment_number=? AND goal_year=? AND is_current=1''',(pn,assignment,year)).fetchone()
             if old:
                 if old['case_id'] and old['case_id']!=case_id:
-                    raise ValueError('Die bisherige Zielquelle gehört zu einem anderen Fall. Bitte dort ersetzen, damit die Quellen nicht auseinanderlaufen.')
+                    raise ValueError('Die bisherigen Vorjahresziele gehören zu einem anderen Gespräch. Bitte dort ersetzen, damit die Quellen nicht auseinanderlaufen.')
                 connection.execute('UPDATE word_pdf_goal_versions SET is_current=0 WHERE id=?',(old['id'],))
             connection.execute('''INSERT INTO word_pdf_goal_versions(import_id,employee_pn,assignment_number,goal_year,period_start,period_end,goals_json,case_id,replaces_id,replacement_reason)
                 VALUES (?,?,?,?,?,?,?,?,?,?)''',(import_id,pn,assignment,year,data['period_start'],data['period_end'],json.dumps({'performance_goals':reviewed.get('performance_goals',[]),'development_goals':reviewed.get('development_goals',[])},ensure_ascii=False),case_id if case else None,old['id'] if old else None,reason.strip()))

@@ -659,7 +659,16 @@ verschiedene Personen, ist die Person nicht eindeutig.
       verwies (alte Einzel-Erinnerung, PDF-Vorschau, alter PDF- und SAP-Upload), antworten nicht mehr;
       dazu ungenutzte Funktionen, eine Vorlage und CSS-Klassen der abgelösten Seiten. Zweige ohne den
       Schalter `HR_GOAL_WORKFLOW` bleiben bis Phase 7.
-- [ ] Begriffe vereinheitlichen.
+- [x] Scheibe 6: Begriffe vereinheitlicht (Tabelle in 3.2). In der Oberfläche heisst es durchgehend
+      «Rückblick» bzw. «Ausblick», «OE», «Unterlagen», «SAP-Datei», «Ablage im Personaldossier»
+      («Im Personaldossier-Ausgang abgelegt», Ordner «Personaldossier-Ausgang»), «Vorjahresziele»,
+      «Durchlauf» und «Gespräch». Ein Test (`tests/test_terms.py`) geht über alle verlinkten Seiten und
+      lässt die abgelösten Wörter im sichtbaren Text nicht mehr zu. Unverändert bleiben: die Mailtexte
+      an Führungskräfte, die Spaltenköpfe der CSV-Exporte, Adressen (z. B. `/zielquellen`) und alles
+      bereits Gespeicherte – frühere Abschlüsse und Verlaufseinträge zeigen die damaligen Wörter.
+      «Klärung» bleibt als Tätigkeit stehen (HR-Klärungen, externe Klärung). Die Anleitungen
+      `HR_BETREUUNG.md` und `BUEROTEST.md` verwenden dieselben Begriffe; technische und historische
+      Dokumente nicht.
 - [x] Scheibe «Einrichtung in der Oberfläche»: Absender, Outlook-Postfach, Outlook-Ordner für erledigte
       Mails, Übergabeordner, Adresse der App und Word-Vorlagen (Hochladen mit derselben Prüfung wie bei
       der Erzeugung; «Mitgelieferte Vorlage verwenden» für Reflexion und Feedback) ändert das
@@ -667,6 +676,9 @@ verschiedene Personen, ist die Person nicht eindeutig.
       sofort, ohne Neustart. Die JSON-Dateien bleiben die Ablage und werden atomar geschrieben; Vorgaben
       aus Umgebungsvariablen sind gesperrt. Oben «Stand» nur mit dem, was fehlt. Hinweise in der App
       nennen keine Dateien und Schlüssel mehr (`webapp/services/setup_settings.py`, `webapp/setup_routes.py`).
+
+Damit ist Phase 5 umgesetzt. Offen bleibt die Abnahme am Arbeitsplatz und ein Vorschlag, doppelte
+Seiten zusammenzulegen (Feedback, Listen der SAP-Dateien, alte Importliste der Stammdaten, Fristen).
 
 Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browsertest.
 

@@ -207,7 +207,7 @@ class PartActionsTest(unittest.TestCase):
         key=query['selection'][0]
         page=self.client.get(response.location)
         self.assertEqual(page.status_code,200)
-        self.assertIn('2 Gesprächsteile gespeichert ausgewählt',page.text)
+        self.assertIn('2 gespeichert ausgewählt',page.text)
         with self.client.session_transaction() as session:owner=session['part_selection_owner']
         chosen=actions.selection(self.db,key,owner)
         response=self.client.post(path+'/vorschau',data={'csrf_token':self.csrf,'selection':key,'revision':chosen['revision'],
@@ -226,7 +226,7 @@ class PartActionsTest(unittest.TestCase):
         response=self.client.post('/arbeit/dialogteile/auswahl',data={**self.filters(),'csrf_token':self.csrf,
             'mode':'preview','part':row['id'],'action':'deadline','new_due_date':'2028-01-01','reason':'Vereinbart'},follow_redirects=True)
         self.assertEqual(response.status_code,200)
-        self.assertIn('1 ausgewählte Gesprächsteile',response.text)
+        self.assertIn('1 ausgewählte Rückblicke und Ausblicke',response.text)
         self.assertIn('1 berücksichtigt',response.text)
 
     def test_different_browser_cannot_open_preview_and_sandbox_cannot_create_mail(self):

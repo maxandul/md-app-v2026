@@ -85,7 +85,7 @@ def get(connection, source_id):
         LEFT JOIN employment_assignments ea ON ea.id=r.employment_id
         LEFT JOIN persons p ON p.person_number=ea.person_number WHERE s.id=?''',(source_id,)).fetchone()
     if not row:
-        raise ValueError('Zielquelle nicht gefunden.')
+        raise ValueError('Vorjahresziele nicht gefunden.')
     result=dict(row)
     result['extraction']=json.loads(result['extraction_json'])
     result['goals']=json.loads(result['goals_json'])
@@ -130,7 +130,7 @@ def save(connection, source_id, *, expected_revision, status, employment_id, goa
     try:
         previous=get(connection,source_id)
         if previous['revision']!=expected_revision:
-            raise ValueError('Diese Zielquelle wurde inzwischen bearbeitet. Bitte neu laden.')
+            raise ValueError('Diese Vorjahresziele wurden inzwischen bearbeitet. Bitte neu laden.')
         if employment_id and not connection.execute('SELECT 1 FROM employment_assignments WHERE id=?',(employment_id,)).fetchone():
             raise ValueError('Anstellung nicht gefunden.')
         if goal_year is not None and not 2020<=goal_year<=2100:
@@ -147,7 +147,7 @@ def save(connection, source_id, *, expected_revision, status, employment_id, goa
                 raise ValueError('Das gesicherte Original fehlt oder wurde verändert.')
             before=sources(connection,employment_id,goal_year)
             if goal_sources_fingerprint(before)!=expected_sources:
-                raise ValueError('Die vorhandenen Zielquellen haben sich geändert. Bitte erneut vergleichen.')
+                raise ValueError('Die vorhandenen Vorjahresziele haben sich geändert. Bitte erneut vergleichen.')
         revision=expected_revision+1
         connection.execute('UPDATE hr_goal_sources SET revision=? WHERE id=?',(revision,source_id))
         cur=connection.execute('''INSERT INTO hr_goal_revisions(source_id,revision,status,employment_id,goal_year,
@@ -226,5 +226,5 @@ def stage_mail(connection,message_id):
         # Mail filing is never the completion of the goal workflow.
         with connection:
             connection.execute("UPDATE inbound_mail_attachments SET status='review_required',error_message=? WHERE id=?",
-                               (f'Zielprüfung {source_id}: direkt unter Zielnachreichungen bearbeiten.',row['id']))
+                               (f'Zielprüfung {source_id}: direkt unter Vorjahresziele bearbeiten.',row['id']))
     return group

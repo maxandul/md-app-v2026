@@ -34,7 +34,7 @@ def outlook_attachments(archive_path, documents):
             for document in documents:
                 raw = archive.read(document['filename'])
                 if hashlib.sha256(raw).hexdigest() != document['sha256']:
-                    raise ValueError('Eine Word-Datei im Paket wurde verändert. Bitte die Ausgabe prüfen.')
+                    raise ValueError('Eine Word-Datei in den Unterlagen wurde verändert. Bitte die Unterlagen prüfen.')
                 name = PurePosixPath(document['filename']).name
                 if not name.lower().endswith('.docx') or '\\' in name or ':' in name:
                     raise ValueError('Ungültiger Dateiname für einen Word-Anhang.')

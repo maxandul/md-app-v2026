@@ -40,9 +40,9 @@ def probation_note(db, attachment):
     item = db.execute('SELECT * FROM word_pdf_imports WHERE sha256=?', (attachment['sha256'],)).fetchone()
     name = attachment['original_filename']
     if not item:
-        return (f'{name} wurde noch nicht dem Roboter übergeben. '
+        return (f'{name} wurde noch nicht im Personaldossier-Ausgang abgelegt. '
                 f"{attachment['error_message'] or 'Dokumentformat oder Zuordnung muss geprüft werden.'} "
-                'Die zuständige Person klärt die Dossierablage in der MD-App. '
+                'Die zuständige Person klärt die Ablage im Personaldossier in der MD-App. '
                 'Bitte den separaten Probezeitprozess weiterführen und das Dokument nicht zusätzlich ablegen.', None)
     parsed = json.loads(item['parsed_json'])
     data = parsed.get('data', {})
@@ -60,22 +60,22 @@ def probation_note(db, attachment):
     if item['official_document_id']:
         handoff = db.execute('SELECT * FROM hr_return_handoffs WHERE document_id=?', (item['official_document_id'],)).fetchone()
         if handoff and handoff['status'] == 'staged':
-            return (f'{name} wurde dem Roboter zur Ablage ins Personaldossier übergeben. '
-                    'Bitte den separaten Probezeitprozess weiterführen. Eine zusätzliche manuelle Dossierablage ist nicht nötig.', None)
+            return (f'{name} wurde im Personaldossier-Ausgang abgelegt. '
+                    'Bitte den separaten Probezeitprozess weiterführen. Eine zusätzliche manuelle Ablage im Personaldossier ist nicht nötig.', None)
         if handoff and handoff['status'] in ('processing','uncertain'):
-            return (f'Die Übergabe von {name} konnte nicht bestätigt werden. '
+            return (f'Die Ablage von {name} konnte nicht bestätigt werden. '
                     f"{handoff['error_message']} Die zuständige Person prüft dies in der MD-App. "
                     'Bitte den separaten Probezeitprozess weiterführen und das Dokument nicht zusätzlich ablegen.', None)
         from .return_review import view
         state = view(db, item['official_document_id'], include_history=False)
-        reasons.append('Dossierübergabe noch offen.')
+        reasons.append('Ablage im Personaldossier noch offen.')
     else:
         reasons.extend(parsed.get('identity_conflicts', []))
         reasons.extend(parsed.get('validation', {}).get('reasons', []))
         if not reasons:
             reasons.append('Dokumentprüfung und eindeutige Zuordnung in der MD-App noch offen.')
-    return (f'{name} wurde noch nicht dem Roboter übergeben. ' + ' '.join(dict.fromkeys(reasons)) +
-            ' Die zuständige Person klärt die Dossierablage in der MD-App. '
+    return (f'{name} wurde noch nicht im Personaldossier-Ausgang abgelegt. ' + ' '.join(dict.fromkeys(reasons)) +
+            ' Die zuständige Person klärt die Ablage im Personaldossier in der MD-App. '
             'Bitte den separaten Probezeitprozess weiterführen und das Dokument nicht zusätzlich ablegen.', None)
 
 

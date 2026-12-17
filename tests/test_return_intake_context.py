@@ -28,7 +28,7 @@ class ReturnIntakeContextTest(unittest.TestCase):
         self.assertEqual(page.status_code,200)
         self.assertRegex(page.text,rf'<option value="{re.escape(self.case_id)}"[^>]*selected')
         self.assertNotIn('name="scope"',page.text)
-        self.assertIn('MD-Umfang wird aus dem gewählten Fall übernommen',page.text)
+        self.assertIn('MD-Umfang wird aus dem gewählten Gespräch übernommen',page.text)
 
     def test_missing_pn_uses_standard_filename_with_visible_origin(self):
         incoming=self.stage(person_pn='')
@@ -119,7 +119,7 @@ class ReturnIntakeContextTest(unittest.TestCase):
         page=self.client.get(f'/arbeit/ruecklaeufe/{document}')
         self.assertEqual(page.status_code,200)
         self.assertIn(str(old),page.text)
-        self.assertIn('Übergabeordner wurde inzwischen geändert',page.text)
+        self.assertIn('Personaldossier-Ausgang wurde inzwischen geändert',page.text)
         self.assertFalse((self.root/'new-target').exists())
 
     def test_new_goal_review_uses_standard_filename_ending_in_pn(self):

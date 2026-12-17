@@ -81,7 +81,7 @@ class SavedRedeliveriesTest(unittest.TestCase):
         with self.assertRaises(ValueError):saved.validate(self.db,plan)
         row=self.db.execute('SELECT manifest_json FROM word_person_corrections WHERE id=?',(id,)).fetchone();manifest=json.loads(row[0]);manifest.pop('redelivery_snapshot')
         self.db.execute('UPDATE word_person_corrections SET manifest_json=? WHERE id=?',(json.dumps(manifest),id));self.db.commit()
-        with self.assertRaisesRegex(ValueError,'ältere Einzelausgabe'):self.plan('person',id)
+        with self.assertRaisesRegex(ValueError,'älteren Unterlagen'):self.plan('person',id)
 
     def test_newer_overlapping_output_is_not_silently_ignored(self):
         id=self.sent_person(['review'])

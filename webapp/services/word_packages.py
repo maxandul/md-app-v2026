@@ -117,17 +117,17 @@ def prior_goals(connection, *, employee_pn: str, assignment: str, year: int, sou
         JOIN hr_goal_sources s ON s.sha256=l.sha256 WHERE l.employee_pn=? AND l.assignment_number=? AND l.goal_year=?
         AND NOT EXISTS(SELECT 1 FROM hr_goal_revisions r WHERE r.source_id=s.id AND r.status='confirmed')''',
         (employee_pn,assignment,year)).fetchone():
-        raise ValueError('Nachgereichte Zielquelle zuerst am Original prüfen und bestätigen.')
+        raise ValueError('Nachgereichte Vorjahresziele zuerst am Original prüfen und bestätigen.')
     choice=connection.execute('SELECT * FROM workflow_goal_choices WHERE employee_pn=? AND assignment_number=? AND goal_year=?',(employee_pn,assignment,year)).fetchone()
     if choice:
         fingerprint=goal_sources_fingerprint(sources)
         if fingerprint!=choice['sources_fingerprint']:
-            raise ValueError(f'Zielquellen für PN {employee_pn}, Ans. {assignment}, Zieljahr {year} haben sich geändert. Bitte die Auswahl unter Zielquellen erneut prüfen.')
+            raise ValueError(f'Vorjahresziele für PN {employee_pn}, Ans. {assignment}, Zieljahr {year} haben sich geändert. Bitte die Auswahl unter Vorjahresziele erneut prüfen.')
         selected=json.loads(choice['source_json'])
         for source in sources:
             if source[2]==selected:return source
     if len(sources) > 1:
-        raise ValueError(f"Für PN {employee_pn}, Ans. {assignment}, Zieljahr {year} liegen mehrere Zielquellen vor. Bitte unter «Stammdaten → Zielquellen» vergleichen und eine Quelle auswählen.")
+        raise ValueError(f"Für PN {employee_pn}, Ans. {assignment}, Zieljahr {year} liegen mehrere Quellen für Vorjahresziele vor. Bitte unter «Stammdaten → Vorjahresziele» vergleichen und eine Quelle auswählen.")
     return sources[0] if sources else ([], [], {})
 
 
@@ -184,7 +184,7 @@ def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manage
     if resolved_review:
         from .part_responsibilities import resolve
         if not case_id or document_kinds != ['review']:
-            raise ValueError('Die Zielnachreichung erstellt ausschliesslich ausgewählte Rückblicke.')
+            raise ValueError('Für Vorjahresziele werden ausschliesslich ausgewählte Rückblicke erstellt.')
         part = resolve(connection, case_id)
         if part['manager_pn'] != manager_pn or part['cycle_id'] != cycle_id:
             raise ValueError('Die Verantwortung hat sich geändert. Bitte Auswahl neu prüfen.')
@@ -210,7 +210,7 @@ def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manage
     if selected_parts is not None:
         cases = [c for c in cases if c['case_id'] in selected_parts]
     if not cases:
-        raise LookupError("Keine aktiven MD-Fälle für diese Auswahl gefunden.")
+        raise LookupError("Keine aktiven MD-Gespräche für diese Auswahl gefunden.")
     numbers = list(dict.fromkeys([manager_pn, *(row["employee_pn"] for row in cases)]))
     check_sap_assignments(connection, cycle_id, numbers)
     export_id = "WORD-" + uuid.uuid4().hex
@@ -272,7 +272,7 @@ def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manage
                         goal_followups.inputs(connection,revision_id,case['case_id'],template_paths)
                         decision=goal_followups.latest_decision(connection,revision_id,case['case_id'])
                         if goal_followups.decision_effective(decision,[]):
-                            raise ValueError('Die Folgeentscheidung zur Zielnachreichung zuerst prüfen. Keine neue leere Rückblickvorlage erzeugt.')
+                            raise ValueError('Die Folgeentscheidung zu den Vorjahreszielen zuerst prüfen. Keine neue leere Rückblickvorlage erzeugt.')
                     if kind == "review" and not performance and not development:
                         manifest["goal_warnings"].append(missing_goal_hint(connection, employee_pn=case["employee_pn"], assignment=assignment, year=year))
                     fields = {

@@ -45,8 +45,8 @@ def plan(db,case_id,kind,*,action,reason,effective_date):
     except (ValueError,TypeError):raise ValueError('Bitte ein gültiges Entscheiddatum angeben.') from None
     value=context(db,case_id,kind);part=value['part'];impact=value['effects']
     blockers=[];current=value['requirement']
-    if not part['active'] or part['event_status']=='cancelled':blockers.append('Dieser Fall ist nicht aktiv. Zuerst das Ereignis klären.')
-    if action=='waive' and not part['required']:blockers.append('Dieser Gesprächsteil ist bereits entfallen.')
+    if not part['active'] or part['event_status']=='cancelled':blockers.append('Dieses Gespräch ist nicht aktiv. Zuerst das Ereignis klären.')
+    if action=='waive' and not part['required']:blockers.append('Dieser Teil ist bereits entfallen.')
     if action=='restore' and (not current or current['mode']!='waived'):blockers.append('Es gibt keinen separaten Wegfallentscheid für diesen Teil.')
     if (action=='waive' and impact['evidence']) or part['obligation_status'] in ('complete','received','review','scan_pending'):
         blockers.append('Ein Rücklauf liegt vor oder ist ungeklärt. Original und Korrekturbedarf zuerst prüfen.')
@@ -106,21 +106,21 @@ def probation_plan(db,case_id,*,outcome,reason,manager_pn,period_start,period_en
     if outcome not in ('requested','waived'):raise ValueError('Bitte Nachforderung oder Wegfall wählen.')
     if not reason.strip():raise ValueError('Bitte den Entscheid zum Ausblick begründen.')
     if outcome=='waived':
-        if value['option']['existing_case_id']:blockers.append('Ein passender Ausblick besteht bereits. Änderungen an diesem Gesprächsteil vornehmen.')
+        if value['option']['existing_case_id']:blockers.append('Ein passender Ausblick besteht bereits. Änderungen an diesem Ausblick vornehmen.')
         if value['decision']:blockers.append('Ein Entscheid besteht bereits. Den angeforderten Ausblick bearbeiten oder einen bisherigen Wegfall durch eine Nachforderung ersetzen.')
         value.update(outcome=outcome,reason=reason.strip(),blockers=blockers)
         value['fingerprint']=part_changes.digest(value)
         return value
     manager=db.execute('SELECT pn,first_name,last_name,org_unit FROM employees WHERE pn=? AND active=1',(manager_pn,)).fetchone()
     if not manager:raise ValueError('Bitte eine aktive Führungskraft aus der Namensauswahl wählen.')
-    if form_org_source not in ('employee','manager'):raise ValueError('Bitte die Formular-OE wählen.')
+    if form_org_source not in ('employee','manager'):raise ValueError('Bitte die OE wählen.')
     try:
         start,end=date.fromisoformat(period_start),date.fromisoformat(period_end)
         date.fromisoformat(due_date)
     except (ValueError,TypeError):raise ValueError('Bitte gültigen Zeitraum und Einreichefrist angeben.') from None
     if start>end or period_start<value['option']['proposed_start'] or period_end>value['option']['proposed_end']:
         raise ValueError('Der Ausblick muss nach der Probezeit und innerhalb des Restjahrs sowie der Anstellung liegen.')
-    if value['option']['existing_case_id']:blockers.append('Ein passender Ausblick besteht bereits. Diesen Gesprächsteil öffnen statt einen zweiten Auftrag anzulegen.')
+    if value['option']['existing_case_id']:blockers.append('Ein passender Ausblick besteht bereits. Diesen Ausblick öffnen statt einen zweiten Auftrag anzulegen.')
     if value['decision'] and value['decision']['outcome']=='requested':blockers.append('Der Ausblick wurde bereits angefordert. Änderungen am bestehenden Auftrag vornehmen.')
     value.update(outcome=outcome,reason=reason.strip(),manager_pn=manager_pn,manager_name=manager['first_name']+' '+manager['last_name'],period_start=period_start,period_end=period_end,due_date=due_date,form_org_source=form_org_source,
         form_org_unit=source['employee_org_unit'] if form_org_source=='employee' else manager['org_unit'],blockers=blockers)

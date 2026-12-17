@@ -124,7 +124,7 @@ def task_query(db, template_paths=None, facts=None):
             'hr_goal_sources s JOIN hr_goal_revisions r ON r.source_id=s.id AND r.revision=s.revision LEFT JOIN employment_assignments e ON e.id=r.employment_id LEFT JOIN persons p ON p.person_number=e.person_number',
             state="CASE hr_goal_state(s.id) WHEN 'done' THEN 'done' WHEN 'waiting' THEN 'waiting' ELSE 'open' END",
             context='s.original_filename',stamp='s.created_at',person_number="COALESCE(e.person_number,'')",org_unit="COALESCE(e.org_unit,'')",year='r.goal_year'),
-        task_select('Rücklauf','return','d.id','Nachweis / Bereitstellung bearbeiten',
+        task_select('Rücklauf','return','d.id','Nachweis / Ablage im Personaldossier bearbeiten',
             "p.first_name||' '||p.last_name",
             'hr_return_status s JOIN official_documents d ON d.id=s.document_id JOIN persons p ON p.person_number=d.employee_pn LEFT JOIN hr_resolved_obligations o ON o.id=d.document_obligation_id JOIN cycles c ON c.id=d.cycle_id',
             'd.is_current=1',
@@ -314,16 +314,16 @@ def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
         e.first_name||' '||e.last_name AS subject,d.received_at AS stamp,d.handoff_filename AS filename,
         CASE WHEN r.document_id IS NOT NULL THEN 'return' ELSE 'case' END AS target,
         CASE WHEN r.document_id IS NOT NULL THEN r.complete ELSE d.handoff_status='staged' END AS complete,
-        CASE WHEN r.external_open THEN 'Externe Ablage klären' WHEN r.handoff_unclear THEN 'Übergabeausgang klären'
-            WHEN r.due_file<>'' THEN 'Bereitstellung offen'
+        CASE WHEN r.external_open THEN 'Externe Ablage klären' WHEN r.handoff_unclear THEN 'Unklare Ablage klären'
+            WHEN r.due_file<>'' THEN 'Ablage offen'
             WHEN r.scan_missing THEN 'Scan erforderlich'
-            WHEN r.locally_staged OR d.handoff_status='staged' THEN 'Lokal bereitgestellt' ELSE 'Bereitstellung offen' END AS label,
+            WHEN r.locally_staged OR d.handoff_status='staged' THEN 'Im Personaldossier-Ausgang abgelegt' ELSE 'Ablage offen' END AS label,
         CASE d.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END AS year
         FROM official_documents d JOIN employees e ON e.pn=d.employee_pn JOIN cycles c ON c.id=d.cycle_id
         LEFT JOIN hr_return_status r ON r.document_id=d.id
         WHERE d.is_current=1 AND NOT EXISTS(SELECT 1 FROM hr_return_evidence x WHERE x.legacy_document_id=d.id)
         UNION ALL SELECT b.id,'feedback',b.cycle_id,'',b.manager_pn,e.first_name||' '||e.last_name,b.created_at,b.filename,
-            'feedback_bundle',COALESCE(fh.status,'staged')='staged',CASE WHEN COALESCE(fh.status,'staged')='staged' THEN 'Lokal bereitgestellt' ELSE 'Feedbackübergabe offen' END,c.review_year FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs fh ON fh.bundle_id=b.id
+            'feedback_bundle',COALESCE(fh.status,'staged')='staged',CASE WHEN COALESCE(fh.status,'staged')='staged' THEN 'Im Personaldossier-Ausgang abgelegt' ELSE 'Ablage der Feedbacks offen' END,c.review_year FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs fh ON fh.bundle_id=b.id
             JOIN employees e ON e.pn=b.manager_pn JOIN cycles c ON c.id=b.cycle_id
     ) SELECT * FROM rows WHERE 1=1"""
     params=[]

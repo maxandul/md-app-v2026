@@ -76,8 +76,8 @@ def closure_summary(db,cycle_id):
     from . import sap_export
     result={
       'Offene Pflichtdokumente':count("SELECT COUNT(*) FROM document_obligations o JOIN dialog_events e ON e.id=o.dialog_event_id WHERE e.cycle_id=? AND e.status<>'cancelled' AND o.required=1 AND o.status NOT IN ('complete','waived')"),
-      'Offene Dossierübergaben':pending_handoffs,
-      'Offene Word-Versandvorgänge':count("SELECT COUNT(*) FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.cycle_id=? AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')) AND COALESCE(d.status,'') NOT IN ('sent_confirmed','cancelled')"),
+      'Offene Ablagen im Personaldossier':pending_handoffs,
+      'Unterlagen mit offenem Versand':count("SELECT COUNT(*) FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id WHERE p.cycle_id=? AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')=COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')) AND COALESCE(d.status,'') NOT IN ('sent_confirmed','cancelled')"),
       'Für SAP bereite Rückblicke':sum(r['state']=='ready' for r in sap_export.inspect_sap_upload(db,cycle_id)),
       'Ungebündelte Feedbacks':count('SELECT COUNT(*) FROM word_feedback_submissions WHERE cycle_id=? AND bundle_id IS NULL'),
       'Ungeprüfte PDFs (durchlaufübergreifend)':len(pending_pdfs(db)),
@@ -89,15 +89,15 @@ def closure_summary(db,cycle_id):
         result['Word-Rückblicke mit offener Zuordnung (gesamt)'] = db.execute('SELECT COUNT(*) FROM hr_word_returns WHERE obligation_id IS NULL').fetchone()[0]
     from .feedback_workflow import available as feedback_model
     if feedback_model(db):
-        result['Offene Feedbackübergaben']=count("SELECT COUNT(*) FROM hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id WHERE b.cycle_id=? AND h.status<>'staged'")
+        result['Offene Feedback-Ablagen']=count("SELECT COUNT(*) FROM hr_feedback_handoffs h JOIN feedback_bundles b ON b.id=h.bundle_id WHERE b.cycle_id=? AND h.status<>'staged'")
     from .case_requirements import available as requirement_model
     if requirement_model(db):
         result['Offene Ausblickentscheide nach Probezeit']=count("SELECT COUNT(*) FROM hr_probation_outlook_options WHERE cycle_id=? AND decision IS NULL AND existing_case_id IS NULL")
     result['Ungeklärte Postfachnachrichten (gesamt)']=db.execute("SELECT COUNT(*) FROM inbound_mail_messages WHERE (status='review_required' AND review_completed_at='') OR status IN ('failed','new','ready_to_move')").fetchone()[0]
     from webapp.migrations import available as modern
     if modern(db):
-        result['Offene Einzelausgaben']=count("SELECT COUNT(*) FROM word_person_corrections WHERE case_id IN (SELECT case_id FROM dialog_cases WHERE cycle_id=?) AND status NOT IN ('sent_confirmed','cancelled')")
-        result['Offene Zielnachreichungs-Versandvorgänge']=count("SELECT COUNT(DISTINCT d.id) FROM hr_goal_dispatches d JOIN hr_goal_dispatch_outputs m ON m.dispatch_id=d.id JOIN hr_goal_outputs o ON o.id=m.output_id JOIN dialog_cases c ON c.case_id=o.case_id WHERE c.cycle_id=? AND d.status NOT IN ('sent_confirmed','cancelled')")
+        result['Offene Unterlagen für einzelne Personen']=count("SELECT COUNT(*) FROM word_person_corrections WHERE case_id IN (SELECT case_id FROM dialog_cases WHERE cycle_id=?) AND status NOT IN ('sent_confirmed','cancelled')")
+        result['Vorjahresziele mit offenem Versand']=count("SELECT COUNT(DISTINCT d.id) FROM hr_goal_dispatches d JOIN hr_goal_dispatch_outputs m ON m.dispatch_id=d.id JOIN hr_goal_outputs o ON o.id=m.output_id JOIN dialog_cases c ON c.case_id=o.case_id WHERE c.cycle_id=? AND d.status NOT IN ('sent_confirmed','cancelled')")
         result['Ungeklärte Erinnerungsvorgänge']=count("SELECT COUNT(*) FROM reminders r LEFT JOIN hr_reminder_resolutions rr ON rr.reminder_id=r.id WHERE r.cycle_id=? AND r.status IN ('prepared','draft_created','failed') AND rr.reminder_id IS NULL")
         from .export_closure_views import export_plan
         export=export_plan(db,cycle_id)
@@ -117,7 +117,7 @@ def setup_checks(config,db):
         items.append(('Vorlage '+row['label'],row['ready'],hint))
     for key,name in [('HR_MAILBOX_EMAIL','Absenderadresse von HR'),('OUTLOOK_MAILBOX_NAME','Postfach in Outlook')]:
         items.append((name,bool(config.get(key)),'Unter «Absender und Outlook» eintragen.'))
-    items.append(('Übergabeordner fürs Personaldossier',Path(config['DOSSIER_HANDOFF_ROOT']).is_dir(),'Unter «Ordner und Adresse» prüfen; Schreibrecht und Weiterverarbeitung mit der Systemadministration testen.'))
+    items.append(('Personaldossier-Ausgang',Path(config['DOSSIER_HANDOFF_ROOT']).is_dir(),'Unter «Ordner und Adresse» prüfen; Schreibrecht und Weiterverarbeitung mit der Systemadministration testen.'))
     items.append(('SAP-Daten',bool(db.execute('SELECT 1 FROM sap_imports LIMIT 1').fetchone()),'Vollständigen freigegebenen SAP-Export unter Stammdaten einlesen.'))
     items.append(('Datensicherung',bool(list(Path(config['BACKUP_ROOT']).glob('MD_Backup_*.zip'))),'Das Administrationskonto erstellt unter «Administration» eine Datensicherung.'))
     return items
@@ -130,7 +130,7 @@ def attach_event(db,event_id,cycle_id,reason):
     if not e or e['cycle_id'] is not None or e['status']=='cancelled':raise ValueError('Nur ein offenes Ereignis ohne Durchlauf kann zugeordnet werden.')
     if not c or c['review_year']!=e['review_year'] or (not staged(db) and c['status']=='abgeschlossen'):raise ValueError('Wähle einen passenden Durchlauf mit demselben Rückblickjahr.')
     if not staged(db) and db.execute('SELECT 1 FROM dialog_cases WHERE cycle_id=? AND employee_pn=? AND employment_assignment=? AND manager_pn=?',(cycle_id,e['person_number'],e['assignment_number'],e['manager_person_number'])).fetchone():
-        raise ValueError('Für diese Person, Anstellung und Führungslinie besteht bereits ein Fall im Durchlauf. Prüfe diesen bestehenden Fall. Eine doppelte Fehlanlage kannst du aufheben; fachlich unterschiedliche Gespräche benötigen eine Klärung mit der Systemadministration.')
+        raise ValueError('Für diese Person, Anstellung und Führungslinie besteht bereits ein Gespräch im Durchlauf. Prüfe dieses bestehende Gespräch. Eine doppelte Fehlanlage kannst du aufheben; fachlich unterschiedliche Gespräche benötigen eine Klärung mit der Systemadministration.')
     with db:
         db.execute('''INSERT INTO dialog_cases(case_id,cycle_id,employee_pn,employment_assignment,manager_pn,suggested_scope,suggestion_reason,status,period_start,period_end,data_json,active,updated_at)
             VALUES (?,?,?,?,?,?,?,'offen',?,?,'',1,?)''',(e['event_id'],cycle_id,e['person_number'],e['assignment_number'],e['manager_person_number'],e['required_scope'],reason,e['period_start'],e['period_end'],stamp()))

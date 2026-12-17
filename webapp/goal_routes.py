@@ -91,7 +91,7 @@ def accept_uploads(uploads,goal_year=None):
             path=next((directory/'files'/file_id).iterdir())
             from .services.word_returns import stage as stage_word
             if stage_word(get_db(), path, filename=upload.filename, directory=root('word_returns')):
-                flash(f'{upload.filename}: Word-Rückblick unter Eingänge erfasst; PDF-Stand beim Gesprächsteil prüfen.', 'info')
+                flash(f'{upload.filename}: Word-Rückblick unter Eingänge erfasst; PDF-Stand beim Rückblick prüfen.', 'info')
                 continue
             review.stage(get_db(),path,filename=Path(upload.filename.replace('\\','/')).name,
                          batch_id=group,origin_key=f'upload:{group}:{file_id}',goal_year=goal_year)
@@ -249,7 +249,7 @@ def from_pdf(import_id):
     data=json.loads(row['reviewed_json'] or row['parsed_json'])
     data=data.get('data',data)
     if data.get('document_kind')!='outlook':
-        abort(400,'Nur ein als Ausblick zugeordneter Eingang kann als Zielquelle verwendet werden.')
+        abort(400,'Nur ein als Ausblick zugeordneter Eingang kann für Vorjahresziele verwendet werden.')
     group=review.batch(get_db(),f'pdf:{import_id}','Ausblick aus dem PDF-Eingang')
     try:
         source_id=review.stage(get_db(),row['stored_path'],filename=row['original_filename'],batch_id=group,origin_key=f'pdf:{import_id}',pdf_import_id=import_id)
@@ -262,13 +262,13 @@ def from_pdf(import_id):
 def selected_sources():
     values=request.values.getlist('source')
     if len(values)>100 or any(not x.isdigit() for x in values):
-        abort(400,'Bitte höchstens 100 Zielquellen auswählen.')
+        abort(400,'Bitte höchstens 100 Dokumente mit Vorjahreszielen auswählen.')
     return list(dict.fromkeys(int(x) for x in values))
 
 
 def target_task(row, source):
     if row['task']=='source':
-        return url_for('main.goal_sources',pn=source['person_number'],assignment=source['assignment_number'],year=source['goal_year']), 'Zielquelle auswählen'
+        return url_for('main.goal_sources',pn=source['person_number'],assignment=source['assignment_number'],year=source['goal_year']), 'Vorjahresziele auswählen'
     if row['task']=='sap' and row['part']:
         cycle=get_db().execute('SELECT sap_import_id FROM cycles WHERE id=?',(row['part']['cycle_id'],)).fetchone()
         return url_for('main.import_detail',import_id=cycle['sap_import_id']), 'SAP-Konflikte anzeigen'
@@ -313,12 +313,12 @@ def outputs():
             output_ids=list(dict.fromkeys(int(raw) for raw in request.form.getlist('output')))
             if action in ('approve','prepare'):
                 if not output_ids:
-                    raise ValueError('Bitte mindestens eine Ausgabe auswählen.')
+                    raise ValueError('Bitte mindestens eine Unterlage auswählen.')
                 for output_id in output_ids:
                     selected=db.execute('''SELECT r.source_id FROM hr_goal_outputs o
                         JOIN hr_goal_revisions r ON r.id=o.revision_id WHERE o.id=?''',(output_id,)).fetchone()
                     if not selected or selected[0] not in ids:
-                        raise ValueError('Eine Ausgabe gehört nicht zur aktuellen Auswahl.')
+                        raise ValueError('Eine Unterlage gehört nicht zur aktuellen Auswahl.')
             if action=='generate':
                 selections=[]
                 for raw in request.form.getlist('target'):
@@ -327,7 +327,7 @@ def outputs():
                         raise ValueError('Ungültige Auswahl.')
                     rev=followups.revision(db,data[0])
                     if rev['source_id'] not in ids:
-                        raise ValueError('Auswahl gehört nicht zu diesen Zielquellen.')
+                        raise ValueError('Auswahl gehört nicht zu diesen Vorjahreszielen.')
                     selections.append(data)
                 if not selections:
                     raise ValueError('Bitte mindestens einen zulässigen Rückblick auswählen.')
@@ -341,7 +341,7 @@ def outputs():
                         followups.approve(db,output_id,paths,user_id=actor());approved+=1
                     except (ValueError,OSError) as exc:
                         errors.append(f'Ausgabe {output_id}: {exc}')
-                flash(f'{approved} Ausgaben für den Versand geprüft.','success')
+                flash(f'Für den Versand geprüft: {approved}.','success')
             elif action=='prepare':
                 groups,excluded=delivery.prepare(db,output_ids,paths,user_id=actor())
                 errors=[r['error'] for r in excluded]
@@ -401,7 +401,7 @@ def responsibility(case_id):
         assign_review(get_db(),case_id,manager_pn=request.form.get('manager_pn',''),form_org_source=request.form.get('form_org_source',''),
             period_start=request.form.get('period_start',''),period_end=request.form.get('period_end',''),
             expected_revision=request.form.get('revision',type=int),reason=request.form.get('reason',''),user_id=actor())
-        flash('Rückblick-Zuständigkeit gespeichert. Vorhandene Ausgaben bleiben erhalten und müssen erneut geprüft werden.','success')
+        flash('Rückblick-Zuständigkeit gespeichert. Vorhandene Unterlagen bleiben erhalten und müssen erneut geprüft werden.','success')
     except ValueError as exc:
         flash(str(exc),'error')
     return redirect(url_for('goal_work.outputs',source=request.form.getlist('source'),back=back_link()))

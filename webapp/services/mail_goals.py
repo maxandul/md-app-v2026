@@ -48,7 +48,7 @@ def process_word_goals(connection, message_id):
         try:
             item = parse_legacy_form(path)
             if item['document_type'] != 'outlook':
-                raise ValueError('Kein Word-Ausblick als Zielquelle erkannt. Rückblicke und andere Word-Dokumente werden hier nicht übernommen.')
+                raise ValueError('Kein Word-Ausblick mit Vorjahreszielen erkannt. Rückblicke und andere Word-Dokumente werden hier nicht übernommen.')
             years = item.get('detected_years', [])
             if len(years) != 1:
                 raise ValueError('Zieljahr im Ausblick-Zeitraum fehlt oder ist mehrdeutig. Jahr am Original klären und über Stammdaten → Vorjahresziele importieren.')
@@ -76,7 +76,7 @@ def process_word_goals(connection, message_id):
             sources = [selected] if selected[0] or selected[1] else []
             if sources:
                 if not all(_goal_content_key(p, d) == content for p, d, _ in sources):
-                    raise ValueError('Abweichende Zielquelle bereits vorhanden. Unter Stammdaten die Zielquellen vergleichen; keine automatische Ersetzung.')
+                    raise ValueError('Abweichende Vorjahresziele bereits vorhanden. Unter Stammdaten die Vorjahresziele vergleichen; keine automatische Ersetzung.')
                 save(row, 'review_required' if warnings else 'duplicate', partial_note if warnings else f'Ziele {year}, PN {pn}, Ans. {assignment} bereits vorhanden; keine doppelte Übernahme.')
                 continue
             with TemporaryDirectory(prefix='md-mail-goals-') as tmp:
@@ -85,10 +85,10 @@ def process_word_goals(connection, message_id):
                 result = import_legacy_forms(connection, forms_root=Path(tmp), goal_year=year, selected_hashes={row['sha256']}, allow_partial_word=True)
             if result['imported'] != 1:
                 state = result['items'][0]['status'] if result['items'] else 'read_error'
-                raise ValueError(errors.get(state, 'Zielquelle nicht übernommen: ' + state))
+                raise ValueError(errors.get(state, 'Vorjahresziele nicht übernommen: ' + state))
             if warnings:
                 save(row, 'review_required', partial_note)
                 continue
-            save(row, 'imported', f'Ziele {year}, PN {pn}, Ans. {assignment} übernommen: {len(item["performance_goals"])} Leistungsziele, {len(item["development_goals"])} Entwicklungsziele. Original im Projekt; keine Roboterübergabe für Word-Zielquellen.')
+            save(row, 'imported', f'Ziele {year}, PN {pn}, Ans. {assignment} übernommen: {len(item["performance_goals"])} Leistungsziele, {len(item["development_goals"])} Entwicklungsziele. Original im Projekt; Word-Ausblicke mit Vorjahreszielen werden nicht im Personaldossier abgelegt.')
         except Exception as exc:
             save(row, 'review_required', str(exc))

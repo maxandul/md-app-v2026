@@ -17,7 +17,7 @@ def publish_copy(source, destination):
     if destination.exists():
         if digest(source) == digest(destination):
             return False
-        raise ValueError(f'Im Übergabeordner existiert bereits eine andere Datei «{destination.name}». Bitte die Dossierverarbeitung klären.')
+        raise ValueError(f'Im Personaldossier-Ausgang existiert bereits eine andere Datei «{destination.name}». Bitte die Dossierverarbeitung klären.')
     temporary = destination.parent / ('.md-' + uuid.uuid4().hex + '.tmp')
     try:
         shutil.copyfile(source, temporary)

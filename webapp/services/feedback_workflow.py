@@ -13,7 +13,7 @@ from .part_changes import digest
 from .part_responsibilities import stamp
 from .outlook_lock import serialized_goal_delivery,package_lock
 
-LABELS={'prepared':'Bereitstellung offen','processing':'Übergabeausgang prüfen','staged':'Im Roboterordner bereitgestellt','failed':'Bereitstellung fehlgeschlagen','uncertain':'Übergabeausgang unklar'}
+LABELS={'prepared':'Ablage offen','processing':'Ablage prüfen','staged':'Im Personaldossier-Ausgang abgelegt','failed':'Ablage fehlgeschlagen','uncertain':'Ablage unklar'}
 
 
 def available(db):return bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='hr_feedback_handoffs'").fetchone())
@@ -64,7 +64,7 @@ def plan(db,cycle_id,*,mode,manager_pn='',reason=''):
     if mode not in ('complete','individual','close'):raise ValueError('Unbekannte Feedbackaktion.')
     groups=collections(db,cycle_id)
     closure=db.execute('SELECT * FROM hr_feedback_closures WHERE cycle_id=?',(cycle_id,)).fetchone()
-    if closure:raise ValueError('Die Feedbacksammlung ist bereits freigegeben. Bestehende Übergaben fortsetzen; spätere Eingänge werden einzeln bereitgestellt.')
+    if closure:raise ValueError('Die Feedbacksammlung ist bereits freigegeben. Bestehende Ablagen fortsetzen; spätere Eingänge werden einzeln abgelegt.')
     if mode=='close' and not reason.strip():raise ValueError('Bitte den Abschluss der Feedbacksammlung kurz begründen.')
     chosen=[g for g in groups if g['ids'] and (mode=='close' or (mode=='complete' and g['complete']) or (mode=='individual' and g['manager_pn']==manager_pn))]
     if mode!='close' and not chosen:raise ValueError('Für diese Auswahl liegen keine neuen passenden Feedbacks vor.')
@@ -156,7 +156,7 @@ def publish(db,bundle_id):
     with package_lock(Path(row['archive'])):
         state=db.execute('SELECT status FROM hr_feedback_handoffs WHERE bundle_id=?',(bundle_id,)).fetchone()[0]
         if state=='staged':return 'staged'
-        if state in ('processing','uncertain'):raise ValueError('Der Übergabeausgang ist unklar. Zuerst den tatsächlichen Roboterstand prüfen.')
+        if state in ('processing','uncertain'):raise ValueError('Die Ablage ist unklar. Zuerst den tatsächlichen Stand im Personaldossier-Ausgang prüfen.')
         source=Path(row['archive']);target=Path(row['target_path']);pending=None;published=False
         try:
             if file_sha256(source)!=row['sha256']:raise ValueError('Das gespeicherte Feedback-PDF wurde verändert.')
@@ -190,15 +190,15 @@ def resume(db,action_id):
 
 
 def resolve(db,bundle_id,*,outcome,reason,checked,user_id=None):
-    if not checked or not reason.strip() or outcome not in ('staged','retry'):raise ValueError('Bitte tatsächlichen Übergabestand und Begründung bestätigen.')
+    if not checked or not reason.strip() or outcome not in ('staged','retry'):raise ValueError('Bitte tatsächlichen Stand der Ablage und Begründung bestätigen.')
     row=db.execute('''SELECT h.*,ar.stored_path AS archive,a.cycle_id FROM hr_feedback_handoffs h
         JOIN word_feedback_bundle_archives ar ON ar.bundle_id=h.bundle_id JOIN hr_feedback_actions a ON a.id=h.action_id WHERE h.bundle_id=?''',(bundle_id,)).fetchone()
-    if not row:raise ValueError('Übergabe nicht gefunden.')
+    if not row:raise ValueError('Ablage nicht gefunden.')
     with package_lock(Path(row['archive'])):
         db.execute('BEGIN IMMEDIATE')
         try:
             current=db.execute('SELECT status FROM hr_feedback_handoffs WHERE bundle_id=?',(bundle_id,)).fetchone()[0]
-            if current not in ('processing','uncertain','failed'):raise ValueError('Diese Übergabe ist nicht mehr ungeklärt.')
+            if current not in ('processing','uncertain','failed'):raise ValueError('Diese Ablage ist nicht mehr ungeklärt.')
             if outcome=='retry' and Path(row['target_path']).exists():raise ValueError('Im Ziel liegt bereits eine Datei. Vor einer Wiederholung die tatsächliche Übernahme klären.')
             db.execute('UPDATE hr_feedback_handoffs SET status=?,error_message=?,updated_at=? WHERE bundle_id=?',('prepared' if outcome=='retry' else 'staged',reason,stamp(),bundle_id))
             db.execute("INSERT INTO audit_log(user_id,action,object_type,object_id,details_json,created_at) VALUES (?,'feedback_handoff_resolved','feedback_bundle',?,?,?)",(user_id,str(bundle_id),json.dumps(dict(outcome=outcome,reason=reason)),stamp()))

@@ -244,6 +244,6 @@ def settle_legacy():
     if result['cancelled']:
         lines.append(f"{result['cancelled']} verworfen.")
     if result['failed']:
-        lines.append(f"{result['failed']} liessen sich nicht klären; bitte einzeln auf der Seite des Gesprächsteils.")
+        lines.append(f"{result['failed']} liessen sich nicht klären; bitte einzeln beim Rückblick oder Ausblick.")
     flash(' '.join(lines) or 'Es gab keine offenen früheren Erinnerungen.', 'error' if result['failed'] else 'success')
     return _page(cycle_id)

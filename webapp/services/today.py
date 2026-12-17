@@ -24,8 +24,8 @@ DECIDE_KINDS = (
     ('Ziele', ('Ausblick mit Vorjahreszielen bearbeiten', 'Ausblicke mit Vorjahreszielen bearbeiten')),
     ('Versand', None),
     ('Gesprächsteil', ('Ausblick nach der Probezeit entscheiden', 'Ausblicke nach der Probezeit entscheiden')),
-    ('Feedback', ('Feedbacksammlung bündeln oder Übergabe fortsetzen',
-                  'Feedbacksammlungen bündeln oder Übergabe fortsetzen')),
+    ('Feedback', ('Feedbacksammlung bündeln oder Ablage fortsetzen',
+                  'Feedbacksammlungen bündeln oder Ablage fortsetzen')),
     (MASTER_DATA, None),
     ('Zuordnung', ('Gespräch einem Durchlauf zuordnen', 'Gespräche einem Durchlauf zuordnen')),
 )

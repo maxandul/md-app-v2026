@@ -110,7 +110,7 @@ class GoalWithdrawalsTest(unittest.TestCase):
     def test_changed_impact_or_revision_prevents_stale_withdrawal(self):
         source=self.stage();self.confirm(source);snapshot=withdrawals.impact(self.db,source)
         self.pending_return()
-        with self.assertRaisesRegex(ValueError,'Ausgaben, Versand'):self.withdraw(source,expected_impact=review.digest(snapshot))
+        with self.assertRaisesRegex(ValueError,'Unterlagen, Versand'):self.withdraw(source,expected_impact=review.digest(snapshot))
         self.assertEqual(review.get(self.db,source)['status'],'confirmed')
         old=review.get(self.db,source)['revision'];self.confirm(source)
         with self.assertRaisesRegex(ValueError,'inzwischen'):self.withdraw(source,expected_revision=old)

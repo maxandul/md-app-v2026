@@ -102,7 +102,7 @@ class GoalWorkflowTest(unittest.TestCase):
             self.confirm(source,expected_revision=0)
         old=self.generate(self.db.execute("SELECT id FROM hr_goal_revisions WHERE status='confirmed'").fetchone()[0])['output_id']
         other=self.stage('other.docx','Andere Ziele');self.confirm(other)
-        with self.assertRaisesRegex(ValueError,'andere Zielquelle'):
+        with self.assertRaisesRegex(ValueError,'Andere Vorjahresziele'):
             followups.validate_output(self.db,old,self.paths)
 
     def test_incoming_return_between_selection_and_generation_blocks_only_item(self):
@@ -360,7 +360,7 @@ class GoalWorkflowTest(unittest.TestCase):
         source,rev,output,group=self.ready()
         _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'legacy-dispatch')
         self.act(group,adapter=FakeOutlook())
-        with self.assertRaisesRegex(ValueError,'Zielnachreichungs-Versand'):
+        with self.assertRaisesRegex(ValueError,'Versand der Vorjahresziele'):
             dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[ids[0]],
                 template_paths=self.paths,sender_email='hr@example.invalid',adapter=FakeOutlook())
 

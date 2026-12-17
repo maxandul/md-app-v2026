@@ -655,7 +655,11 @@ verschiedene Personen, ist die Person nicht eindeutig.
       (`webapp/formatting.py`, Jinja-Filter `datum`, `zeitpunkt`, `zeitraum`). Formularwerte, Adressen,
       Exporte und gespeicherte Daten bleiben ISO. Ein Test geht über alle verlinkten Seiten und lässt
       kein ISO-Datum im sichtbaren Text zu.
-- [ ] Begriffe vereinheitlichen; verwaiste Routen und tote Reste entfernen.
+- [x] Scheibe 5: Verwaiste Routen und tote Reste entfernt. Sechs Adressen, auf die keine Seite mehr
+      verwies (alte Einzel-Erinnerung, PDF-Vorschau, alter PDF- und SAP-Upload), antworten nicht mehr;
+      dazu ungenutzte Funktionen, eine Vorlage und CSS-Klassen der abgelösten Seiten. Zweige ohne den
+      Schalter `HR_GOAL_WORKFLOW` bleiben bis Phase 7.
+- [ ] Begriffe vereinheitlichen.
 - [x] Scheibe «Einrichtung in der Oberfläche»: Absender, Outlook-Postfach, Outlook-Ordner für erledigte
       Mails, Übergabeordner, Adresse der App und Word-Vorlagen (Hochladen mit derselben Prüfung wie bei
       der Erzeugung; «Mitgelieferte Vorlage verwenden» für Reflexion und Feedback) ändert das

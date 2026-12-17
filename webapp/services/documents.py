@@ -18,20 +18,6 @@ from typing import Any
 from pypdf import PdfReader
 
 
-DOCUMENT_NAMES = {
-    "review": "Rückblick",
-    "outlook": "Ausblick",
-    "no_md": "Kein MD",
-}
-
-SCOPE_NAMES = {
-    "full": "Rückblick und Ausblick",
-    "review_only": "Nur Rückblick",
-    "outlook_only": "Nur Ausblick",
-    "none": "Kein MD",
-    "": "Noch nicht bekannt",
-}
-
 DATA_KEYS = (
     "version",
     "document",
@@ -769,88 +755,3 @@ def import_handwritten_scan(
         "case_id": case_id,
         "handoff_filename": handoff_filename,
     }
-
-
-def _document_state(digital: sqlite3.Row | None, scan: sqlite3.Row | None) -> dict[str, Any]:
-    if not digital:
-        return {"key": "missing", "label": "Elektronisches PDF fehlt", "digital": None, "scan": scan}
-    if not digital["signature_checked"]:
-        return {"key": "legacy", "label": "Dossierübergabe offen", "digital": digital, "scan": scan}
-    if digital["scan_required"] and not scan:
-        return {"key": "scan", "label": "Handschriftlicher Scan ausstehend", "digital": digital, "scan": None}
-    if digital["scan_required"]:
-        return {"key": "staged", "label": "Handschriftlicher Scan bereitgestellt", "digital": digital, "scan": scan}
-    return {"key": "staged", "label": "Elektronisches PDF bereitgestellt", "digital": digital, "scan": None}
-
-
-def case_document_overview(
-    connection: sqlite3.Connection, *, cycle_id: int, manager_pn: str
-) -> list[dict[str, Any]]:
-    rows = connection.execute(
-        """
-        SELECT dc.*, e.first_name, e.last_name, e.position, e.org_unit,
-               e.exit_date, e.probation_end
-        FROM dialog_cases dc
-        JOIN employees e ON e.pn = dc.employee_pn
-        WHERE dc.cycle_id = ? AND dc.manager_pn = ?
-        ORDER BY e.last_name, e.first_name, e.pn
-        """,
-        (cycle_id, manager_pn),
-    ).fetchall()
-    from webapp.migrations import available
-    modern=available(connection)
-    if modern:
-        from .part_responsibilities import case_rows
-        rows=case_rows(connection,cycle_id,manager_pn,active_only=False)
-    result: list[dict[str, Any]] = []
-    for row in rows:
-        item = dict(row)
-        documents = _current_documents(connection, row["case_id"])
-        scope = row["official_scope"]
-        states: list[dict[str, Any]] = []
-        if scope == "none":
-            no_md = documents.get(("no_md", "administrative"))
-            states.append(
-                {
-                    "kind": "no_md",
-                    "name": DOCUMENT_NAMES["no_md"],
-                    "key": "no_md" if no_md else "missing",
-                    "label": "Kein MD bestätigt" if no_md else "Bestätigung fehlt",
-                    "digital": no_md,
-                    "scan": None,
-                }
-            )
-        else:
-            expected = {
-                "full": ["review", "outlook"],
-                "review_only": ["review"],
-                "outlook_only": ["outlook"],
-            }.get(scope, [])
-            if modern:
-                expected=[r['document_kind'] for r in connection.execute('''SELECT document_kind FROM hr_resolved_obligations
-                    WHERE case_id=? AND manager_pn=? AND required=1 AND document_kind IN ('review','outlook')''',(row['case_id'],manager_pn))]
-            for kind in expected:
-                state = _document_state(
-                    documents.get((kind, "digital")), documents.get((kind, "scan"))
-                )
-                from . import return_review
-                data = documents.get((kind, 'digital'))
-                if data and return_review.available(connection):
-                    review = return_review.view(connection, data['id'], include_history=False)
-                    label = ('Für Dossier bereitgestellt' if review['complete'] else
-                             'Externe Ablage klären' if review['external_open'] else
-                             'Übergabeausgang klären' if review['handoff_unclear'] else
-                             'Für Dossier bereitstellen' if review['due_file'] else return_review.next_action(review))
-                    state = {'key': 'staged' if review['complete'] else 'pending', 'label': label,
-                             'digital': data, 'scan': review['evidence'], 'return_document_id': data['id']}
-                administrative = documents.get((kind, 'administrative'))
-                if administrative:
-                    state = {'key': 'no_md', 'label': 'Nicht durchgeführt – geprüft', 'digital': administrative, 'scan': None}
-                state.update({"kind": kind, "name": DOCUMENT_NAMES[kind]})
-                states.append(state)
-        item["scope_label"] = SCOPE_NAMES.get(scope, scope or SCOPE_NAMES[""])
-        if modern:
-            item['scope_label']='Zugewiesen: '+', '.join(d['name'] for d in states)
-        item["document_states"] = states
-        result.append(item)
-    return result

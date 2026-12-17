@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import io
 import tempfile
 import unittest
 from pathlib import Path
 
 from reportlab.pdfgen import canvas
 
-from webapp import create_app
 from webapp.services.word_pdf import parse_word_pdf_text
 
 
@@ -125,29 +123,18 @@ Sind die oben aufgeführten Bewilligungen vollständig und aktuell?
         text = REVIEW.replace("Rückblick", "Ausblick").replace("Mitarbeitenden", "Mitarbei\u00adtenden")
         self.assertEqual(parse_word_pdf_text(text)["data"]["document_kind"], "outlook")
 
-    def test_preview_handles_mixed_batch_without_persisting_upload(self):
+    def test_inspection_reads_a_review_and_refuses_a_broken_file(self):
+        from webapp.services.word_pdf import inspect_word_pdf
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            app = create_app({"HR_GOAL_WORKFLOW": False,
-                "TESTING": True, "AUTH_DISABLED": True, "SECRET_KEY": "test",
-                "DATABASE": str(root / "test.sqlite3"),
-                "STORAGE_ROOT": str(root / "data"), "BACKUP_ROOT": str(root / "backup"),
-                "DOSSIER_HANDOFF_ROOT": str(root / "handoff"),
-            })
-            pdf = io.BytesIO()
-            document = canvas.Canvas(pdf)
+            document = canvas.Canvas(str(root / "review.pdf"))
             for index, line in enumerate(REVIEW.splitlines()):
                 document.drawString(35, 780 - index * 20, line)
             document.save()
-            pdf.seek(0)
-            response = app.test_client().post("/word-pdf-preview", data={
-                "word_pdf_files": [(pdf, "review.pdf"), (io.BytesIO(b"broken"), "broken.pdf")],
-            })
-            self.assertEqual(response.status_code, 200)
-            self.assertIn(b"000123", response.data)
-            self.assertIn(b"kein lesbares PDF", response.data)
-            self.assertFalse(list((root / "data").rglob("*.pdf")))
-            self.assertFalse(list((root / "handoff").iterdir()))
+            self.assertEqual(inspect_word_pdf(root / "review.pdf")["data"]["pn"], "000123")
+            (root / "broken.pdf").write_bytes(b"broken")
+            with self.assertRaisesRegex(ValueError, "kein lesbares PDF"):
+                inspect_word_pdf(root / "broken.pdf")
 
 
 if __name__ == "__main__":

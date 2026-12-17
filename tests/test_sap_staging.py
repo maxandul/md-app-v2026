@@ -277,7 +277,7 @@ class SapStagingTest(unittest.TestCase):
         self.assertEqual(self.client.get('/stammdaten').status_code,302)
         data=(self.root/'sap.xlsx').read_bytes()
         self.assertEqual(self.client.post('/stammdaten/abgleich/upload',data={'sap_file':(io.BytesIO(data),'sap.xlsx')}).status_code,400)
-        response=self.client.post('/imports',data={'csrf_token':self.csrf,'sap_file':(io.BytesIO(data),'sap.xlsx')},follow_redirects=True)
+        response=self.client.post('/stammdaten/abgleich/upload',data={'csrf_token':self.csrf,'sap_file':(io.BytesIO(data),'sap.xlsx')},follow_redirects=True)
         # The upload takes over what is clear; this export holds no new or changed row.
         self.assertEqual(response.status_code,200);self.assertIn('es wurde nichts übernommen',response.text)
         batch=self.changed();row=self.row(batch)

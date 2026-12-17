@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import secrets
-import shutil
 import uuid
 from io import BytesIO
 from datetime import datetime
@@ -37,7 +36,6 @@ from .services.cycles import (
     create_cycle,
     dashboard_data,
     phase_labels,
-    synchronize_open_cycles,
 )
 from .services.cockpit import cockpit_overview
 from .services.dialog_events import (
@@ -50,10 +48,7 @@ from .services.dialog_events import (
 from .services.documents import (
     confirm_digital_signature,
     import_handwritten_scan,
-    import_official_pdf,
 )
-from .services.sap_import import import_sap_workbook
-from .services.word_pdf import inspect_word_pdf
 from .services.word_pdf_imports import stage_pdf, matching_cases, confirm_import
 from .services.legacy_forms import COMPETENCY_TAGS
 from .services.word_dispatch import DEFAULT_WORD_SUBJECT, DEFAULT_WORD_BODY, word_message, discard_word_package, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft
@@ -62,19 +57,10 @@ from .services.sap_export import (
     get_sap_export_batch,
     sap_export_batches,
 )
-from .services.mail_intake import (
-    mail_inbox_overview,
-    resolve_inbound_message,
-    scan_outlook_inbox,
-)
+from .services.mail_intake import mail_inbox_overview, resolve_inbound_message
 from .services.feedback import feedback_overview
 from .services import word_feedback
 from .services.deadlines import extend_deadlines
-from .services.reminders import (
-    confirm_reminder_sent,
-    create_reminder_drafts,
-    reminder_candidates,
-)
 from .services.analytics import analysis_options, analytics_csv, analytics_data
 from .services.operations import (
     audit_rows,
@@ -253,59 +239,6 @@ def change_deadlines(cycle_id: int):
         )
         flash(f"{result['changed']} Frist(en) wurden nachvollziehbar angepasst.", "success")
     return redirect(request.referrer or url_for("main.dialogs", cycle_id=cycle_id))
-
-
-@bp.post("/cycles/<int:cycle_id>/reminder-drafts")
-def prepare_reminder_drafts(cycle_id: int):
-    manager_pns = request.form.getlist("manager_pn")
-    if request.form.get("selection") == "all":
-        manager_pns = [
-            item["manager_pn"] for item in reminder_candidates(
-                get_db(), cycle_id=cycle_id,
-                sender_email=current_app.config["HR_MAILBOX_EMAIL"],
-            ) if item["ready"]
-        ]
-    try:
-        result = create_reminder_drafts(
-            get_db(), cycle_id=cycle_id,
-            manager_pns=manager_pns,
-            sender_email=current_app.config["HR_MAILBOX_EMAIL"],
-        )
-    except (LookupError, ValueError) as exc:
-        flash(str(exc), "error")
-    else:
-        if result["created"]:
-            audit(
-                "reminder_drafts_created", "cycle", str(cycle_id),
-                created=result["created"],
-            )
-            flash(
-                f"{result['created']} S/MIME-markierte(r) Erinnerungsentwurf/-entwürfe "
-                "wurden erstellt. Bitte in Outlook prüfen und manuell senden.",
-                "success",
-            )
-        if result["failed"]:
-            flash(
-                f"{result['failed']} Entwurf/Entwürfe konnten nicht erstellt werden: "
-                + " ".join(result["errors"]),
-                "error",
-            )
-    return redirect(url_for("main.dialogs", cycle_id=cycle_id))
-
-
-@bp.post("/reminders/<int:reminder_id>/sent-confirmed")
-def mark_reminder_sent(reminder_id: int):
-    try:
-        reminder = confirm_reminder_sent(get_db(), reminder_id=reminder_id)
-    except (LookupError, ValueError) as exc:
-        flash(str(exc), "error")
-        return redirect(request.referrer or url_for("main.dialogs"))
-    audit(
-        "reminder_sent_confirmed", "reminder", str(reminder_id),
-        cycle_id=reminder["cycle_id"], manager_pn=reminder["manager_pn"],
-    )
-    flash("Der manuelle Versand wurde bestätigt.", "success")
-    return redirect(url_for("main.dialogs", cycle_id=reminder["cycle_id"]))
 
 
 @bp.post("/dialog-events")
@@ -721,71 +654,6 @@ def export_analytics():
     )
 
 
-@bp.post("/imports")
-def upload_sap_import():
-    if current_app.config.get('HR_GOAL_WORKFLOW'):
-        from .sap_routes import upload
-        return upload()
-    upload = request.files.get("sap_file")
-    if not upload or not upload.filename:
-        flash("Bitte wähle einen SAP-Excel-Export aus.", "error")
-        return redirect(url_for("main.master_data"))
-    if not upload.filename.lower().endswith(".xlsx"):
-        flash("Der SAP-Import muss eine XLSX-Datei sein.", "error")
-        return redirect(url_for("main.master_data"))
-
-    stored_name = _stored_name(upload.filename)
-    path = _storage_dir("sap_imports") / stored_name
-    upload.save(path)
-    try:
-        result = import_sap_workbook(
-            get_db(),
-            path,
-            original_filename=upload.filename,
-            stored_filename=stored_name,
-        )
-    except Exception as exc:
-        path.unlink(missing_ok=True)
-        flash(str(exc), "error")
-        return redirect(url_for("main.master_data"))
-
-    message = (
-        f"SAP-Import {result.import_id}: {result.employee_count} Personen und "
-        f"{result.reporting_line_count} Führungslinien übernommen."
-    )
-    if result.ignored_bg_zero_count:
-        message += f" {result.ignored_bg_zero_count} BG-0-Zeile(n) ignoriert."
-    if result.exact_duplicate_count:
-        message += f" {result.exact_duplicate_count} identische Dublette(n) dedupliziert."
-    if result.conflict_count:
-        message += f" {result.conflict_count} Konflikt(e) sind in der Prüfliste offen."
-    if result.warnings:
-        message += f" {len(result.warnings)} Hinweis(e) beachten."
-    synchronized = synchronize_open_cycles(get_db(), sap_import_id=result.import_id)
-    try:
-        # The open returns are decided again with the new master data; never fails the import.
-        from .services.return_decisions import after_master_data_change
-        after_master_data_change(get_db())
-    except Exception:
-        pass
-    if synchronized["cycles"]:
-        message += (
-            f" {synchronized['cycles']} offene Durchlauf/Durchläufe aktualisiert: "
-            f"{synchronized['added']} neue und {synchronized['deactivated']} nicht mehr "
-            "aktive Führungslinie(n)."
-        )
-    audit(
-        "sap_import_completed", "sap_import", str(result.import_id),
-        employee_count=result.employee_count,
-        reporting_line_count=result.reporting_line_count,
-        exact_duplicate_count=result.exact_duplicate_count,
-        conflict_count=result.conflict_count,
-        synchronized_cycles=synchronized["cycles"],
-    )
-    flash(message, "success")
-    return redirect(url_for("main.master_data"))
-
-
 @bp.get("/imports/<int:import_id>")
 def import_detail(import_id: int):
     connection = get_db()
@@ -900,75 +768,6 @@ def download_existing_sap_export(batch_id: int):
         download_name=batch["filename"],
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-
-
-@bp.post("/word-pdf-preview")
-def preview_word_pdfs():
-    uploads = [item for item in request.files.getlist("word_pdf_files") if item and item.filename]
-    if not uploads:
-        flash("Bitte wähle mindestens ein Word-PDF aus.", "error")
-        return redirect(url_for("main.returns_overview"))
-    results = []
-    for upload in uploads:
-        result = {"filename": upload.filename}
-        if not upload.filename.lower().endswith(".pdf"):
-            result["error"] = "Bitte eine PDF-Datei auswählen."
-        else:
-            temporary = _storage_dir("word_pdf_preview") / _stored_name(upload.filename)
-            try:
-                upload.save(temporary)
-                result.update(inspect_word_pdf(temporary))
-            except ValueError as exc:
-                result["error"] = str(exc)
-            finally:
-                temporary.unlink(missing_ok=True)
-        results.append(result)
-    return render_template("word_pdf_preview.html", active_nav="returns", results=results)
-
-
-@bp.post("/pdf-returns")
-def upload_pdf_returns():
-    uploads = [item for item in request.files.getlist("pdf_files") if item and item.filename]
-    if not uploads:
-        flash("Bitte wähle mindestens ein PDF aus.", "error")
-        return redirect(url_for("main.returns_overview"))
-
-    imported: list[dict] = []
-    errors: list[str] = []
-    for upload in uploads:
-        original_filename = upload.filename or "ruecklauf.pdf"
-        if not original_filename.lower().endswith(".pdf"):
-            errors.append(f"{original_filename}: kein PDF")
-            continue
-        stored_name = _stored_name(original_filename)
-        temporary = _storage_dir("pdf_pending") / stored_name
-        upload.save(temporary)
-        try:
-            imported.append(
-                import_official_pdf(
-                    get_db(),
-                    path=temporary,
-                    original_filename=original_filename,
-                    accepted_dir=_storage_dir("pdf_processed"),
-                    handoff_dir=_handoff_dir(),
-                )
-            )
-        except Exception as exc:
-            rejected = _storage_dir("pdf_rejected") / stored_name
-            if temporary.exists():
-                shutil.move(str(temporary), str(rejected))
-            errors.append(f"{original_filename}: {exc}")
-
-    if imported:
-        flash(f"{len(imported)} PDF-Rücklauf/Rückläufe wurden ausgelesen.", "success")
-    if errors:
-        flash(" ".join(errors), "error")
-    if len(imported) == 1:
-        item = imported[0]
-        if item["document_kind"] in ("review", "outlook"):
-            return redirect(url_for("parts.detail", case_id=item["case_id"], kind=item["document_kind"], _anchor="dokumente"))
-        return redirect(person_file(item["case_id"]))
-    return redirect(url_for("main.returns_overview"))
 
 
 def _mail_return_url():

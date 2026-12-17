@@ -304,7 +304,7 @@ class HeldTest(RunFixture):
         self.assertIn('Angehalten: 5 Unterlagen', html)
         self.assertIn('Keine Mailadresse der Führungskraft: 5 Unterlagen', html)
         self.assertIn('Rufname7 Nachname7 · 5 Unterlagen', html)
-        self.assertIn('href="/fuehrungskraefte/111117"', html)
+        self.assertIn('href="/mitarbeitende/111117#team"', html)
         html = self.begin('send')
         self.assertEqual(sorted(self.mails.recipients()), [MANAGERS[0], MANAGERS[2]])
         self.assertIn('5 Unterlagen angehalten: Keine Mailadresse der Führungskraft.', html)

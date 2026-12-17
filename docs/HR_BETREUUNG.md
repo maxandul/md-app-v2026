@@ -49,8 +49,8 @@ Führungslinien und Fristen prüfen. Phasenwechsel lösen keinen Versand aus.
 
 ## Rückblick Probezeit ergänzen
 
-Öffne unter **Personen** (oder über die Suche in der Kopfzeile) die Person und wähle beim offenen Ausblick
-**Rückblick Probezeit ergänzen**. Die App schlägt Eintritt und Probezeitende der
+Öffne unter **Personen** (oder über die Suche in der Kopfzeile) die Akte der Person und wähle unter
+den Rückblicken und Ausblicken **Rückblick Probezeit erfassen**. Die App schlägt Eintritt und Probezeitende der
 gewählten Anstellung als Zeitraum vor. Prüfe die Daten, die zuständige Führungskraft
 und die Rücklauffrist. Der bisherige Ausblick bleibt als eigener Auftrag bestehen.
 Nach dem Speichern führt **Word-Vorlage für den Probezeitrückblick erstellen**

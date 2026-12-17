@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 import unittest
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from flask import url_for
 
@@ -31,7 +31,7 @@ class NavigationTest(unittest.TestCase):
     tearDown = fixtures.GoalWorkflowTest.tearDown
 
     def page(self, path, **query):
-        response = self.client.get(path, query_string=query)
+        response = self.client.get(path, query_string=query or None)
         self.assertEqual(response.status_code, 200, path)
         return response.get_data(as_text=True)
 
@@ -106,7 +106,7 @@ class NavigationTest(unittest.TestCase):
             'start': 'start', 'work': 'start',
             'dispatch': 'cycle', 'parts': 'cycle', 'dialogs': 'cycle', 'master_data': 'cycle', 'goal_work': 'cycle',
             'year_end': 'cycle', 'cycle': 'cycle', 'overview': 'cycle',
-            'people': 'people', 'managers': 'people',
+            'people': 'people',
             'returns': 'inbox', 'feedback': 'inbox',
             'data': 'data', 'analytics': 'data', 'sap_export': 'data', 'handoffs': 'data', 'clarifications': 'data',
             'help': None, 'administration': None,
@@ -118,7 +118,8 @@ class NavigationTest(unittest.TestCase):
         for path, label in ((f'/arbeit/versandetappen/{self.cycle_id}', 'Durchlauf'), ('/arbeit/erinnern', 'Durchlauf'),
                             ('/arbeit/jahresabschluss', 'Durchlauf'), ('/stammdaten/abgleich', 'Durchlauf'),
                             ('/arbeit/dialogteile', 'Durchlauf'), ('/durchlauf', 'Durchlauf'),
-                            ('/fuehrungskraefte', 'Personen'), ('/arbeit/feedback', 'Eingänge'),
+                            ('/mitarbeitende?role=manager', 'Personen'), ('/mitarbeitende/111116', 'Personen'),
+                            ('/arbeit/feedback', 'Eingänge'),
                             ('/hr-klaerungen', 'Auswertung und Export'), ('/arbeit', 'Heute'), ('/hilfe', None)):
             with self.subTest(path=path):
                 active = re.findall(r'<a href="[^"]*" class="is-active" aria-current="[^"]*">([^<]*)</a>', self.page(path))
@@ -219,10 +220,37 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(urlsplit(response.location).path, '/auth/login')
         self.assertNotIn('person-search', self.client.get('/auth/login').get_data(as_text=True))
 
-    def test_people_list_switches_to_managers(self):
-        people, managers = self.page('/mitarbeitende'), self.page('/fuehrungskraefte')
-        self.assertIn('<a href="/mitarbeitende" aria-current="page">Alle Personen</a> | <a href="/fuehrungskraefte">Führungskräfte</a>', people)
-        self.assertIn('<a href="/mitarbeitende">Alle Personen</a> | <a href="/fuehrungskraefte" aria-current="page">Führungskräfte</a>', managers)
+    def test_one_list_of_people_with_the_filter_managers_only(self):
+        def names(html):
+            return re.findall(r'<a href="/mitarbeitende/(\d+)\?back=[^"#]*">', html)
+        everyone = self.page('/mitarbeitende', state='all')
+        self.assertNotIn('Alle Personen</a> |', everyone)
+        self.assertIn('name="role" value="manager"', everyone)
+        self.assertIn('<th>Team</th>', everyone)
+        managers = self.page('/mitarbeitende', state='all', role='manager')
+        self.assertIn('name="role" value="manager" checked', managers)
+        self.assertEqual(sorted(names(managers)), ['111116', '111117', '111118'])
+        self.assertLess(len(names(managers)), len(names(everyone)))
+        # The team column counts the open parts of the team; empty for people without a team.
+        self.assertRegex(managers, r'href="/mitarbeitende/111116\?back=[^"#]*#team">5 offen</a>')
+        row = everyone[everyone.index('href="/mitarbeitende/111113?'):]
+        self.assertRegex(row[:row.index('</tr>')], r'<td>2</td>\s*<td></td>$')
+        # The search in the header uses the same list.
+        self.assertEqual(names(self.page('/suche', q='Rufname', role='manager')), names(managers))
+
+    def test_former_manager_pages_lead_to_the_list_and_the_file(self):
+        response = self.client.get('/fuehrungskraefte', query_string={'q': 'Nachname', 'state': 'all', 'page': '2', 'other': 'x'})
+        self.assertEqual(response.status_code, 302)
+        location = urlsplit(response.location)
+        self.assertEqual(location.path, '/mitarbeitende')
+        self.assertEqual(parse_qs(location.query), {'role': ['manager'], 'q': ['Nachname'], 'state': ['all'], 'page': ['2']})
+        response = self.client.get('/fuehrungskraefte/111116', query_string={'back': '/arbeit/feedback?page=2'})
+        location = urlsplit(response.location)
+        self.assertEqual((response.status_code, location.path, location.fragment), (302, '/mitarbeitende/111116', 'team'))
+        self.assertEqual(parse_qs(location.query), {'back': ['/arbeit/feedback?page=2']})
+        self.assertEqual(urlsplit(self.client.get('/fuehrungskraefte/111116').location).query, '')
+        for path in (ROOT / 'templates').rglob('*.html'):
+            self.assertNotIn("'hr.manager'", path.read_text(encoding='utf-8'), path.name)
 
     # -- reachability ----------------------------------------------------
 
@@ -231,7 +259,8 @@ class NavigationTest(unittest.TestCase):
         reachable = {urlsplit(href).path for href in menu_pages}
         for href in menu_pages:
             reachable |= {urlsplit(link).path for _, link in anchors(self.page(href))}
-        former = ('hr.work', 'goal_work.index', 'hr.cycle_plan', 'parts.index', 'hr.people', 'hr.managers', 'main.dialogs',
+        # «Führungskräfte» is the filter of the list of people (``hr.managers`` leads there).
+        former = ('hr.work', 'goal_work.index', 'hr.cycle_plan', 'parts.index', 'hr.people', 'main.dialogs',
                   'main.returns_overview', 'hr.feedback', 'dispatch_stages.entry', 'goal_work.dispatches', 'main.dispatch',
                   'sap_work.index', 'main.sap_exports', 'hr.handoffs', 'main.analytics', 'reminder_batches.index',
                   'main.hr_clarifications', 'year_end.index', 'main.cycle_closure', 'main.setup_guide', 'main.help_page')
@@ -278,3 +307,35 @@ class CyclePageVolumeTest(AdditionFixture, unittest.TestCase):
         start, cycle = seconds.values()
         print(f'\nCycle page {self.PEOPLE} people: «Heute» {start:.2f}s, «Durchlauf» {cycle:.2f}s')
         self.assertLess(cycle, start * 1.5 + 1)
+        self.people_and_files(managers[0], start)
+
+    def people_and_files(self, manager, start):
+        """The list of people and the file of a manager responsible for 246 parts stay as fast as «Heute»."""
+        import time
+        from webapp.services import hr_views
+        team = hr_views.team(self.db, manager)
+        self.assertGreaterEqual(team['total'], 150)
+        statements = []
+        self.db.set_trace_callback(statements.append)
+        listed = hr_views.people(self.db, state='all', page_number=20, page_size=100)
+        self.db.set_trace_callback(None)
+        self.assertEqual((listed['total'], len(listed['rows'])), (self.PEOPLE, 100))
+        self.assertLessEqual(len([s for s in statements if s.lstrip().upper().startswith(('SELECT', 'WITH'))]), 4)  # never per row
+        seconds = {}
+        pages = ('/mitarbeitende', '/mitarbeitende?state=all&page=50', '/mitarbeitende?role=manager', '/suche?q=7300',
+                 f'/mitarbeitende/{manager}', f'/mitarbeitende/{manager}?team_page=5', f'/mitarbeitende/{manager}?verlauf=1')
+        for path in pages * 2:  # the second round counts
+            started = time.perf_counter()
+            response = self.client.get(path)
+            seconds[path] = time.perf_counter() - started
+            self.assertEqual(response.status_code, 200, path)
+            if path.endswith('team_page=5'):
+                html = response.get_data(as_text=True)
+                team_part = html[html.index('<h2 id="team">'):]
+                self.assertIn(f'<p>{team["people"]} Personen · {team["open"]} offene Rückblicke und Ausblicke', team_part)
+                self.assertIn(f'Seite 5 von {(team["total"] + 24) // 25}', team_part)
+                self.assertIn(f'href="/mitarbeitende/{manager}?team_page=4#team">Zurück</a>', team_part)
+                self.assertNotIn('Seite 5', html[:html.index('<h2 id="team">')])  # the own parts page on their own
+        print('People list and file (2nd round): ' + ', '.join(f'{path} {value:.2f}s' for path, value in seconds.items()))
+        for path, value in seconds.items():
+            self.assertLess(value, start + 1, path)

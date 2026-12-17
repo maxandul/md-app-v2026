@@ -1,8 +1,15 @@
-{% extends 'base.html' %}{% from 'hr/_person.html' import person %}{% from 'hr/_filters.html' import search with context %}
-{% block title %}{{ title }} · MD{% endblock %}{% block content %}
-<section class="page-head"><h1>{{ title }}</h1><p>{% for key,endpoint,label in [('people','hr.people','Alle Personen'),('managers','hr.managers','Führungskräfte')] %}{% if not loop.first %} | {% endif %}<a href="{{ url_for(endpoint) }}"{% if mode==key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</p></section>
-{{ search(filters,org=mode=='people') }}
+{% extends 'base.html' %}{% from 'hr/_person.html' import person %}
+{% block title %}Personen · MD{% endblock %}{% block content %}
+<section class="page-head"><h1>Personen</h1></section>
+<form method="get" action="{{ url_for('hr.people') }}" class="content-card form-grid form-grid--three">
+<label>Name oder Personalnummer<input name="q" value="{{ filters.q }}"></label>
+<label>Ansicht<select name="state">{% for value,label in [('open','Offene'),('all','Alle')] %}<option value="{{ value }}"{% if filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>OE<input name="org_unit" value="{{ filters.org_unit }}" placeholder="Alle"></label>
+<label><input type="checkbox" name="role" value="manager"{% if filters.role=='manager' %} checked{% endif %}> Nur Führungskräfte</label>
+<button class="button">Anzeigen</button>
+</form>
 {% include 'hr/_pager.html' %}
-<div class="table-wrap"><table><thead><tr><th>Person</th><th>{{ 'Anstellungen' if mode=='people' else 'Noch nicht gebündelte Feedbacks' }}</th><th>Offene Gesprächsteile</th></tr></thead><tbody>
-{% for row in rows %}<tr><td><a href="{{ url_for('hr.person' if mode=='people' else 'hr.manager',pn=row.person_number if mode=='people' else row.manager_pn,back=request.full_path) }}">{{ row.first_name }} {{ row.last_name }}</a>{% if mode=='people' %}{{ person(row,show_name=false) }}{% else %}<details class="identity-details"><summary>Zuordnungsdetails</summary>Personalnummer {{ row.manager_pn }}</details>{% endif %}</td><td>{{ row.assignments if mode=='people' else row.feedback_pending }}</td><td>{{ row.open_parts }}</td></tr>{% else %}<tr><td colspan="3">{{ 'Keine Person gefunden.' if searched else 'Keine passenden Personen. Mit «Alle / Verlauf» auch abgeschlossene Vorgänge suchen.' }}</td></tr>{% endfor %}
+<div class="table-wrap"><table><thead><tr><th>Person</th><th>Offene Rückblicke und Ausblicke</th><th>Team</th></tr></thead><tbody>
+{% for row in rows %}<tr><td><a href="{{ url_for('hr.person',pn=row.person_number,back=request.full_path) }}">{{ row.first_name }} {{ row.last_name }}</a>{{ person(row,show_name=false) }}</td><td>{{ row.open_parts }}</td>
+<td>{% if row.leads %}<a href="{{ url_for('hr.person',pn=row.person_number,back=request.full_path,_anchor='team') }}">{{ row.team_open }} offen</a>{% endif %}</td></tr>{% else %}<tr><td colspan="3">Keine Person gefunden.</td></tr>{% endfor %}
 </tbody></table></div>{% endblock %}

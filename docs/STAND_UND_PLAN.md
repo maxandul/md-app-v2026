@@ -631,7 +631,12 @@ verschiedene Personen, ist die Person nicht eindeutig.
       für aktualisierte Rückblicke. Suche nach Name oder Personalnummer in der Kopfzeile; ein Treffer
       öffnet die Person. «Passwort ändern» in der Kopfzeile; wer es von sich aus ändert, gibt das
       bisherige Passwort ein.
-- [ ] Eine Akte je Person und eine Personenliste.
+- [x] Scheibe 2: Eine Personenliste für Mitarbeitende und Führungskräfte (Filter «Nur Führungskräfte»,
+      Spalte «Team»). Eine Akte je Person: Kopf mit Anstellungen, alle Rückblicke und Ausblicke mit
+      «Öffnen» und höchstens drei weiteren Aktionen, «Team» für Zuständige, die letzten Eingänge und
+      auf Wunsch der Verlauf. `/fuehrungskraefte` und `/fuehrungskraefte/<pn>` leiten um.
+- [ ] Alte Fall-, Führungslinien- und Durchlaufseiten ablösen (`case_detail`, `manager_detail`,
+      `cycle_detail`, Cockpit).
 - [ ] Abgelöste Seiten entfernen (alte Adressen leiten um), Begriffe und Datumsformat vereinheitlichen.
 - [ ] Einrichtung in der Oberfläche statt in JSON-Dateien.
 

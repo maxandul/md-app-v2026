@@ -27,7 +27,8 @@ class ConsolidationTest(unittest.TestCase):
         paths=('/start','/daten','/arbeit/dialogteile','/arbeit','/mitarbeitende','/fuehrungskraefte','/arbeit/feedback','/arbeit/uebergaben',
                '/auswertungen','/mitarbeitende/'+self.person_pn(),'/fuehrungskraefte/111116')
         for path in paths:
-            with self.subTest(path=path):self.assertEqual(self.client.get(path).status_code,200)
+            # The former manager pages lead to the list of people and the file of the person.
+            with self.subTest(path=path):self.assertEqual(self.client.get(path,follow_redirects=True).status_code,200)
         for table in tables:self.assertEqual(before[table],[tuple(r) for r in self.db.execute('SELECT * FROM '+table)])
 
     def test_new_default_and_old_bookmarks_preserve_filters(self):
@@ -49,7 +50,7 @@ class ConsolidationTest(unittest.TestCase):
         self.assertEqual([r['document_kind'] for r in old['rows']],['review'])
         self.assertEqual([r['document_kind'] for r in new['rows']],['outlook'])
         self.assertEqual(new['rows'][0]['part']['manager_pn'],'111114')
-        self.assertTrue(any(r['manager_pn']=='111114' for r in views.managers(self.db)['rows']))
+        self.assertTrue(any(r['person_number']=='111114' and r['leads'] for r in views.people(self.db,role='manager')['rows']))
 
     def test_old_years_are_open_by_default_even_when_cycle_is_closed(self):
         with self.db:self.db.execute("UPDATE cycles SET status='abgeschlossen',review_year=2020,outlook_year=2021 WHERE id=?",(self.cycle_id,))
@@ -156,10 +157,11 @@ class ConsolidationTest(unittest.TestCase):
         with self.db:self.db.execute('INSERT INTO employment_assignments(person_number,assignment_number,org_unit,last_import_id,updated_at) VALUES (?,?,?,?,?)',
             (self.person_pn(),'2','Zweite OE',person['last_import_id'],person['updated_at']))
         row=next(r for r in views.people(self.db,q=self.person_pn())['rows'] if r['person_number']==self.person_pn())
-        self.assertEqual(row['assignments'],2)
+        self.assertIn('Zweite OE',[c['org_unit'] for c in row['current_contexts']])
+        self.assertEqual(len({c['id'] for c in row['current_contexts']}),2)
         page=self.client.get('/mitarbeitende/'+self.person_pn())
         self.assertIn('Zweite OE',page.text)
-        self.assertNotIn('Feedback-Sammlungen und Nachträge',page.text)
+        self.assertNotIn('>Feedbacks</a>',page.text)
 
     def test_volume_1000_people_five_years_and_10000_parts(self):
         def clone(table, row, **values):

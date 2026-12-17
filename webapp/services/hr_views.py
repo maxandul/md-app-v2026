@@ -232,39 +232,56 @@ def person_search(db, q):
         else:where.append("hr_fold(p.first_name||' '||p.last_name) LIKE ? ESCAPE '\\'");params.append('%'+like(word.casefold())+'%')
     return where,params
 
-def people(db, *, q='', org_unit='', state='open', page_number=1, page_size=25):
+# A part in the list and the file of a person: open while required, active and not yet complete.
+OPEN_PART = "o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived')"
+
+def people(db, *, q='', org_unit='', state='open', role='', page_number=1, page_size=25):
+    """Everyone in one list: own open parts and, for whoever is responsible for any part, those of the team.
+
+    One statement for the page: the counts come from a single pass over the parts, never per row.
+    """
     where,params=person_search(db,q)
     if org_unit:where.append('EXISTS(SELECT 1 FROM employment_assignments e WHERE e.person_number=p.person_number AND e.org_unit=?)');params.append(org_unit)
-    if state=='open':where.append("EXISTS(SELECT 1 FROM hr_resolved_obligations o WHERE o.employee_pn=p.person_number AND o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived'))")
-    sql="""SELECT p.*,(SELECT COUNT(*) FROM employment_assignments e WHERE e.person_number=p.person_number) AS assignments,
-        (SELECT COUNT(*) FROM hr_resolved_obligations o WHERE o.employee_pn=p.person_number AND o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived')) AS open_parts
-        FROM persons p"""+(' WHERE '+' AND '.join(where) if where else '')
+    if role=='manager':where.append('team.pn IS NOT NULL')
+    if state=='open':where.append('(COALESCE(own.n,0)>0 OR COALESCE(team.n,0)>0)')
+    sql="""WITH parts AS (SELECT o.employee_pn,o.manager_pn,("""+OPEN_PART+""") AS open FROM hr_resolved_obligations o
+            WHERE o.document_kind IN ('review','outlook')),
+        own AS (SELECT employee_pn AS pn,SUM(open) AS n FROM parts GROUP BY employee_pn),
+        team AS (SELECT manager_pn AS pn,SUM(open) AS n FROM parts GROUP BY manager_pn)
+        SELECT p.*,COALESCE(own.n,0) AS open_parts,team.pn IS NOT NULL AS leads,COALESCE(team.n,0) AS team_open
+        FROM persons p LEFT JOIN own ON own.pn=p.person_number LEFT JOIN team ON team.pn=p.person_number"""+(' WHERE '+' AND '.join(where) if where else '')
     result=page(db,sql,params,number=page_number,size=page_size,order='last_name,first_name,person_number')
     person_display.enrich(db,result['rows'])
     return result
 
-def managers(db, *, q='', state='open', page_number=1, page_size=25):
-    sql="""WITH scope AS (SELECT manager_pn FROM hr_resolved_obligations UNION SELECT manager_pn FROM word_feedback_submissions UNION SELECT manager_pn FROM feedback_bundles),
-    rows AS (SELECT s.manager_pn,COALESCE(e.first_name,'') AS first_name,COALESCE(e.last_name,s.manager_pn) AS last_name,
-       (SELECT COUNT(*) FROM hr_resolved_obligations o WHERE o.manager_pn=s.manager_pn AND o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived')) AS open_parts,
-       (SELECT COUNT(*) FROM word_feedback_submissions f WHERE f.manager_pn=s.manager_pn AND f.bundle_id IS NULL) AS feedback_pending
-       FROM scope s LEFT JOIN employees e ON e.pn=s.manager_pn)
-       SELECT * FROM rows WHERE 1=1"""
-    params=[]
-    if state=='open':sql+=' AND (open_parts>0 OR feedback_pending>0)'
-    if q:sql+=" AND first_name||' '||last_name||' '||manager_pn LIKE ?";params.append('%'+q+'%')
-    return page(db,sql,params,number=page_number,size=page_size,order='open_parts=0,last_name,first_name,manager_pn')
+def team(db, pn):
+    """The parts a person is responsible for: how many, for how many people, how many open."""
+    row=db.execute("""SELECT COUNT(*) AS total,COUNT(DISTINCT o.employee_pn) AS people,COALESCE(SUM("""+OPEN_PART+"""),0) AS open
+        FROM hr_resolved_obligations o WHERE o.manager_pn=? AND o.document_kind IN ('review','outlook')""",(pn,)).fetchone()
+    feedback=db.execute('SELECT EXISTS(SELECT 1 FROM word_feedback_submissions WHERE manager_pn=?) OR EXISTS(SELECT 1 FROM feedback_bundles WHERE manager_pn=?)',(pn,pn)).fetchone()[0]
+    return {**dict(row),'feedback':bool(feedback)}
 
-def parts(db, *, person='', manager='', year=None, state='open', kind='', org_unit='', page_number=1, page_size=25):
+def person_actions(db, pn):
+    """The open parts of a person the further actions of the file start from, newest first."""
+    return [dict(r) for r in db.execute("""SELECT o.case_id,o.cycle_id,o.document_kind,o.event_type FROM hr_resolved_obligations o
+        LEFT JOIN cycles c ON c.id=o.cycle_id WHERE o.employee_pn=? AND o.case_id IS NOT NULL AND o.document_kind IN ('review','outlook')
+        AND o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status='open'
+        ORDER BY c.review_year DESC,o.id DESC""",(pn,))]
+
+def parts(db, *, person='', manager='', year=None, state='open', kind='', org_unit='', page_number=1, page_size=25, newest=False):
+    """Parts of a person or of a responsible manager; open ones first, or with ``newest`` the latest year first."""
     where=["o.document_kind IN ('review','outlook')"];params=[]
     for key,value in (('o.employee_pn',person),('o.manager_pn',manager),('o.document_kind',kind),('o.form_org_unit',org_unit)):
         if value:where.append(key+'=?');params.append(value)
     if state=='open':where.extend(["o.required=1","o.active=1","o.event_status<>'cancelled'","o.status NOT IN ('complete','waived')"])
+    part_year="COALESCE(CAST(NULLIF(substr(o.assigned_period_end,1,4),'') AS INTEGER),CASE o.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END)"
     if year:
-        where.append("COALESCE(CAST(NULLIF(substr(o.assigned_period_end,1,4),'') AS INTEGER),CASE o.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END)=?")
+        where.append(part_year+"=?")
         params.append(year)
     sql="""SELECT o.*,c.review_year,c.outlook_year FROM hr_resolved_obligations o LEFT JOIN cycles c ON c.id=o.cycle_id WHERE """+' AND '.join(where)
-    result=page(db,sql,params,number=page_number,size=page_size,order="o.status IN ('complete','waived'),c.review_year DESC,o.last_name,o.first_name,o.assignment_number,o.id")
+    order="o.status IN ('complete','waived'),c.review_year DESC,o.last_name,o.first_name,o.assignment_number,o.id"
+    if newest:order=part_year+" DESC,c.review_year DESC,o.document_kind='outlook' DESC,o.assignment_number,o.id DESC"
+    result=page(db,sql,params,number=page_number,size=page_size,order=order)
     for row in result['rows']:
         row['part']=part_responsibilities.resolve(db,row['case_id'],row['document_kind']) if row['case_id'] else None
         from .word_returns import decorate

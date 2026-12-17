@@ -21,7 +21,7 @@
 {% if group.code=='conflict' %}<td>{{ row.text }}</td>
 {% elif group.code=='missing' %}<td>{{ date_label(row.exit_date) if row.exit_date else 'nicht hinterlegt' }}</td><td>{{ open_parts(row) }}</td>
 {% elif group.code=='manager_change' %}<td>{{ row.old_managers|join(', ') or 'keine' }} → {{ row.new_managers|join(', ') or 'keine' }}</td><td>{% for part in row.parts %}{{ part.label }}: {{ part.state }}{% if part.blocked %}<br><a href="{{ url_for('parts.detail',case_id=part.case_id,kind=part.kind,back=url_for('sap_work.index')) }}">{{ part.blocked|join(' ') }}</a>{% elif not row.new_manager %}<br><a href="{{ url_for('parts.detail',case_id=part.case_id,kind=part.kind,back=url_for('sap_work.index')) }}">Zuständigkeit ändern</a>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}keine{% endfor %}</td><td>{{ row.text }}{% if row.also %}<br>Zudem: {{ row.also }}{% endif %}{% for hint in row.hints %}<br><span class="muted">{{ hint }}</span>{% endfor %}</td>
-{% else %}<td>{{ row.text }}</td><td>{{ open_parts(row) }}<br><a href="{{ url_for('hr.person',pn=row.person_number) }}">Gespräche ansehen</a></td>{% endif %}
+{% else %}<td>{{ row.text }}</td><td>{{ open_parts(row) }}<br><a href="{{ url_for('hr.person',pn=row.person_number) }}">Akte</a></td>{% endif %}
 <td>{{ choice(group,row) }}</td></tr>{% endfor %}
 </tbody></table></div>{{ submit(group) }}</form>{% endif %}
 </details>{% endfor %}

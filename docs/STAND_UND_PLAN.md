@@ -677,8 +677,26 @@ verschiedene Personen, ist die Person nicht eindeutig.
       aus Umgebungsvariablen sind gesperrt. Oben «Stand» nur mit dem, was fehlt. Hinweise in der App
       nennen keine Dateien und Schlüssel mehr (`webapp/services/setup_settings.py`, `webapp/setup_routes.py`).
 
-Damit ist Phase 5 umgesetzt. Offen bleibt die Abnahme am Arbeitsplatz und ein Vorschlag, doppelte
-Seiten zusammenzulegen (Feedback, Listen der SAP-Dateien, alte Importliste der Stammdaten, Fristen).
+- [x] Scheibe 7: Doppelte Seiten zusammengelegt.
+      - Feedback: ein Ort je Durchlauf (Durchlauf → Feedbacks, mit Auswahl des Durchlaufs) und ein Weg
+        zu bündeln, immer mit Vorschau. Die Liste über alle Jahre und die Auswahlseite «Jahresabschluss
+        und Feedbacks» entfallen; die Seite je Führungskraft zeigt nur noch Originale und gespeicherte
+        Bündel.
+      - SAP-Export: eine Seite. Sie öffnet den aktuellen Durchlauf (neuester offener, sonst neuester),
+        zeigt, was in die nächste SAP-Datei kommt, und darunter die erstellten Dateien.
+      - Stammdaten: nur noch der Stammdaten-Abgleich. Dateien aus der Zeit vor dem Abgleich stehen
+        dort zugeklappt unter «Verlauf der Dateien», samt ihren Auffälligkeiten (ein offener
+        Widerspruch darin hält weiterhin Unterlagen im Versand an).
+      - «Ereignisse und Fristen» heisst «Ereignisse» und zeigt in der Vorgabe nur, was einen Entscheid
+        braucht (Ereignis ohne Durchlauf; mehrere Rückblicke einer Anstellung ohne Auswahl für SAP).
+        Die Fristen des ganzen Durchlaufs stehen beim Durchlauf, Schritt 2 «Fristen ändern»; das zweite
+        «Durchlauf eröffnen» und die zweite Liste der Durchläufe entfallen.
+      - Alte Adressen leiten an den neuen Ort. Die Vorgabe des Durchlaufs kommt aus einer Funktion
+        (`cycles.default_cycle`). Seiten, die nur ohne den Schalter `HR_GOAL_WORKFLOW` erscheinen
+        (`master_data.html`, `import_detail.html`, `sap_exports.html`, `worklist.html`), bleiben bis
+        Phase 7.
+
+Damit ist Phase 5 umgesetzt. Offen bleibt die Abnahme am Arbeitsplatz.
 
 Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browsertest.
 

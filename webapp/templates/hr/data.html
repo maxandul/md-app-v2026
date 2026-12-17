@@ -2,5 +2,5 @@
 {% block title %}Auswertung und Export · MD{% endblock %}
 {% block content %}
 <section class="page-head"><h1>Auswertung und Export</h1></section>
-<section class="task-group">{% for endpoint,label in [('main.sap_exports','SAP-Datei'),('hr.feedback','Feedbacks'),('hr.handoffs','Ablage im Personaldossier'),('main.analytics','Auswertungen'),('main.hr_clarifications','HR-Klärungen')] %}<a href="{{ url_for(endpoint) }}">{{ label }}</a>{% endfor %}</section>
+<section class="task-group">{% for endpoint,label in [('main.sap_exports','SAP-Datei'),('year_end.feedback','Feedbacks'),('hr.handoffs','Ablage im Personaldossier'),('main.analytics','Auswertungen'),('main.hr_clarifications','HR-Klärungen')] %}<a href="{{ url_for(endpoint) }}">{{ label }}</a>{% endfor %}</section>
 {% endblock %}

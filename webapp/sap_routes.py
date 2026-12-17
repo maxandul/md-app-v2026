@@ -68,7 +68,8 @@ def index():
     takeover=sap_views.takeover_view(service.last_result(json.loads(shown['summary_json']))) if shown else None
     plan_cycle=request.args.get('plan_cycle',type=int)
     return render('sap/index.html',overview=sap_overview.overview(db),batch=batch,summary=json.loads(batch['summary_json']) if batch else None,
-        takeover=takeover,takeover_batch=shown,files=sap_history.files(db),history=history,
+        takeover=takeover,takeover_batch=shown,files=sap_history.files(db),earlier_files=sap_history.earlier_files(db),opened_import=request.args.get('import_id',type=int),issue_types=sap_history.ISSUE_TYPES,
+        issue_severities=sap_history.SEVERITIES,issue_states=sap_history.ISSUE_STATES,history=history,
         kinds=sap_history.KINDS,states={code:label for code,(label,_) in sap_history.STATES.items()},
         page_url=lambda p:url_for('sap_work.index',batch_id=batch_id,plan_cycle=plan_cycle,**{key:value for key,value in history['filters'].items() if value},page=p,_anchor='verlauf'))
 

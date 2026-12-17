@@ -655,7 +655,7 @@ class LockTest(unittest.TestCase):
 
 class PageTest(BatchFixture, unittest.TestCase):
     def test_three_entry_points_link_to_the_page(self):
-        for url in (f'/dialoge?cycle_id={self.cycle_id}', '/arbeit/dialogteile',
+        for url in (f'/durchlauf?cycle_id={self.cycle_id}', '/arbeit/dialogteile',
                     f'/arbeit/jahresabschluss/{self.cycle_id}'):
             with self.subTest(url=url):
                 response = self.client.get(url)

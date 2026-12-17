@@ -499,14 +499,10 @@ def _create_manual_event(
     return event_id
 
 
-def dialog_event_rows(connection: sqlite3.Connection, cycle_id: int | None = None) -> list[dict]:
-    params: tuple = ()
-    condition = ""
-    if cycle_id is not None:
-        condition = "WHERE de.cycle_id = ?"
-        params = (cycle_id,)
+def dialog_event_rows(connection: sqlite3.Connection) -> list[dict]:
+    """Every dialog event with its person, manager, parts and deadlines (the page «Ereignisse»)."""
     rows = connection.execute(
-        f"""
+        """
         SELECT de.*, ea.person_number AS employee_pn, ea.assignment_number,
                p.first_name, p.last_name, ma.manager_person_number AS manager_pn,
                COALESCE(NULLIF(TRIM(mp.first_name || ' ' || mp.last_name), ''),
@@ -522,11 +518,9 @@ def dialog_event_rows(connection: sqlite3.Connection, cycle_id: int | None = Non
         JOIN manager_assignments ma ON ma.id = de.manager_assignment_id
         LEFT JOIN persons mp ON mp.person_number = ma.manager_person_number
         LEFT JOIN document_obligations o ON o.dialog_event_id = de.id
-        {condition}
         GROUP BY de.id
         ORDER BY de.review_year DESC, next_due_date, p.last_name, p.first_name
-        """,
-        params,
+        """
     ).fetchall()
     from webapp.migrations import available
     part_groups={}
@@ -534,7 +528,7 @@ def dialog_event_rows(connection: sqlite3.Connection, cycle_id: int | None = Non
         for part in connection.execute('''SELECT o.dialog_event_id,o.document_kind,o.manager_pn,
             COALESCE(m.first_name||' '||m.last_name,o.manager_pn) AS manager_name
             FROM hr_resolved_obligations o LEFT JOIN employees m ON m.pn=o.manager_pn
-            WHERE o.required=1 AND o.document_kind IN ('review','outlook') AND (? IS NULL OR o.cycle_id=?)''',(cycle_id,cycle_id)):
+            WHERE o.required=1 AND o.document_kind IN ('review','outlook')'''):
             part_groups.setdefault(part['dialog_event_id'],[]).append(dict(part))
     result = []
     for row in rows:

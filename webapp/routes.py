@@ -33,7 +33,6 @@ from .services.mail_schedule import run_scan, schedule_state
 from .services.cycles import (
     CLOSED,
     close_cycle,
-    create_cycle,
     dashboard_data,
     phase_labels,
 )
@@ -128,7 +127,7 @@ def dashboard():
 
 @bp.get("/stammdaten")
 def master_data():
-    if current_app.config.get('HR_GOAL_WORKFLOW') and request.args.get('history')!='yes':return redirect(url_for('sap_work.index'))
+    if current_app.config.get('HR_GOAL_WORKFLOW'):return redirect(url_for('sap_work.index'))
     return render_template(
         "master_data.html",
         active_nav="master_data",
@@ -144,24 +143,51 @@ def _planning_back():
     return value if not parsed.scheme and not parsed.netloc and '\\' not in value and (parsed.path=='/durchlauf' or parsed.path.startswith(('/stammdaten/abgleich','/arbeit/dialogteile/'))) else ''
 
 
+def _decisions(events):
+    """Marks what needs HR: an event without a cycle, or several reviews of one employment and year none chosen for SAP."""
+    groups = {}
+    for item in events:
+        item["decision"] = ""
+        if item["status"] != "cancelled" and item["required_scope"] in ("full", "review_only"):
+            groups.setdefault((item["employment_id"], item["review_year"]), []).append(item)
+    for group in groups.values():
+        if len(group) > 1 and not any(item["sap_leading"] for item in group):
+            for item in group:
+                if item["legacy_case_id"]:
+                    item["decision"] = "sap"
+    for item in events:
+        if item["cycle_id"] is None and item["status"] != "cancelled":
+            item["decision"] = "cycle"
+    return events
+
+
 @bp.get("/dialoge")
 def dialogs():
+    """«Ereignisse»: by default only what needs a decision; «Alle» or a search shows every event."""
     connection = get_db()
-    data = dashboard_data(connection)
+    cycles = connection.execute("SELECT * FROM cycles ORDER BY review_year DESC, id DESC").fetchall()
     selected_cycle_id = request.args.get("cycle_id", type=int)
     unassigned = request.args.get('unassigned') == 'yes'
     if unassigned:
         selected_cycle_id = None
-    if selected_cycle_id is None and data["cycles"] and not unassigned and not current_app.config.get('HR_GOAL_WORKFLOW'):
-        selected_cycle_id = data["cycles"][0]["id"]
+    if selected_cycle_id is None and cycles and not unassigned and not current_app.config.get('HR_GOAL_WORKFLOW'):
+        selected_cycle_id = cycles[0]["id"]
     query = request.args.get("q", "").strip()
     event_type = request.args.get("event_type", "").strip()
     event_status = request.args.get("status", "").strip()
+    show = request.args.get("show") or ("all" if query or event_type or event_status else "decide")
+    show = show if show in ("decide", "all") else "decide"
     page = max(1, request.args.get("page", default=1, type=int) or 1)
     per_page = 50
-    all_events = dialog_event_rows(connection, selected_cycle_id)
+    all_events = _decisions(dialog_event_rows(connection))
     if unassigned:
         all_events = [item for item in all_events if item["cycle_id"] is None]
+    elif selected_cycle_id is not None:
+        # Events without a cycle belong to no cycle filter; they still need a decision.
+        all_events = [item for item in all_events if item["cycle_id"] == selected_cycle_id
+                      or (show == "decide" and item["cycle_id"] is None)]
+    if show == "decide":
+        all_events = [item for item in all_events if item["decision"]]
     if query:
         needle = query.casefold()
         all_events = [
@@ -181,24 +207,25 @@ def dialogs():
     event_pages = max(1, (event_total + per_page - 1) // per_page)
     page = min(page, event_pages)
     events = all_events[(page - 1) * per_page:page * per_page]
-    selected_cycle = next(
-        (cycle for cycle in data["cycles"] if cycle["id"] == selected_cycle_id), None
-    )
+    filters = dict(cycle_id=selected_cycle_id or '', q=query, event_type=event_type, status=event_status,
+                   show=show, unassigned='yes' if unassigned else '')
     return render_template(
         "dialogs.html",
         active_nav="dialogs",
         now_year=request.args.get('next_year',datetime.now().year,type=int),
+        cycles=cycles,
         selected_cycle_id=selected_cycle_id,
-        selected_cycle=selected_cycle,
         events=events,
         event_total=event_total,
         unassigned=unassigned,
+        show=show,
         event_page=page,
         event_pages=event_pages,
+        page_url=lambda number: url_for("main.dialogs", page=number, **filters),
         event_query=query,
         selected_event_type=event_type,
         selected_event_status=event_status,
-        phases=phase_labels(connection, data["cycles"]),
+        open_form=bool(request.args.get('erfassen') or request.args.get('person') or _planning_back()),
         employee_choices=connection.execute("""
             SELECT a.id,a.assignment_number,a.org_unit,a.position,a.entry_date,a.probation_end,
                    e.first_name,e.last_name,a.person_number
@@ -209,13 +236,12 @@ def dialogs():
         event_types=EVENT_TYPE_LABELS,
         planning_back=_planning_back(),
         scopes=SCOPE_LABELS,
-        **data,
     )
 
 
 @bp.post("/cycles/<int:cycle_id>/deadlines")
 def change_deadlines(cycle_id: int):
-    """The deadline of a whole cycle; single parts and managers in the overview of conversations (``parts.index``)."""
+    """The deadline of a whole cycle, from the cycle page; single parts in the overview of conversations (``parts.index``)."""
     if request.form.get("scope", "cycle") != "cycle":
         abort(400)
     try:
@@ -238,7 +264,7 @@ def change_deadlines(cycle_id: int):
             reason=result["reason"],
         )
         flash(f"{result['changed']} Frist(en) wurden nachvollziehbar angepasst.", "success")
-    return redirect(request.referrer or url_for("main.dialogs", cycle_id=cycle_id))
+    return redirect(request.referrer or url_for("hr.cycle_plan", cycle_id=cycle_id, _anchor="fristen"))
 
 
 @bp.post("/dialog-events")
@@ -458,6 +484,9 @@ def returns_overview():
 
 @bp.get("/sap-export")
 def sap_exports():
+    if current_app.config.get("HR_GOAL_WORKFLOW"):
+        from .export_routes import entry
+        return entry(request.args.get("cycle_id", type=int))
     connection = get_db()
     data = dashboard_data(connection)
     return render_template(
@@ -660,6 +689,14 @@ def import_detail(import_id: int):
     imported = connection.execute("SELECT * FROM sap_imports WHERE id = ?", (import_id,)).fetchone()
     if not imported:
         abort(404)
+    if current_app.config.get("HR_GOAL_WORKFLOW"):
+        # The stammdaten comparison shows the file: its own file, or an earlier one with its findings.
+        batch = connection.execute(
+            "SELECT batch_id FROM hr_sap_changes WHERE applied_import_id = ? LIMIT 1", (import_id,)
+        ).fetchone()
+        if batch:
+            return redirect(url_for("sap_work.index", batch_id=batch[0], _anchor="verlauf"))
+        return redirect(url_for("sap_work.index", import_id=import_id, _anchor=f"import-{import_id}"))
     issues = connection.execute(
         """
         SELECT * FROM sap_import_issues
@@ -672,22 +709,6 @@ def import_detail(import_id: int):
     return render_template(
         "import_detail.html", imported=imported, issues=issues, active_nav="master_data"
     )
-
-
-@bp.post("/cycles")
-def add_cycle():
-    try:
-        review_year = int(request.form.get("review_year", ""))
-        sap_import_id = int(request.form.get("sap_import_id", ""))
-        cycle_id = create_cycle(
-            get_db(), review_year=review_year, sap_import_id=sap_import_id
-        )
-    except (TypeError, ValueError) as exc:
-        flash(str(exc), "error")
-        return redirect(url_for("main.dialogs"))
-    audit("cycle_created", "cycle", str(cycle_id), review_year=review_year)
-    flash(f"Jahresprozess {review_year}/{review_year + 1} wurde angelegt.", "success")
-    return redirect(url_for("hr.cycle_plan", cycle_id=cycle_id))
 
 
 @bp.get("/cycles/<int:cycle_id>")
@@ -1526,8 +1547,8 @@ def feedback_review(import_id):
                 if late_bundle:
                     from .services.feedback_workflow import publish
                     status=publish(connection,late_bundle)
-                    flash('Spätes Feedback einzeln im Personaldossier-Ausgang abgelegt.' if status=='staged' else 'Feedback übernommen; Ablage im Personaldossier offen. Unter Jahresabschluss → Feedbacks fortsetzen.','success' if status=='staged' else 'error')
-                else:flash('Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
+                    flash('Spätes Feedback einzeln im Personaldossier-Ausgang abgelegt.' if status=='staged' else 'Feedback übernommen; Ablage im Personaldossier offen. Unter Durchlauf → Feedbacks fortsetzen.','success' if status=='staged' else 'error')
+                else:flash('Feedback in die Sammlung übernommen. Bündeln unter Durchlauf → Feedbacks.' if current_app.config.get('HR_GOAL_WORKFLOW') else 'Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
             else: raise ValueError('Unbekannte Aktion.')
             return redirect(url_for('main.feedback_review',import_id=import_id))
         except (ValueError,LookupError) as exc:
@@ -1541,6 +1562,8 @@ def feedback_review(import_id):
 @bp.route('/feedback-collections/<int:cycle_id>/<manager_pn>',methods=['GET','POST'])
 def feedback_collection(cycle_id,manager_pn):
     connection=get_db()
+    # With the HR workflow, feedbacks are bundled only on the feedback page of the cycle (``year_end.feedback``).
+    if request.method=='POST' and current_app.config.get('HR_GOAL_WORKFLOW'):abort(405)
     if request.method=='POST':
         try:
             if request.form.get('checked')!='yes': raise ValueError('Bitte die Zusammenstellung bestätigen.')
@@ -1565,7 +1588,7 @@ def feedback_collection(cycle_id,manager_pn):
     from .services.feedback_workflow import available as feedback_model
     history_query=("SELECT b.*,COALESCE(h.status,'staged') AS handoff_state,h.action_id FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs h ON h.bundle_id=b.id WHERE b.cycle_id=? AND b.manager_pn=?" if feedback_model(connection) else "SELECT *,'staged' AS handoff_state,NULL AS action_id FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?")
     history=paged(connection,history_query,(cycle_id,manager_pn),number=bundle_page,size=25,order='id DESC')
-    return render_template('feedback_collection.html', bundle_history=history,collection=next((x for x in word_feedback.collections(connection) if x['cycle_id']==cycle_id and x['manager_pn']==manager_pn),None),active_nav='returns',rows=rows,cycle=cycle,manager=manager,pending=pending)
+    return render_template('feedback_collection.html', bundle_history=history,collection=next((x for x in word_feedback.collections(connection) if x['cycle_id']==cycle_id and x['manager_pn']==manager_pn),None),active_nav='year_end' if current_app.config.get('HR_GOAL_WORKFLOW') else 'returns',rows=rows,cycle=cycle,manager=manager,pending=pending)
 
 
 @bp.get('/feedback-bundles/<int:bundle_id>/download')

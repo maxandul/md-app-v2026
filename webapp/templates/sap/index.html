@@ -34,7 +34,16 @@
 {% for row in history.rows %}<tr><th scope="row"><a href="{{ url_for('sap_work.detail',change_id=row.id,back=request.full_path,plan_cycle=plan_cycle.id if plan_cycle else none) }}">{{ row.first_name }} {{ row.last_name }}</a></th><td>{% include 'sap/_changes.html' %}</td><td>{% if row.group %}<a href="#gruppe-{{ row.group }}">{{ row.stand }}</a>{% else %}{{ row.stand }}{% endif %}</td></tr>{% else %}<tr><td colspan="3">Keine Einträge für diese Suche.</td></tr>{% endfor %}</tbody></table></div>
 {% if history.pages>1 %}<nav aria-label="Ergebnisseiten">{% if history.page>1 %}<a class="button" href="{{ page_url(history.page-1) }}">Zurück</a>{% endif %}{% if history.page<history.pages %}<a class="button" href="{{ page_url(history.page+1) }}">Weiter</a>{% endif %}</nav>{% endif %}
 <h2>Dateien</h2>{% for item in files %}<p><a href="{{ url_for('sap_work.index',batch_id=item.id,plan_cycle=plan_cycle.id if plan_cycle else none,_anchor='verlauf') }}">{{ item.filename }}</a> · {{ date_label(item.created_at,True) }} · {{ item.result }} <a href="{{ url_for('sap_work.original',batch_id=item.id) }}">Original</a></p>{% else %}<p>Noch keine Datei hochgeladen.</p>{% endfor %}
-<p><a href="{{ url_for('main.master_data',history='yes') }}">Bisherige Importhistorie</a></p>
 </details>
+{% if earlier_files %}<details class="content-card" id="dateien"{% if opened_import %} open{% endif %}><summary>Verlauf der Dateien · {{ earlier_files|length }}</summary>
+<p>Dateien, die vor dem Stammdaten-Abgleich eingelesen wurden. Einen Widerspruch darin im SAP an der Quelle klären lassen und danach einen korrigierten vollständigen Export hochladen.</p>
+<div class="table-wrap"><table><caption>Früher eingelesene Dateien</caption><thead><tr><th scope="col">Datei</th><th scope="col">Eingelesen</th><th scope="col">Personen</th><th scope="col">Führungslinien</th><th scope="col">Auffälligkeiten</th></tr></thead><tbody>
+{% for item in earlier_files %}<tr><th scope="row">{{ item.original_filename }}</th><td>{{ item.imported_at|zeitpunkt }}</td><td>{{ item.employee_count }}</td><td>{{ item.reporting_line_count }}</td><td>{% if item.issues %}<a href="#import-{{ item.id }}">{% if item.open_blocking %}{{ item.open_blocking }} {{ 'offener Widerspruch' if item.open_blocking==1 else 'offene Widersprüche' }}{% else %}{{ item.issues|length }} {{ 'Hinweis' if item.issues|length==1 else 'Hinweise' }}{% endif %}</a>{% else %}keine{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% for item in earlier_files if item.issues %}<details id="import-{{ item.id }}"{% if opened_import==item.id %} open{% endif %}><summary>Auffälligkeiten in {{ item.original_filename }} · {{ item.issues|length }}</summary>
+<div class="table-wrap"><table><thead><tr><th scope="col">Priorität</th><th scope="col">Art</th><th scope="col">Personalnummer</th><th scope="col">Ans.</th><th scope="col">Excel-Zeilen</th><th scope="col">Stand</th></tr></thead><tbody>
+{% for issue in item.issues %}<tr><td>{{ issue_severities.get(issue.severity,issue.severity) }}</td><td>{{ issue_types.get(issue.issue_type,issue.issue_type) }}</td><td>{{ issue.person_number or '–' }}</td><td>{{ issue.employment_assignment or '–' }}</td><td>{{ issue.rows or '–' }}</td><td>{{ issue_states.get(issue.status,issue.status) }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endfor %}
+</details>{% endif %}
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static',filename='sap_decisions.js') }}" defer></script>{% endblock %}

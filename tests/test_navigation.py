@@ -116,10 +116,10 @@ class NavigationTest(unittest.TestCase):
         self.assertIsNone(navigation.area('unbekannt'))
         # Pages of each area mark their menu item.
         for path, label in ((f'/arbeit/versandetappen/{self.cycle_id}', 'Durchlauf'), ('/arbeit/erinnern', 'Durchlauf'),
-                            ('/arbeit/jahresabschluss', 'Durchlauf'), ('/stammdaten/abgleich', 'Durchlauf'),
+                            ('/stammdaten/abgleich', 'Durchlauf'),
                             ('/arbeit/dialogteile', 'Durchlauf'), ('/durchlauf', 'Durchlauf'),
                             ('/mitarbeitende?role=manager', 'Personen'), ('/mitarbeitende/111116', 'Personen'),
-                            ('/arbeit/feedback', 'Eingänge'),
+                            (f'/arbeit/jahresabschluss/{self.cycle_id}/feedback', 'Durchlauf'),
                             ('/hr-klaerungen', 'Auswertung und Export'), ('/arbeit', 'Heute'), ('/hilfe', None)):
             with self.subTest(path=path):
                 active = re.findall(r'<a href="[^"]*" class="is-active" aria-current="[^"]*">([^<]*)</a>', self.page(path))
@@ -261,9 +261,9 @@ class NavigationTest(unittest.TestCase):
             reachable |= {urlsplit(link).path for _, link in anchors(self.page(href))}
         # «Führungskräfte» is the filter of the list of people (``hr.managers`` leads there).
         former = ('hr.work', 'goal_work.index', 'hr.cycle_plan', 'parts.index', 'hr.people', 'main.dialogs',
-                  'main.returns_overview', 'hr.feedback', 'dispatch_stages.entry', 'goal_work.dispatches', 'main.dispatch',
+                  'main.returns_overview', 'year_end.feedback', 'dispatch_stages.entry', 'goal_work.dispatches', 'main.dispatch',
                   'sap_work.index', 'main.sap_exports', 'hr.handoffs', 'main.analytics', 'reminder_batches.index',
-                  'main.hr_clarifications', 'year_end.index', 'export_work.close', 'main.setup_guide', 'main.help_page')
+                  'main.hr_clarifications', 'export_work.close', 'main.setup_guide', 'main.help_page')
         with self.app.test_request_context():
             targets = {endpoint: url_for(endpoint, cycle_id=self.cycle_id) if endpoint == 'export_work.close' else url_for(endpoint)
                        for endpoint in former}

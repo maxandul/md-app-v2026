@@ -15,7 +15,7 @@
 {% for group in plan.groups %}<section class="content-card"><h2>{{ group.manager_name }} · {{ group.overdue_count }} Unterlage(n)</h2><p>{{ group.recipient_email or 'E-Mail-Adresse fehlt' }} · Durchlauf {{ group.cycle_id }}</p>
 {% if not group.ready %}<p class="message message--error">{{ group.readiness_error or 'Geschäftliche E-Mail-Adresse fehlt.' }}</p><p><a href="{{ url_for('main.returns_overview') }}">Eingänge prüfen</a></p>{% endif %}
 <details><summary>Nachricht und betroffene Unterlagen ansehen</summary><p><strong>{{ group.subject }}</strong></p><div>{{ group.body_html|safe }}</div></details>
-{% for id in group.open_reminder_ids %}<p>Offener Erinnerungsvorgang {{ id }}: <a href="{{ url_for('main.dialogs',cycle_id=group.cycle_id,_anchor='reminders-title') }}">Tatsächlichen Versandstand prüfen</a></p>{% endfor %}
+{% for id in group.open_reminder_ids %}<p>Offener Erinnerungsvorgang {{ id }}: <a href="{{ url_for('reminder_batches.index',cycle_id=group.cycle_id) }}">Tatsächlichen Versandstand prüfen</a></p>{% endfor %}
 </section>{% endfor %}
 {% endif %}
 <section class="content-card"><h2>Berücksichtigte Rückblicke und Ausblicke</h2>

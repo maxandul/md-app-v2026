@@ -41,7 +41,7 @@ ab. Ohne eigenen Personaldossier-Ausgang verwendet die App `instance/data/dossie
 **Durchlauf** zeigt fünf Schritte mit Stand und Hauptaktion: Stammdaten, Gespräche
 planen, Versenden, Rückläufe, SAP und Abschluss.
 
-Unter Stammdaten einen vollständigen freigegebenen SAP-Export importieren. Eine
+Unter Durchlauf → Stammdaten einen vollständigen freigegebenen SAP-Export hochladen. Eine
 Teilliste kann fehlende Zuordnungen in offenen Durchläufen deaktivieren. Konflikte
 an der SAP-Quelle klären und neu importieren. Das Rückblickjahr bezeichnet das
 beurteilte Jahr; der Ausblick gilt für das Folgejahr. Nach Eröffnung Fälle, Umfang,
@@ -84,12 +84,12 @@ Unterlagen, beanstandete Rückläufe und nötige Scans bleiben mögliche Erinner
 
 | Situation | Weiteres Vorgehen |
 |---|---|
-| Ereignis ohne Durchlauf | Unter Dialoge den gleichnamigen Link öffnen und einem offenen Durchlauf desselben Rückblickjahres begründet zuordnen. |
+| Ereignis ohne Durchlauf | Unter Durchlauf → «Ereignisse» einem offenen Durchlauf desselben Rückblickjahres zuordnen. |
 | Manuelle Fehlanlage | Ohne gespeicherte offizielle Dokumente begründet aufheben. Der Vorgang bleibt nachvollziehbar; seine Pflichten werden aufgehoben. |
 | Bereits vorhandener Fall derselben Person, Anstellung und Führungslinie | Bestehenden Fall prüfen. Eine doppelte Fehlanlage aufheben; fachlich unterschiedliche Gespräche durch die zuständige Stelle klären lassen. Das Datenmodell unterstützt derzeit nur einen solchen Fall pro Durchlauf. |
 | Verspäteter Rücklauf nach Austritt/Wechsel | Inaktiven Fall wählen und historische Zuordnung begründen. Dadurch wird er nicht wieder zum Versand aktiviert. Geschlossenen Durchlauf vorher wieder öffnen. |
-| Alte Vorjahresziele | Unter Stammdaten frühere DOCX-Ausblicke mit Vorschau importieren oder PDF-Ausblick unter Rückläufe als Vorjahresziele nachreichen. |
-| Mehrere Vorjahresziele | Unter Stammdaten → Vorjahresziele anhand von PN, Anstellung und Zieljahr vergleichen und eine Quelle begründet wählen. Keine automatische Zusammenführung. Ändern sich Quellen, Auswahl neu prüfen. |
+| Alte Vorjahresziele | Unter Durchlauf → Vorjahresziele frühere DOCX-Ausblicke mit Vorschau importieren oder PDF-Ausblick unter Rückläufe als Vorjahresziele nachreichen. |
+| Mehrere Vorjahresziele | Unter Durchlauf → Vorjahresziele → «Vorjahresziele und Quellen klären» anhand von PN, Anstellung und Zieljahr vergleichen und eine Quelle begründet wählen. Keine automatische Zusammenführung. Ändern sich Quellen, Auswahl neu prüfen. |
 | Unterbrochener Outlook-Vorgang | Outlook auf tatsächlichen Versand/Entwurf prüfen und alte Serverprozesse beenden. Unter Versand den Vorgang als versendet oder nicht versendet und bereinigt klären. Eine Betriebssystemsperre verhindert die Freigabe eines noch laufenden Vorgangs. |
 | Ablage-/Dateifehler | Netzwerk, Ordner und Rechte mit Systemadministration prüfen. Gespeicherten Status und Zielordner vor Wiederholung vergleichen. Fehlerreferenz und Zeitpunkt mitteilen. |
 | Bereits abgelegtes Dokument korrigieren | Mit Dossier- und gegebenenfalls SAP-Verantwortlichen klären; abgelegte Belege werden nicht automatisch ersetzt. |

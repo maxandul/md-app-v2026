@@ -1,130 +1,72 @@
 {% extends "base.html" %}
-{% block title %}Dialoge · MD-Verwaltung{% endblock %}
+{% block title %}Ereignisse · MD-Verwaltung{% endblock %}
 {% block content %}
+{% set status_labels={'open':'Offen','planned':'Geplant','in_progress':'In Bearbeitung','completed':'Abgeschlossen','no_md':'Kein MD','cancelled':'Aufgehoben'} %}
 {% if planning_back %}<nav class="breadcrumb"><a href="{{ planning_back }}">Zurück zur aufrufenden Aufgabe</a></nav>{% endif %}
-<details class="info-box"><summary>Welcher Rückblick geht an SAP?</summary><p>Pro Person, Anstellung und Rückblickjahr wird ein Rückblick als Quelle der SAP-Beurteilung ausgewählt. Bei mehreren Rückblicken (zum Beispiel Probezeit und Jahresgespräch) prüft HR, welcher massgeblich ist. «Diesen Rückblick für SAP auswählen» ersetzt die bisherige Auswahl für dieselbe Person, Anstellung und dasselbe Jahr. Die Auswahl allein löst keinen Export aus. Bereits exportierte Ereignisse lassen sich nicht auf diesem Weg korrigieren.</p></details>
-  <section class="page-head page-head--compact">
-    <p class="kicker">Dialoge</p><h1>Durchläufe und Dialogpflichten</h1>
-    <p class="lead">Reguläre Jahresprozesse sowie unterjährige und manuell ergänzte Dialogereignisse steuern.</p>
-  </section>
+<section class="page-head page-head--compact"><h1>Ereignisse</h1>
+<p class="lead">Ereignisse ohne Durchlauf zuordnen und bei mehreren Rückblicken den für die SAP-Datei wählen.</p></section>
 
-  <section class="split-layout">
-    <div class="content-card">
-      <p class="kicker">Regulärer Prozess</p><h2>Durchlauf eröffnen</h2>
-      {% if imports %}
-        <form action="{{ url_for('main.add_cycle') }}" method="post">
-          <label for="review_year">Rückblickjahr</label><input id="review_year" name="review_year" type="number" min="2020" max="2100" value="{{ now_year|default(2026) }}" required>
-          <label for="sap_import_id">Verwendeter SAP-Datenstand</label>
-          <select id="sap_import_id" name="sap_import_id" required>{% for item in imports %}<option value="{{ item.id }}">Import {{ item.id }} · {{ item.original_filename }} · {{ item.employee_count }} Personen</option>{% endfor %}</select>
-          <button class="button button--primary" type="submit">Durchlauf eröffnen</button>
-        </form>
-      {% else %}<p>Vor dem ersten Durchlauf wird ein SAP-Datenstand benötigt.</p><a class="button" href="{{ url_for('main.master_data') }}">Zu den Stammdaten</a>{% endif %}
-    </div>
-    <aside class="info-box"><h2>Unterjährige Ereignisse</h2><p>Neueintritte, Austritte, Wechsel und Übertritte können zusätzliche Rückblicke, Probezeitdialoge oder Ausblicke auslösen. Eine manuelle Zuordnung ergänzt Gespräche, die sich nicht eindeutig aus SAP ableiten lassen.</p></aside>
-  </section>
-
-  <section class="content-section" aria-labelledby="processes-title">
-    <div class="section-heading"><div><p class="kicker">Prozessübersicht</p><h2 id="processes-title">Durchläufe</h2></div></div>
-    {% if cycles %}
-      <div class="table-wrap"><table><thead><tr><th>Zeitraum</th><th>Phase</th><th>Führungskräfte</th><th>Gespräche</th><th>Abgeschlossen</th><th></th></tr></thead><tbody>
-      {% for cycle in cycles %}<tr><td><strong>{{ cycle.review_year }}/{{ cycle.outlook_year }}</strong></td><td><span class="status">{{ phases[cycle.id] }}</span></td><td>{{ cycle.manager_count }}</td><td>{{ cycle.case_count }}</td><td>{{ cycle.done_count or 0 }} von {{ cycle.case_count }}</td><td><a href="{{ url_for('hr.cycle_plan', cycle_id=cycle.id) }}">Öffnen</a></td></tr>{% endfor %}
-      </tbody></table></div>
-    {% else %}<div class="empty-state">Noch kein Durchlauf angelegt.</div>{% endif %}
-  </section>
-
-<p><a class="button" href="{{ url_for('main.dialogs',unassigned='yes') }}">Ereignisse ohne Durchlauf</a> <a class="button" href="{{ url_for('main.dialogs') }}">Zum Jahresdurchlauf</a></p>
-  <section class="content-section" aria-labelledby="events-title">
-    <div class="section-heading">
-      <div><p class="kicker">Pflichten</p><h2 id="events-title">Dialogereignisse</h2></div>
-      {% if cycles %}
-        <form class="compact-filter" method="get">{% if unassigned %}<input type="hidden" name="unassigned" value="yes">{% endif %}
-          {% if unassigned %}<p>Nur Ereignisse ohne Durchlauf</p>{% else %}<div><label for="event-cycle">Durchlauf</label><select id="event-cycle" name="cycle_id"><option value="">Alle Jahre und offenen Altfälle</option>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id == selected_cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></div>{% endif %}
-          <div><label for="event-search">Suche</label><input id="event-search" name="q" value="{{ event_query }}" placeholder="Name oder Personalnummer"></div>
-          <div><label for="event-type">Dialogart</label><select id="event-type" name="event_type"><option value="">Alle</option>{% for key, label in event_types.items() %}<option value="{{ key }}"{% if key == selected_event_type %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-          <div><label for="event-status">Status</label><select id="event-status" name="status"><option value="">Alle</option><option value="planned"{% if selected_event_status == 'planned' %} selected{% endif %}>Geplant</option><option value="open"{% if selected_event_status == 'open' %} selected{% endif %}>Offen</option><option value="in_progress"{% if selected_event_status == 'in_progress' %} selected{% endif %}>In Bearbeitung</option><option value="completed"{% if selected_event_status == 'completed' %} selected{% endif %}>Abgeschlossen</option><option value="no_md"{% if selected_event_status == 'no_md' %} selected{% endif %}>Kein MD</option><option value="cancelled"{% if selected_event_status == 'cancelled' %} selected{% endif %}>Aufgehoben</option></select></div>
-          <button class="button button--small" type="submit">Filtern</button>
-        </form>
-      {% endif %}
-    </div>
-    {% if events %}
-      <p class="list-note">{{ event_total }} Ereignis(se) · Seite {{ event_page }} von {{ event_pages }} · maximal 50 pro Seite</p>
-      <div class="table-wrap"><table><thead><tr><th>Person</th><th>Dialogart</th><th>Vorgesetzte Person</th><th>Pflichtumfang</th><th>Fristen</th><th>Status</th></tr></thead><tbody>
-      {% for event in events %}
-        <tr>
-          <td><strong>{% if event.legacy_case_id %}<a href="{{ url_for('hr.person',pn=event.employee_pn,_anchor='rueckblicke') }}">{{ event.first_name }} {{ event.last_name }}</a>{% else %}{{ event.first_name }} {{ event.last_name }}{% endif %}</strong><br><span class="muted">PN {{ event.employee_pn }} · Ans. {{ event.assignment_number }}</span></td>
-          <td>{{ event.event_type_label }}{% if event.source == 'manual' %}<br><span class="status status--warning">Manuell</span>{% endif %}</td>
-          <td>{% if event.parts %}{% for part in event.parts %}<div>{{ 'Rückblick' if part.document_kind=='review' else 'Ausblick' }}: {% if event.cycle_id %}<a href="{{ url_for('hr.person',pn=part.manager_pn,_anchor='team') }}">{{ part.manager_name }}</a>{% else %}{{ part.manager_name }}{% endif %}</div>{% endfor %}{% else %}{{ event.manager_name }}<br><span class="muted">Ursprüngliche Zuordnung · PN {{ event.manager_pn }}</span>{% endif %}</td>
-          <td>{{ event.scope_label }}<br><span class="muted">{{ event.obligation_done_count or 0 }} von {{ event.obligation_count or 0 }} Pflichtdokumenten erfüllt</span></td>
-          <td>{% if event.review_due_date %}<strong>Rückblick:</strong> {{ event.review_due_date|datum }}{% endif %}{% if event.outlook_due_date %}{% if event.review_due_date %}<br>{% endif %}<strong>Ausblick:</strong> {{ event.outlook_due_date|datum }}{% endif %}{% if not event.review_due_date and not event.outlook_due_date %}–{% endif %}</td>
-          <td>
-            <span class="status">{{ {'open':'Offen','planned':'Geplant','in_progress':'In Bearbeitung','completed':'Abgeschlossen','no_md':'Kein MD','cancelled':'Aufgehoben'}.get(event.status,event.status) }}</span>
-{% if not event.cycle_id and event.status!='cancelled' %}<form action="{{ url_for('main.attach_dialog_event',event_id=event.id) }}" method="post"><label>Durchlauf<select name="cycle_id" required>{% for c in cycles if c.review_year==event.review_year and true %}<option value="{{ c.id }}">{{ c.review_year }}/{{ c.outlook_year }}</option>{% endfor %}</select></label><label>Begründung<input name="reason"></label><button class="button">Durchlauf zuordnen</button></form><p>Kein passender Durchlauf? Zuerst oben eröffnen.</p>{% endif %}
-{% if event.source=='manual' and event.status!='cancelled' %}<details><summary>Fehlanlage aufheben</summary><form action="{{ url_for('main.cancel_dialog_event',event_id=event.id) }}" method="post"><label>Begründung<input name="reason"></label><button class="button button--danger">Unbenutztes Ereignis aufheben</button></form></details>{% endif %}
-            {% if event.sap_leading %}<br><span class="muted">Für SAP-Export ausgewählter Rückblick</span>
-            {% elif event.required_scope in ['full', 'review_only'] and event.legacy_case_id %}<form action="{{ url_for('main.mark_leading_sap_event', event_id=event.id) }}" method="post"><button class="link-button compact-action" type="submit">Diesen Rückblick für SAP auswählen</button></form>
-            {% elif event.required_scope in ['full', 'review_only'] %}<br><span class="muted">SAP-Auswahl nach Verknüpfung</span>{% endif %}
-          </td>
-        </tr>
-      {% endfor %}
-      </tbody></table></div>
-      {% if event_pages > 1 %}<nav class="pagination" aria-label="Seiten der Dialogereignisse">{% if event_page > 1 %}<a class="button button--small" href="{{ url_for('main.dialogs', cycle_id=selected_cycle_id, q=event_query, event_type=selected_event_type, status=selected_event_status, page=event_page-1,unassigned='yes' if unassigned else '') }}">Zurück</a>{% endif %}<span>Seite {{ event_page }} von {{ event_pages }}</span>{% if event_page < event_pages %}<a class="button button--small" href="{{ url_for('main.dialogs', cycle_id=selected_cycle_id, q=event_query, event_type=selected_event_type, status=selected_event_status, page=event_page+1,unassigned='yes' if unassigned else '') }}">Weiter</a>{% endif %}</nav>{% endif %}
-    {% else %}<div class="empty-state">Für den gewählten Durchlauf sind keine Dialogereignisse vorhanden.</div>{% endif %}
-  </section>
-
-  {% if selected_cycle_id %}
-  <section class="split-layout">
-    <div class="content-card">
-      <p class="kicker">Friststeuerung</p><h2>Fristen des regulären Durchlaufs</h2>
-      <p>Rückblick und Ausblick haben getrennte Fristen. Jede Anpassung wird mit alter Frist und Begründung protokolliert und gilt nur für noch offene Pflichten.</p>
-      <div class="deadline-grid">
-        <form class="content-card" action="{{ url_for('main.change_deadlines', cycle_id=selected_cycle_id) }}" method="post">
-          <input type="hidden" name="scope" value="cycle"><input type="hidden" name="document_kind" value="review">
-          <h3>Rückblick</h3><p>Reguläre Frist: 31. Januar</p>
-          <label for="review-new-due">Neue Frist</label><input id="review-new-due" name="new_due_date" type="date" value="{{ selected_cycle.review_due_date if selected_cycle else '' }}" required>
-          <label for="review-deadline-reason">Begründung</label><input id="review-deadline-reason" name="reason" placeholder="Weshalb wird die Frist angepasst?">
-          <button class="button" type="submit">Rückblickfrist anpassen</button>
-        </form>
-        <form class="content-card" action="{{ url_for('main.change_deadlines', cycle_id=selected_cycle_id) }}" method="post">
-          <input type="hidden" name="scope" value="cycle"><input type="hidden" name="document_kind" value="outlook">
-          <h3>Ausblick</h3><p>Reguläre Frist: 28. Februar</p>
-          <label for="outlook-new-due">Neue Frist</label><input id="outlook-new-due" name="new_due_date" type="date" value="{{ selected_cycle.outlook_due_date if selected_cycle else '' }}" required>
-          <label for="outlook-deadline-reason">Begründung</label><input id="outlook-deadline-reason" name="reason" placeholder="Weshalb wird die Frist angepasst?">
-          <button class="button" type="submit">Ausblickfrist anpassen</button>
-        </form>
-      </div>
-    </div>
-    <aside class="info-box"><h2>Nachvollziehbarkeit</h2><p>Die beiden Fristen können unabhängig voneinander angepasst werden. Bereits vollständige oder erlassene Pflichten bleiben unverändert.</p></aside>
-  </section>
-
-  <section class="content-section" aria-labelledby="reminders-title">
-    <div class="section-heading"><div><p class="kicker">Überfällige Unterlagen</p><h2 id="reminders-title">Erinnerungen</h2></div></div>
-    <div class="info-box"><p>Führungskräfte mit überfälligen Unterlagen werden auf der Seite «Erinnern» in einem Schritt erinnert: eine Mail je Führungskraft, gesendet oder als Entwurf in Outlook.</p><p><a class="button button--primary" href="{{ url_for('reminder_batches.index', cycle_id=selected_cycle_id) }}">Zur Seite «Erinnern»</a></p></div>
-  </section>
-  {% endif %}
-
-  <details class="legacy-box" id="manual-event" open>
-    <summary>Unterjähriges oder nicht aus SAP ableitbares Ereignis erfassen</summary>
-    <p>Wähle die Person anhand von Name, OE und Anstellung sowie die zuständige Führungskraft. Auch eine stellvertretende Führungskraft aus einer anderen OE ist möglich.</p>
-    <form action="{{ url_for('main.add_dialog_event') }}" method="post" data-probation-event><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">{% if planning_back %}<input type="hidden" name="back" value="{{ planning_back }}">{% endif %}
-      <p class="info-box" data-probation-note hidden>Der Rückblick Probezeit wird als eigener Auftrag angelegt. Ein bestehender Ausblick bleibt bestehen. Nach dem Speichern kannst du direkt die Word-Vorlage erstellen.</p>
-      <div class="form-grid form-grid--three">
-        <div><label for="employee-search">Mitarbeitende suchen</label><input id="employee-search" type="search" data-filter-select="manual-employee" value="{{ request.args.get('person','') }}" placeholder="Name, OE oder Funktion"><label for="manual-employee">Person und Anstellung</label><select id="manual-employee" name="employment_id" required><option value="">Bitte auswählen</option>{% for employee in employee_choices %}<option value="{{ employee.id }}" data-org="{{ employee.org_unit }}" data-entry-date="{{ employee.entry_date }}" data-probation-end="{{ employee.probation_end }}">{{ employee.last_name }} {{ employee.first_name }} · {{ employee.org_unit or 'OE fehlt' }} · {{ employee.position }} · Ans. {{ employee.assignment_number }} · PN {{ employee.person_number }}</option>{% endfor %}</select></div>
-        <div><label for="manager-search">Führungskraft suchen</label><input id="manager-search" type="search" data-filter-select="manual-manager" placeholder="Name oder OE"><label for="manual-manager">Verantwortliche Führungskraft</label><select id="manual-manager" name="manager_pn" required><option value="">Bitte auswählen</option>{% for manager in manager_choices %}<option value="{{ manager.pn }}" data-org="{{ manager.org_unit }}">{{ manager.last_name }} {{ manager.first_name }} · {{ manager.org_unit or 'OE fehlt' }} · PN {{ manager.pn }}</option>{% endfor %}</select></div>
-        <div><label for="form-org-source">OE im Formular</label><select id="form-org-source" name="form_org_source"><option value="employee">OE der gewählten Anstellung</option><option value="manager">OE der gewählten Führungskraft</option></select><p id="form-org-preview" aria-live="polite">Bitte Person und Führungskraft auswählen.</p><p>Bei Übertritt: Für den Rückblick der bisherigen Führungskraft deren OE wählen. Bei Stellvertretung wegen Vakanz: OE der mitarbeitenden Person beibehalten. Die gewählte OE wird für dieses Ereignis gespeichert; die Stammdaten werden nicht geändert.</p></div>
-        <div><label for="manual-type">Dialogart</label><select id="manual-type" name="event_type" required>{% for key, label in event_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
-        <div><label for="manual-scope">Pflichtumfang</label><select id="manual-scope" name="required_scope" required>{% for key, label in scopes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
-        <div><label for="manual-year">Rückblickjahr</label><input id="manual-year" name="review_year" type="number" min="2020" max="2100" value="{{ now_year }}" required></div>
-        <div><label for="manual-start">Beurteilungsbeginn</label><input id="manual-start" name="period_start" type="date" required></div>
-        <div><label for="manual-end">Beurteilungsende</label><input id="manual-end" name="period_end" type="date" required></div>
-        <div><label for="manual-dialog-date">Gesprächsdatum (falls erfolgt)</label><input id="manual-dialog-date" name="dialog_date" type="date"></div>
-        <div><label for="manual-cycle">Zuordnung zum Durchlauf</label><select id="manual-cycle" name="cycle_id"><option value="">Nach Jahr einordnen (bei Bedarf anlegen)</option>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id == selected_cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></div>
-        <div><label for="manual-review-due">Frist Rückblick</label><input id="manual-review-due" name="review_due_date" type="date"></div>
-        <div><label for="manual-outlook-due">Frist Ausblick</label><input id="manual-outlook-due" name="outlook_due_date" type="date"></div>
-        <div class="form-grid__wide"><label for="manual-reason">Begründung</label><input id="manual-reason" name="reason"></div>
-      </div>
-      <button class="button button--primary" type="submit" data-probation-submit>Dialogereignis anlegen</button>
+<section class="content-section" aria-labelledby="events-title">
+  <div class="section-heading">
+    <h2 id="events-title">{{ 'Ohne Durchlauf' if unassigned else 'Zu entscheiden' if show=='decide' else 'Alle Ereignisse' }}</h2>
+    <form class="compact-filter" method="get">{% if unassigned %}<input type="hidden" name="unassigned" value="yes">{% endif %}
+      <div><label for="event-show">Anzeigen</label><select id="event-show" name="show"><option value="decide">Zu entscheiden</option><option value="all"{% if show=='all' %} selected{% endif %}>Alle</option></select></div>
+      {% if not unassigned %}<div><label for="event-cycle">Durchlauf</label><select id="event-cycle" name="cycle_id"><option value="">Alle Durchläufe</option>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id == selected_cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></div>{% endif %}
+      <div><label for="event-search">Suche</label><input id="event-search" name="q" value="{{ event_query }}" placeholder="Name oder Personalnummer"></div>
+      <div><label for="event-type">Gesprächsart</label><select id="event-type" name="event_type"><option value="">Alle</option>{% for key, label in event_types.items() %}<option value="{{ key }}"{% if key == selected_event_type %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div><label for="event-status">Stand</label><select id="event-status" name="status"><option value="">Alle</option>{% for key, label in status_labels.items() %}<option value="{{ key }}"{% if selected_event_status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <button class="button button--small" type="submit">Filtern</button>
     </form>
-  </details>
+  </div>
+  {% if events %}
+    <p class="list-note">{{ event_total }} {{ 'Ereignis' if event_total == 1 else 'Ereignisse' }}{% if event_pages > 1 %} · Seite {{ event_page }} von {{ event_pages }}{% endif %}</p>
+    <div class="table-wrap"><table><thead><tr><th>Person</th><th>Gespräch</th><th>Führungskraft</th><th>Fristen</th><th>Stand</th><th>Entscheid</th></tr></thead><tbody>
+    {% for event in events %}
+      <tr>
+        <td><strong>{% if event.legacy_case_id %}<a href="{{ url_for('hr.person',pn=event.employee_pn,_anchor='rueckblicke') }}">{{ event.first_name }} {{ event.last_name }}</a>{% else %}{{ event.first_name }} {{ event.last_name }}{% endif %}</strong><br><span class="muted">PN {{ event.employee_pn }} · Ans. {{ event.assignment_number }}</span></td>
+        <td>{{ event.event_type_label }}<br><span class="muted">{{ event.scope_label }}{% if event.source == 'manual' %} · Manuell{% endif %}</span></td>
+        <td>{% if event.parts %}{% for part in event.parts %}<div>{{ 'Rückblick' if part.document_kind=='review' else 'Ausblick' }}: {% if event.cycle_id %}<a href="{{ url_for('hr.person',pn=part.manager_pn,_anchor='team') }}">{{ part.manager_name }}</a>{% else %}{{ part.manager_name }}{% endif %}</div>{% endfor %}{% else %}{{ event.manager_name }}{% endif %}</td>
+        <td>{% if event.review_due_date %}<strong>Rückblick:</strong> {{ event.review_due_date|datum }}{% endif %}{% if event.outlook_due_date %}{% if event.review_due_date %}<br>{% endif %}<strong>Ausblick:</strong> {{ event.outlook_due_date|datum }}{% endif %}{% if not event.review_due_date and not event.outlook_due_date %}–{% endif %}</td>
+        <td><span class="status">{{ status_labels.get(event.status,event.status) }}</span></td>
+        <td>
+          {% if event.decision == 'cycle' %}{% set matching = cycles|selectattr('review_year','equalto',event.review_year)|list %}
+            {% if matching %}<form action="{{ url_for('main.attach_dialog_event',event_id=event.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><label>Durchlauf<select name="cycle_id" required>{% for c in matching %}<option value="{{ c.id }}">{{ c.review_year }}/{{ c.outlook_year }}</option>{% endfor %}</select></label><label>Begründung (freiwillig)<input name="reason"></label><button class="button">Zuordnen</button></form>
+            {% else %}<a href="{{ url_for('hr.cycle_plan',new='yes',year=event.review_year) }}">Zuerst Durchlauf {{ event.review_year }} anlegen</a>{% endif %}
+          {% endif %}
+          {% if event.sap_leading %}<span class="muted">Für SAP gewählt</span>
+          {% elif event.required_scope in ['full', 'review_only'] and event.legacy_case_id and event.status != 'cancelled' %}<form action="{{ url_for('main.mark_leading_sap_event', event_id=event.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><button class="link-button compact-action" type="submit">Diesen Rückblick für SAP auswählen</button></form>{% endif %}
+          {% if event.source=='manual' and event.status!='cancelled' %}<details><summary>Fehlanlage aufheben</summary><form action="{{ url_for('main.cancel_dialog_event',event_id=event.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><label>Begründung<input name="reason"></label><button class="button button--danger">Aufheben</button></form></details>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody></table></div>
+    {% if event_pages > 1 %}<nav class="pagination" aria-label="Seiten der Ereignisse">{% if event_page > 1 %}<a class="button button--small" href="{{ page_url(event_page-1) }}">Zurück</a>{% endif %}<span>Seite {{ event_page }} von {{ event_pages }}</span>{% if event_page < event_pages %}<a class="button button--small" href="{{ page_url(event_page+1) }}">Weiter</a>{% endif %}</nav>{% endif %}
+  {% elif show == 'decide' %}<div class="empty-state">Nichts zu entscheiden.</div>
+  {% else %}<div class="empty-state">Keine Ereignisse für diese Auswahl.</div>{% endif %}
+</section>
+
+<details class="legacy-box" id="manual-event"{% if open_form %} open{% endif %}>
+  <summary>Ereignis erfassen</summary>
+  <form action="{{ url_for('main.add_dialog_event') }}" method="post" data-probation-event><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">{% if planning_back %}<input type="hidden" name="back" value="{{ planning_back }}">{% endif %}
+    <p class="info-box" data-probation-note hidden>Der Rückblick Probezeit wird als eigener Auftrag angelegt; ein bestehender Ausblick bleibt.</p>
+    <div class="form-grid form-grid--three">
+      <div><label for="employee-search">Person suchen</label><input id="employee-search" type="search" data-filter-select="manual-employee" value="{{ request.args.get('person','') }}" placeholder="Name, OE oder Funktion"><label for="manual-employee">Person und Anstellung</label><select id="manual-employee" name="employment_id" required><option value="">Bitte auswählen</option>{% for employee in employee_choices %}<option value="{{ employee.id }}" data-org="{{ employee.org_unit }}" data-entry-date="{{ employee.entry_date }}" data-probation-end="{{ employee.probation_end }}">{{ employee.last_name }} {{ employee.first_name }} · {{ employee.org_unit or 'OE fehlt' }} · {{ employee.position }} · Ans. {{ employee.assignment_number }} · PN {{ employee.person_number }}</option>{% endfor %}</select></div>
+      <div><label for="manager-search">Führungskraft suchen</label><input id="manager-search" type="search" data-filter-select="manual-manager" placeholder="Name oder OE"><label for="manual-manager">Zuständige Führungskraft</label><select id="manual-manager" name="manager_pn" required><option value="">Bitte auswählen</option>{% for manager in manager_choices %}<option value="{{ manager.pn }}" data-org="{{ manager.org_unit }}">{{ manager.last_name }} {{ manager.first_name }} · {{ manager.org_unit or 'OE fehlt' }} · PN {{ manager.pn }}</option>{% endfor %}</select></div>
+      <div><label for="form-org-source">OE</label><select id="form-org-source" name="form_org_source"><option value="employee">OE der Anstellung</option><option value="manager">OE der Führungskraft</option></select><p id="form-org-preview" aria-live="polite"></p><p class="muted">Bei Übertritt die OE der bisherigen Führungskraft, bei Stellvertretung die OE der Person.</p></div>
+      <div><label for="manual-type">Gesprächsart</label><select id="manual-type" name="event_type" required>{% for key, label in event_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+      <div><label for="manual-scope">Umfang</label><select id="manual-scope" name="required_scope" required>{% for key, label in scopes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+      <div><label for="manual-year">Rückblickjahr</label><input id="manual-year" name="review_year" type="number" min="2020" max="2100" value="{{ now_year }}" required></div>
+      <div><label for="manual-start">Beurteilungsbeginn</label><input id="manual-start" name="period_start" type="date" required></div>
+      <div><label for="manual-end">Beurteilungsende</label><input id="manual-end" name="period_end" type="date" required></div>
+      <div><label for="manual-dialog-date">Gesprächsdatum (falls erfolgt)</label><input id="manual-dialog-date" name="dialog_date" type="date"></div>
+      <div><label for="manual-cycle">Durchlauf</label><select id="manual-cycle" name="cycle_id"><option value="">Nach Jahr einordnen</option>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id == selected_cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></div>
+      <div><label for="manual-review-due">Frist Rückblick</label><input id="manual-review-due" name="review_due_date" type="date"></div>
+      <div><label for="manual-outlook-due">Frist Ausblick</label><input id="manual-outlook-due" name="outlook_due_date" type="date"></div>
+      <div class="form-grid__wide"><label for="manual-reason">Begründung</label><input id="manual-reason" name="reason"></div>
+    </div>
+    <button class="button button--primary" type="submit" data-probation-submit>Dialogereignis anlegen</button>
+  </form>
+</details>
 {% endblock %}
 
 {% block scripts %}<script src="{{ url_for('static',filename='manual_event.js') }}" defer></script><script src="{{ url_for('static',filename='probation_event.js') }}" defer></script>{% endblock %}

@@ -133,3 +133,33 @@ def files(db, limit=50) -> list[dict]:
         result.append({'id': batch['id'], 'filename': batch['original_filename'], 'created_at': batch['created_at'],
                        'result': line})
     return result
+
+
+# The findings of a file read in before the comparison existed, in words for HR.
+ISSUE_TYPES = {'conflicting_duplicate': 'Widersprüchliche Datensätze', 'multiple_employment': 'Mehrere Anstellungen',
+               'multiple_permissions': 'Mehrere Bewilligungen', 'exact_duplicate': 'Identische doppelte Zeile',
+               'missing_person_number': 'Personalnummer fehlt', 'missing_manager': 'Führungskraft fehlt'}
+SEVERITIES = {'blocking': 'Vor Verarbeitung klären', 'warning': 'Prüfhinweis', 'info': 'Information'}
+ISSUE_STATES = {'open': 'Offen', 'resolved': 'Geklärt', 'ignored': 'Geprüft'}
+
+
+def earlier_files(db) -> list[dict]:
+    """Files read in before the comparison, newest first, each with its findings.
+
+    Imports written by the comparison itself are left out: they are the files
+    of the comparison. Only these earlier files carry findings of their own.
+    """
+    result = []
+    for item in db.execute('''SELECT si.* FROM sap_imports si
+            WHERE NOT EXISTS (SELECT 1 FROM hr_sap_changes c WHERE c.applied_import_id=si.id)
+            ORDER BY si.imported_at DESC, si.id DESC'''):
+        issues = []
+        for issue in db.execute('''SELECT * FROM sap_import_issues WHERE sap_import_id=?
+                ORDER BY CASE severity WHEN 'blocking' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END,
+                         person_number, employment_assignment, id''', (item['id'],)):
+            issue = dict(issue)
+            issue['rows'] = ', '.join(str(n) for n in json.loads(issue['row_numbers_json'] or '[]'))
+            issues.append(issue)
+        result.append({**dict(item), 'issues': issues,
+                       'open_blocking': sum(i['severity'] == 'blocking' and i['status'] == 'open' for i in issues)})
+    return result

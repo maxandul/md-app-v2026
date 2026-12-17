@@ -324,7 +324,7 @@ class WebAppIntegrationTest(unittest.TestCase):
         self._prepare_cycle()
         pages = {
             "/stammdaten": "SAP-Datenstände",
-            "/dialoge": "Durchläufe und Dialogpflichten",
+            "/dialoge": "<h1>Ereignisse</h1>",
             "/ruecklaeufe": "PDFs prüfen und verarbeiten",
             "/sap-export": "SAP-Export vorbereiten",
             "/auswertungen": "Prozess- und Organisationsauswertungen",
@@ -863,18 +863,17 @@ class WebAppIntegrationTest(unittest.TestCase):
                     today=date(2026, 3, 1),
                 )
 
-    def test_dialog_page_offers_deadlines_and_links_reminders(self) -> None:
+    def test_event_page_shows_deadlines_but_no_cycle_controls(self) -> None:
         cycle_id = self._prepare_cycle()
-        response = self.client.get(f"/dialoge?cycle_id={cycle_id}")
+        response = self.client.get(f"/dialoge?cycle_id={cycle_id}&show=all")
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        self.assertIn("Fristen des regulären Durchlaufs", page)
         self.assertIn("Rückblick:</strong> 31.01.2026", page)
         self.assertIn("Ausblick:</strong> 28.02.2026", page)
-        self.assertIn("maximal 50 pro Seite", page)
-        # Reminders are made on the page «Erinnern»; the dialog page links to it for the cycle.
-        self.assertIn(f'href="/arbeit/erinnern?cycle_id={cycle_id}">Zur Seite «Erinnern»', page)
-        self.assertNotIn("Outlook-Entwürfe erstellen", page)
+        # Deadlines of the whole cycle, reminders and opening a cycle are on the cycle page «Durchlauf».
+        for removed in ("Fristen des regulären Durchlaufs", f"/cycles/{cycle_id}/deadlines", "Durchlauf eröffnen",
+                        'action="/cycles"', "/arbeit/erinnern", "Outlook-Entwürfe erstellen"):
+            self.assertNotIn(removed, page)
 
     def test_analytics_filters_aggregates_and_exports_without_small_groups(self) -> None:
         cycle_id = self._prepare_cycle()

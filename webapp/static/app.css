@@ -127,9 +127,6 @@ code { padding: 2px 5px; background: var(--zh-black-10); font-family: Consolas, 
 .compact-filter > div { min-width: 150px; }
 .compact-filter label { margin: 0 0 4px; font-size: 13px; }
 .compact-filter .button { margin: 0; }
-.deadline-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.deadline-grid .content-card { display: grid; gap: 8px; padding: 18px; }
-.deadline-grid .content-card h3, .deadline-grid .content-card p { margin: 0; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .form-grid { display: grid; gap: 0 16px; }
 .form-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -172,7 +169,6 @@ progress::-moz-progress-bar { background: var(--zh-blue); }
   .task-row { grid-template-columns: 80px minmax(0, 1fr) auto; }
   .task-row__date { display: none; }
   .form-grid--three { grid-template-columns: 1fr 1fr; }
-  .deadline-grid { grid-template-columns: 1fr; }
   .chart-row { grid-template-columns: 150px minmax(160px, 1fr) 100px; }
 }
 @media (max-width: 600px) {

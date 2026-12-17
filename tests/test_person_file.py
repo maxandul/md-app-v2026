@@ -99,13 +99,13 @@ class PersonFileTest(unittest.TestCase):
         word_feedback.confirm_feedback(self.db, item, cycle_id=self.cycle_id, manager_pn='111116', fields={'keep': 'Mehr Austausch'})
         self.db.commit()
         team = self.section(self.page('/mitarbeitende/111116'), 'team')
-        self.assertIn('href="/arbeit/feedback?manager=111116">Feedbacks</a>', team)
+        self.assertIn(f'href="/feedback-collections/{self.cycle_id}/111116">Feedbacks</a>', team)
         # A part reassigned to someone else counts for the new manager.
         self.assign('outlook')
         self.assertIn('id="team"', self.page('/mitarbeitende/111114'))
         self.assertIn('4 offene Rückblicke und Ausblicke', self.page('/mitarbeitende/111116'))
         # Links to managers lead to the file at the team.
-        self.assertRegex(self.page('/arbeit/feedback'), r'href="/mitarbeitende/111116\?back=[^"#]*#team">')
+        self.assertIn('href="/mitarbeitende/111116#team"', self.page(f'/feedback-collections/{self.cycle_id}/111116'))
 
     def test_returns_are_filtered_by_the_exact_personnel_number(self):
         pn = self.person()

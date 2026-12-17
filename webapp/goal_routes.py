@@ -271,7 +271,7 @@ def target_task(row, source):
         return url_for('main.goal_sources',pn=source['person_number'],assignment=source['assignment_number'],year=source['goal_year']), 'Vorjahresziele auswählen'
     if row['task']=='sap' and row['part']:
         cycle=get_db().execute('SELECT sap_import_id FROM cycles WHERE id=?',(row['part']['cycle_id'],)).fetchone()
-        return url_for('main.import_detail',import_id=cycle['sap_import_id']), 'SAP-Konflikte anzeigen'
+        return url_for('sap_work.index',import_id=cycle['sap_import_id'],_anchor=f"import-{cycle['sap_import_id']}"), 'SAP-Konflikte anzeigen'
     if row['task']=='templates':
         return url_for('main.administration'), 'Word-Vorlage einrichten'
     if row['task']=='dispatch' and row.get('dispatch'):

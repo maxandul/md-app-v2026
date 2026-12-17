@@ -48,6 +48,24 @@ def _returned(connection: sqlite3.Connection, cycle_id: int) -> bool:
     ).fetchone()[0])
 
 
+def default_cycle(connection: sqlite3.Connection, year=None):
+    """Id of the cycle a page opens when none is chosen.
+
+    The newest open cycle, else the newest; with ``year`` the newest cycle of
+    that review year. None without any cycle.
+    """
+    if year:
+        row = connection.execute(
+            "SELECT id FROM cycles WHERE review_year = ? ORDER BY id DESC LIMIT 1", (year,)
+        ).fetchone()
+        if row:
+            return row["id"]
+    row = connection.execute(
+        "SELECT id FROM cycles ORDER BY status = ?, review_year DESC, id DESC LIMIT 1", (CLOSED,)
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def cycle_phase(connection: sqlite3.Connection, cycle) -> str:
     """The phase of a cycle, derived from its data and never stored.
 
@@ -443,8 +461,4 @@ def dashboard_data(connection: sqlite3.Connection) -> dict:
         ORDER BY c.review_year DESC
         """
     ).fetchall()
-    from .sap_staging import available as staged
-    if staged(connection):
-        selections={r['applied_import_id']:r['batch_id'] for r in connection.execute('SELECT applied_import_id,batch_id FROM hr_sap_changes WHERE applied_import_id IS NOT NULL')}
-        imports=[{**dict(r),'selection_batch_id':selections.get(r['id'])} for r in imports]
     return {"imports": imports, "cycles": cycles}

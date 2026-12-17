@@ -183,9 +183,10 @@ class PartConsumersTest(unittest.TestCase):
                 super().__init__();self.managers={}
             def handle_starttag(self,tag,attrs):
                 attrs=dict(attrs)
-                if tag=='input' and attrs.get('name')=='manager_pn':
+                if tag=='option' and 'value' in attrs and attrs['value'].isdigit():
                     self.managers[attrs['value']]='disabled' not in attrs
-        response=self.client.get('/versand',query_string={'cycle_id':self.cycle_id,'workflow':'workbook'})
+        # «Versand» offers both managers of a split conversation (choice to limit the run).
+        response=self.client.get(f'/arbeit/versandetappen/{self.cycle_id}')
         self.assertEqual(response.status_code,200)
         selection=SelectionParser();selection.feed(response.text)
         self.assertTrue(selection.managers.get('111114'))

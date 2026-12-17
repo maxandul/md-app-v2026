@@ -97,7 +97,7 @@ def saved(kind,source_id):
             part_change_links.enrich(db,{'effects':{'files':[],'evidence':blocker['evidence']},'part':{}},request.full_path)
     if kind=='person':
         record=db.execute('SELECT p.case_id,c.cycle_id FROM word_person_corrections p JOIN dialog_cases c ON c.case_id=p.case_id WHERE p.id=?',(source_id,)).fetchone()
-        source_href=url_for('main.person_word_correction',cycle_id=record['cycle_id'],case_id=record['case_id'],_anchor='correction-'+str(source_id)) if record else url_for('main.dispatch')
+        source_href=url_for('main.person_word_correction',cycle_id=record['cycle_id'],case_id=record['case_id'],_anchor='correction-'+str(source_id)) if record else url_for('main.dispatch',view='overview',cycle_id='')
     else:source_href=url_for('goal_work.dispatch',dispatch_id=source_id)
     page=max(1,request.args.get('page',1,type=int));pages=max(1,((len(plan['documents']) if plan else 0)+49)//50);page=min(page,pages)
     return render_template('shipping/saved_redelivery.html',active_nav='dispatch',plan=plan,error=error,token=signed_token,kind=kind,source_id=source_id,

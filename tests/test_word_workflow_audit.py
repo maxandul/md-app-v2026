@@ -22,12 +22,16 @@ class WordWorkflowAuditTest(unittest.TestCase):
         client=self.app.test_client()
         manager=f'/cycles/{self.cycle_id}/managers/111116'
         case=f'/cycles/{self.cycle_id}/cases/{self.case_id}'
-        for page in ['/', '/stammdaten','/dialoge','/versand','/ruecklaeufe','/sap-export','/auswertungen',manager,case]:
+        for page in ['/', '/stammdaten','/dialoge','/ruecklaeufe','/sap-export','/auswertungen',manager,case]:
             self.assertEqual(client.get(page).status_code,200,page)
-        response=client.post(manager+'/word-package')
-        self.assertEqual(response.status_code,200)
-        self.assertTrue(response.data.startswith(b'PK')); response.close()
+        self.assertEqual(client.get('/versand').status_code,302)
+        # Packages are made by «Versand»; the manager page offers the stored package.
+        self.assertEqual(client.post(manager+'/word-package').status_code,404)
+        from webapp.services.word_dispatch import prepare_word_batch
+        prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=Path(self.app.config['STORAGE_ROOT'])/'word_dispatch')
         package=self.db.execute('SELECT id FROM word_dispatch_packages').fetchone()[0]
+        with client.get(f'/word-packages/{package}/download') as response:
+            self.assertTrue(response.data.startswith(b'PK'))
         self.assertIn(f'/word-packages/{package}/download',client.get(manager).text)
         for kind,year in [('review',2025),('outlook',2026)]:
             path=sample_pdf(self.root/f'{kind}.pdf',kind=kind,year=year)
@@ -67,12 +71,12 @@ class WordWorkflowAuditTest(unittest.TestCase):
         self.assertEqual([goal['title'] for goal in development], ['Entwicklung'])
         self.assertEqual(source['case_id'], self.case_id)
         next_case = self.db.execute("SELECT case_id FROM dialog_cases WHERE cycle_id=? AND employee_pn='111113'", (next_cycle,)).fetchone()[0]
-        response = client.post(f'/cycles/{next_cycle}/managers/111116/word-package', data={'case_id': next_case})
-        self.assertEqual(response.status_code, 200)
-        with ZipFile(io.BytesIO(response.data)) as archive:
+        from webapp.services.word_packages import create_word_package
+        path, _manifest = create_word_package(self.db, cycle_id=next_cycle, manager_pn='111116', template_paths=self.paths,
+                                              output_dir=self.root/'next', case_id=next_case)
+        with ZipFile(path) as archive:
             reviews = [name for name in archive.namelist() if name.endswith('.docx') and 'Rückblick' in name]
             contents = [fixtures.controls(fixtures.xml_for(archive.read(name))) for name in reviews]
-        response.close()
         self.assertTrue(any('Erstes Ziel' in value.get('rb_ziel_vorjahr_1', '') for value in contents))
         self.assertEqual(self.db.execute('SELECT status FROM dialog_cases WHERE case_id=?',(next_case,)).fetchone()[0], 'offen')
 
@@ -140,7 +144,8 @@ class WordWorkflowAuditTest(unittest.TestCase):
 
     def test_setup_explains_default_config_and_relative_paths(self):
         self.app.config['WORD_TEMPLATE_PATHS']={}
-        for page in ['/versand',f'/cycles/{self.cycle_id}/managers/111116']:
+        # «Versand» shows the same help (tests/test_dispatch_takeover.py); this fixture predates its tables.
+        for page in [f'/cycles/{self.cycle_id}/managers/111116']:
             html=self.app.test_client().get(page).text
             self.assertIn('instance/word_config.json',html)
             self.assertIn('../templates/Dateiname.docx',html)

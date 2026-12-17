@@ -483,9 +483,11 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         browser.expect('5 aktive Gesprächsaufträge · 10 erforderliche Gesprächsteile' in browser.text(),
                        'the cycle page must report 5 cases with 10 required parts')
 
-        browser.step = '4 create Word packages for the whole cycle'
-        browser.open(f'/versand?view=regular&cycle_id={cycle_id}')
-        browser.submit('Word-Pakete für Auswahl erzeugen', check=[('selection_mode', 'all')])
+        browser.step = '4 send everything ready of the cycle as Outlook drafts («Versand»)'
+        browser.open(f'/arbeit/versandetappen/{cycle_id}')
+        browser.expect('Bereit: 2 Führungskräfte, 10 Unterlagen' in browser.text(),
+                       'the dispatch page must offer both managers with all 10 documents')
+        browser.submit('Als Outlook-Entwürfe anlegen')
         packages = self.query(
             "SELECT * FROM word_dispatch_packages WHERE cycle_id=? AND discarded_at='' ORDER BY id",
             (cycle_id,),
@@ -495,17 +497,15 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         browser.expect(len(package_ids) == 1, f'expected one package for manager {MANAGER_PN}')
         package_id = package_ids[0]
         browser.expect(Path(packages[0]['stored_path']).is_file(), 'the package file must exist')
-
-        browser.step = '5 Outlook draft and dispatch confirmation'
-        browser.open(f'/versand/pakete/{package_id}')
-        browser.submit('Outlook-Entwurf für diese Ausgabe erstellen', check=['checked'])
         deliveries = self.query('SELECT * FROM word_mail_deliveries WHERE package_id=?', (package_id,))
         browser.expect(len(deliveries) == 1 and deliveries[0]['status'] == 'draft_created',
                        'the Outlook draft must be recorded for the package')
         browser.expect(deliveries[0]['outlook_entry_id'] == 'TEST-ENTRY',
                        'the draft must come from the Outlook stub, not from a real Outlook')
         browser.expect(deliveries[0]['sender_email'] == HR_MAILBOX, 'the HR mailbox must be the sender')
-        browser.submit('Versand dieser Ausgabe bestätigen', check=['checked'])
+
+        browser.step = '5 confirm all drafts as sent with one confirmation'
+        browser.submit('Alle 2 Entwürfe sind versendet')
         status = self.scalar('SELECT status FROM word_mail_deliveries WHERE package_id=?', (package_id,))
         browser.expect(status == 'sent_confirmed', f'the dispatch must be confirmed, status is "{status}"')
 

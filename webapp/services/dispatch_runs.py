@@ -19,7 +19,11 @@ with a fixed reason, and they go along with the next run once corrected.
                 outcome hold the run (``pause_code``); «Weiter» goes on. Managers
                 not sent are tried again with «Erneut versuchen», with a new package.
 * ``resolve_unclear`` HR says what happened to interrupted mails, several at once.
-* ``settle_drafts`` all drafts of the runs confirmed as sent, or discarded, at once.
+* ``settle_drafts`` all drafts confirmed as sent, or discarded, at once.
+
+Open regular packages of the earlier dispatch page are taken over: drafts and
+unclear or failed mails are settled here like those of a run; packages never
+handed to Outlook hold nothing (``prepared_packages``) and a run discards them.
 
 The documentation stays where it was: ``word_dispatch_packages`` and
 ``word_mail_deliveries``, so reminders, returns, ``part_delivery`` and the
@@ -147,6 +151,17 @@ def in_scope(limit: dict, unit: str, manager_pn: str) -> bool:
 # --- Plan ---------------------------------------------------------------------------------------
 
 
+# A regular package of the cycle: not a probation request and not a repeated delivery (they keep their page).
+REGULAR = ("json_extract(p.manifest_json,'$.probation_request') IS NULL "
+           "AND json_extract(p.manifest_json,'$.redelivery') IS NULL")
+
+
+def _not_in_run(db) -> str:
+    """SQL: the package ``p`` was not made by a run (it comes from the earlier dispatch page)."""
+    return 'AND p.id NOT IN (SELECT package_id FROM hr_dispatch_run_items WHERE package_id IS NOT NULL)' \
+        if available(db) else ''
+
+
 def _retry_packages(db) -> set[int]:
     """Packages of runs whose mail failed safely: nothing reached Outlook, they hold nothing."""
     if not available(db):
@@ -155,10 +170,30 @@ def _retry_packages(db) -> set[int]:
         JOIN word_mail_deliveries d ON d.package_id=i.package_id WHERE d.status='failed' ''')}
 
 
+def prepared_packages(db, cycle_id) -> list[int]:
+    """Regular packages of the earlier dispatch page never handed to Outlook (no mail), still current.
+
+    Nothing of them reached a manager and no way sends them any more: they hold
+    nothing, their parts are ready again, and a run discards them when it starts.
+    """
+    return [row[0] for row in db.execute(f'''SELECT p.id FROM word_dispatch_packages p
+        LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
+        WHERE p.cycle_id=? AND p.discarded_at='' AND d.id IS NULL AND {REGULAR} {_not_in_run(db)}
+          AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id
+              AND x.manager_pn=p.manager_pn AND x.discarded_at=''
+              AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')
+                  =COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))
+        ORDER BY p.id''', (cycle_id,))]
+
+
 def _held_outputs(db, cycle_id) -> dict:
-    """``part_delivery.outputs`` without the packages of runs that are tried again."""
+    """``part_delivery.outputs`` without the packages that hold nothing.
+
+    Left out are packages of runs that are tried again and regular packages of the
+    earlier page never handed to Outlook (``prepared_packages``).
+    """
     outputs = delivery.outputs(db, cycle_id=cycle_id)
-    retry = _retry_packages(db)
+    retry = _retry_packages(db) | set(prepared_packages(db, cycle_id))
     if not retry:
         return outputs
     return {key: [output for output in values if output.get('package_id') not in retry]
@@ -380,19 +415,6 @@ def obstacles(plan_value: dict, template_paths: dict) -> str:
             'Einrichtung hinterlegt ist.')
 
 
-def open_elsewhere(db, cycle_id) -> int:
-    """Packages of the earlier dispatch page of this cycle still open (prepared, draft, failed, in work)."""
-    run_packages = 'AND p.id NOT IN (SELECT package_id FROM hr_dispatch_run_items WHERE package_id IS NOT NULL)' \
-        if available(db) else ''
-    return db.execute(f'''SELECT COUNT(*) FROM word_dispatch_packages p
-        LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
-        WHERE p.cycle_id=? AND p.discarded_at='' {run_packages}
-          AND (d.status IN ('processing','draft_created','failed') OR (d.id IS NULL AND p.id=(
-              SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn
-              AND x.discarded_at='' AND COALESCE(json_extract(x.manifest_json,'$.stage_key'),'')
-                  =COALESCE(json_extract(p.manifest_json,'$.stage_key'),''))))''', (cycle_id,)).fetchone()[0]
-
-
 # --- Text ---------------------------------------------------------------------------------------
 
 
@@ -604,10 +626,18 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, templ
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
                             (cycle_id, user_id, mode, sender_email, subject, body, json.dumps(limit, sort_keys=True),
                              uuid.uuid4().hex, request_key, json.dumps(held, sort_keys=True), stamp, stamp)).lastrowid
-        decisions._audit(db, user_id, 'dispatch_run_started', 'hr_dispatch_runs', run_id,
-                         {'mode': mode, 'cycle_id': cycle_id, 'managers': current['messages'],
-                          'documents': current['documents'], 'held': held,
-                          'limited': bool(limit['org_units'] or limit['manager_pns']), 'edited': edited}, stamp)
+        # Packages of the earlier page that never reached Outlook: their parts go with this run.
+        prepared = prepared_packages(db, cycle_id)
+        discarded = db.execute(f'''UPDATE word_dispatch_packages SET discarded_at=? WHERE discarded_at=''
+            AND id IN ({','.join('?' for _ in prepared) or 'NULL'})
+            AND NOT EXISTS(SELECT 1 FROM word_mail_deliveries d WHERE d.package_id=word_dispatch_packages.id)''',
+                               (stamp, *prepared)).rowcount
+        details = {'mode': mode, 'cycle_id': cycle_id, 'managers': current['messages'],
+                   'documents': current['documents'], 'held': held,
+                   'limited': bool(limit['org_units'] or limit['manager_pns']), 'edited': edited}
+        if discarded:
+            details['discarded'] = discarded
+        decisions._audit(db, user_id, 'dispatch_run_started', 'hr_dispatch_runs', run_id, details, stamp)
         db.commit()
     except ValueError:
         raise
@@ -888,32 +918,68 @@ def result_lines(run: dict) -> list[str]:
 
 
 def unclear(db, cycle_id=None) -> list[dict]:
-    """Mails of runs in work or with an unclear outcome, oldest first, with the manager's name."""
+    """Mails with an unclear outcome, oldest first, with the manager's name.
+
+    Mails of runs in work or interrupted (``id``: the run entry), and regular mails
+    of the earlier dispatch page interrupted or failed (``id`` None): that page asked
+    to look in Outlook before any retry, so a failure there is not known to be safe.
+    """
     if not available(db):
         return []
-    return [dict(row) for row in db.execute('''SELECT i.id,i.manager_pn,i.documents,i.created_at,r.mode,r.cycle_id,
-            COALESCE(NULLIF(TRIM(COALESCE(e.first_name,'')||' '||COALESCE(e.last_name,'')),''),'Führungskraft ohne Namen')
-                AS manager_name
+    name = """COALESCE(NULLIF(TRIM(COALESCE(e.first_name,'')||' '||COALESCE(e.last_name,'')),''),
+        'Führungskraft ohne Namen') AS manager_name"""
+    rows = [dict(row) for row in db.execute(f'''SELECT i.id,i.package_id,i.manager_pn,i.documents,i.created_at,r.mode,
+            r.cycle_id,{name}
         FROM hr_dispatch_run_items i JOIN hr_dispatch_runs r ON r.id=i.run_id
         JOIN word_mail_deliveries d ON d.package_id=i.package_id
         LEFT JOIN employees e ON e.pn=i.manager_pn
         WHERE i.status='processing' AND d.status='processing' AND (? IS NULL OR r.cycle_id=?)
         ORDER BY i.id''', (cycle_id, cycle_id))]
+    rows += [dict(row) for row in db.execute(f'''SELECT NULL AS id,p.id AS package_id,p.manager_pn,
+            json_array_length(p.manifest_json,'$.documents') AS documents,d.updated_at AS created_at,'' AS mode,
+            p.cycle_id,{name}
+        FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
+        LEFT JOIN employees e ON e.pn=p.manager_pn
+        WHERE d.status IN ('processing','failed') AND {REGULAR} {_not_in_run(db)} AND (? IS NULL OR p.cycle_id=?)
+        ORDER BY p.id''', (cycle_id, cycle_id))]
+    return rows
 
 
-def resolve_unclear(db, item_ids, outcome: str, *, user_id=None) -> int:
+def _resolve_page_packages(db, package_ids, outcome: str, user_id, stamp) -> int:
+    """Mails of the earlier page HR looked up in Outlook: sent, or not sent (the parts are ready again)."""
+    ids = sorted({int(value) for value in package_ids})
+    if not ids:
+        return 0
+    status, code = ('sent_confirmed', 'confirmed_by_hr') if outcome == 'sent' else ('cancelled', 'released_by_hr')
+    changed = 0
+    for row in db.execute(f'''SELECT p.id FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
+            WHERE d.status IN ('processing','failed') AND {REGULAR} {_not_in_run(db)}
+            AND p.id IN (SELECT value FROM json_each(?))''', (json.dumps(ids),)).fetchall():
+        updated = db.execute('''UPDATE word_mail_deliveries SET status=?,encryption_flag_verified=?,error_message=?,
+            updated_at=? WHERE package_id=? AND status IN ('processing','failed')''',
+                             (status, int(status == 'sent_confirmed'), ERROR_CODES[code], stamp, row['id'])).rowcount
+        if updated:
+            changed += 1
+            decisions._audit(db, user_id, 'dispatch_run_resolved', 'word_dispatch_packages', row['id'],
+                             {'status': status, 'error_code': code}, stamp)
+    return changed
+
+
+def resolve_unclear(db, item_ids, outcome: str, *, user_id=None, package_ids=()) -> int:
     """HR says what happened to interrupted mails: ``sent`` or ``not_sent``. Raises ValueError.
 
     ``sent``: the mail is there as the run intended (sent, or a draft for a run of
     drafts). ``not_sent``: the mail counts as not handed over; its parts are ready
-    again (and an active run tries the manager again).
+    again (and an active run tries the manager again). ``item_ids``: entries of
+    runs; ``package_ids``: mails of the earlier page (``unclear`` with ``id`` None),
+    which count as sent or as cancelled.
     """
     if outcome not in ('sent', 'not_sent'):
         raise ValueError('Bitte «Wurde gesendet» oder «Wurde nicht gesendet» wählen.')
     if not available(db):
         raise ValueError('Die Datenbank kennt diese Funktion noch nicht. Bitte die App einmal neu starten.')
     ids = sorted({int(value) for value in item_ids})
-    if not ids:
+    if not ids and not package_ids:
         raise ValueError('Bitte mindestens eine Mail auswählen.')
     with outlook_lock(db):
         stamp = _stamp()
@@ -938,21 +1004,24 @@ def resolve_unclear(db, item_ids, outcome: str, *, user_id=None) -> int:
                     WHERE id=? AND status='processing' ''', (status, code, user_id, stamp, row['id'])).rowcount
                 decisions._audit(db, user_id, 'dispatch_run_resolved', 'word_dispatch_packages', row['package_id'],
                                  {'status': delivered, 'error_code': code}, stamp)
+            changed += _resolve_page_packages(db, package_ids, outcome, user_id, stamp)
     if not changed:
         raise ValueError('Diese Mails sind nicht mehr offen. Bitte die Seite neu laden.')
     return changed
 
 
 def drafts(db, cycle_id) -> list[dict]:
-    """Drafts the runs of ``cycle_id`` left in Outlook and nobody confirmed yet."""
+    """Drafts of regular packages of ``cycle_id`` in Outlook nobody confirmed yet, from a run or the earlier page."""
     if not available(db):
         return []
-    return [dict(row) for row in db.execute('''SELECT i.package_id,i.manager_pn,i.documents,
+    return [dict(row) for row in db.execute(f'''SELECT p.id AS package_id,p.manager_pn,
+            COALESCE(i.documents,json_array_length(p.manifest_json,'$.documents')) AS documents,
             COALESCE(NULLIF(TRIM(COALESCE(e.first_name,'')||' '||COALESCE(e.last_name,'')),''),'Führungskraft ohne Namen')
                 AS manager_name
-        FROM hr_dispatch_run_items i JOIN hr_dispatch_runs r ON r.id=i.run_id
-        JOIN word_mail_deliveries d ON d.package_id=i.package_id LEFT JOIN employees e ON e.pn=i.manager_pn
-        WHERE r.cycle_id=? AND d.status='draft_created' ORDER BY manager_name,i.manager_pn''', (cycle_id,))]
+        FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
+        LEFT JOIN hr_dispatch_run_items i ON i.package_id=p.id LEFT JOIN employees e ON e.pn=p.manager_pn
+        WHERE p.cycle_id=? AND d.status='draft_created' AND (i.id IS NOT NULL OR ({REGULAR}))
+        ORDER BY manager_name,p.manager_pn,p.id''', (cycle_id,))]
 
 
 def settle_drafts(db, cycle_id, package_ids, outcome: str, *, user_id=None) -> int:

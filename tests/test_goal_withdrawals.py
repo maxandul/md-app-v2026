@@ -150,7 +150,7 @@ class GoalWithdrawalsTest(unittest.TestCase):
         self.assertEqual([(r['kind'],r['id']) for r in open_items],[('package',package)])
         page=self.client.get(f'/arbeit/ziele/ruecknahmen/{withdrawal}')
         self.assertEqual(page.status_code,200)
-        self.assertIn(f'/versand?cycle_id={self.cycle_id}',page.text)
+        self.assertIn(f'/arbeit/versandetappen?cycle_id={self.cycle_id}',page.text)
         with self.assertRaisesRegex(ValueError,'Outlook'):self.resolve(withdrawal)
 
     def test_duplicate_withdrawal_and_wrong_decision_context_rejected(self):

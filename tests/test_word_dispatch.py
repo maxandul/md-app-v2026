@@ -37,43 +37,22 @@ class WordDispatchTest(unittest.TestCase):
     def candidates(self):
         return word_dispatch_candidates(self.db,cycle_id=self.cycle_id,template_paths=self.paths)
 
-    def test_person_change_decision_and_new_change(self):
+    def test_sent_output_needs_no_decision_after_a_change(self):
+        # A sent output stays as it is: no decision or reason per person (the reason was removed).
         self.prepare()
         item = self.candidates()[0]
         self.send([item['id']], FakeOutlook(), delivery_mode='send')
         self.db.execute("UPDATE employees SET first_name='Korrigiert' WHERE pn='111113'")
         self.db.commit()
         changed = self.candidates()[0]
-        change = next(c for c in changed['source_changes'] if c['case_id'] == self.case_id)
-        self.assertIn('Vorname:', change['details'])
-        self.assertFalse(changed['changes_resolved'])
+        self.assertEqual(changed['readiness_error'], '')
+        self.assertEqual(changed['delivery_status'], 'sent_confirmed')
+        self.assertFalse(changed['ready'])
         client = self.app.test_client()
-        self.assertIn('Nur Formulare dieser Person erzeugen', client.get(f'/versand?cycle_id={self.cycle_id}').text)
         response = client.post(f"/word-packages/{item['id']}/changes", data={
-            'case_id': self.case_id, 'signature': change['signature'],
-            'outcome': 'person_corrected', 'reason': 'Einzelformulare separat zugestellt.'},
-            headers={'Referer': f'http://localhost/versand?cycle_id={self.cycle_id}&org_unit=Test'})
-        self.assertIn('org_unit=Test', response.location)
-        self.assertIn('#changes-', response.location)
-        for other in changed['source_changes']:
-            if other['case_id'] == self.case_id:
-                continue
-            client.post(f"/word-packages/{item['id']}/changes", data={
-                'case_id': other['case_id'], 'signature': other['signature'],
-                'outcome': 'person_corrected', 'reason': 'Weitere Anstellung separat korrigiert.'})
-        decision_count = len(changed['source_changes'])
-        resolved = self.candidates()[0]
-        self.assertTrue(resolved['changes_resolved'])
-        self.assertEqual(resolved['readiness_error'], '')
-        self.assertEqual(resolved['delivery_status'], 'sent_confirmed')
-        self.assertFalse(resolved['ready'])
-        self.db.execute("UPDATE employees SET first_name='Nochmals korrigiert' WHERE pn='111113'")
-        self.db.commit()
-        self.assertFalse(self.candidates()[0]['changes_resolved'])
-        client.post(f"/word-packages/{item['id']}/changes", data={
-            'case_id': self.case_id, 'signature': change['signature'],
-            'outcome': 'no_resend', 'reason': 'Veraltete Ansicht darf nicht gelten.'})
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_change_decisions').fetchone()[0], decision_count)
+            'case_id': self.case_id, 'signature': 'x', 'outcome': 'person_corrected', 'reason': 'Begründung'})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_change_decisions').fetchone()[0], 0)
         Path(item['stored_path']).write_bytes(b'changed')
         self.assertIn('Versanddatei', self.candidates()[0]['readiness_error'])
 
@@ -106,12 +85,7 @@ class WordDispatchTest(unittest.TestCase):
         self.assertEqual(new['last_sent_package_id'], sent['id'])
         self.assertTrue(new['last_sent_at'])
         self.assertTrue(new['can_discard'])
-        client = self.app.test_client()
-        page = client.get(f'/versand?cycle_id={self.cycle_id}').text
-        self.assertIn('Versand bestätigt am', page)
-        self.assertIn('Neue Ausgabe verwerfen', page)
-        response = client.post(f"/word-packages/{new['id']}/discard")
-        self.assertEqual(response.status_code, 302)
+        discard_word_package(self.db, new['id'])
         current = self.candidates()[0]
         self.assertEqual(current['id'], sent['id'])
         self.assertEqual(current['delivery_status'], 'sent_confirmed')
@@ -176,22 +150,23 @@ class WordDispatchTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT salutation FROM employees WHERE pn='111116'").fetchone()[0], 'frau')
         self.db.execute("UPDATE employees SET first_name='Andrea Maria', last_name='Muster' WHERE pn='111116'")
         self.db.commit()
+        self.prepare()
+        endpoint = f"/versand/pakete/{self.candidates()[0]['id']}/vorschau"
         client = self.app.test_client()
         for value, greeting in [('Frau', 'Liebe Andrea Maria'), ('Herr', 'Lieber Andrea Maria'), ('', 'Hallo Andrea Maria'), ('unbekannt', 'Hallo Andrea Maria')]:
             self.db.execute("UPDATE employees SET salutation=? WHERE pn='111116'", (value,))
             self.db.commit()
-            response = client.post(f'/cycles/{self.cycle_id}/word-mail-preview', data={'preview_manager_pn': '111116'})
+            response = client.post(endpoint, data={})
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json['body_html'].startswith('<p>' + greeting + '</p>'))
             self.assertNotIn('Andrea Maria Muster', response.json['body_html'])
 
-    def test_preview_without_packages_and_matches_outlook(self):
+    def test_preview_matches_outlook(self):
         client = self.app.test_client()
-        page = client.get(f'/versand?cycle_id={self.cycle_id}')
-        self.assertEqual(page.status_code, 200)
-        self.assertIn('E-Mail-Vorschau aktualisieren', page.text)
-        payload = {'preview_manager_pn': '111116'}
-        response = client.post(f'/cycles/{self.cycle_id}/word-mail-preview', data=payload)
+        self.prepare()
+        endpoint = f"/versand/pakete/{self.candidates()[0]['id']}/vorschau"
+        self.app.config['HR_MAILBOX_EMAIL'] = 'hr@example.invalid'
+        response = client.post(endpoint, data={})
         self.assertEqual(response.status_code, 200)
         preview = response.json
         self.assertEqual(preview['subject'], 'MD-Unterlagen Durchlauf 2025/2026')
@@ -201,18 +176,16 @@ class WordDispatchTest(unittest.TestCase):
         self.assertIn('<ul>', preview['body_html'])
         self.assertIn('<a href="https://ktzuerich.sharepoint.com/', preview['body_html'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_mail_deliveries').fetchone()[0], 0)
-        self.prepare()
         fake = FakeOutlook()
-        self.app.config['HR_MAILBOX_EMAIL'] = 'hr@example.invalid'
-        preview = client.post(f'/cycles/{self.cycle_id}/word-mail-preview', data=payload).json
         self.send([self.candidates()[0]['id']], fake)
         self.assertEqual(preview['body_html'], fake.calls[0]['body_html'])
         self.assertEqual(preview['subject'], fake.calls[0]['subject'])
 
     def test_preview_custom_text_errors_and_html_escaping(self):
         client = self.app.test_client()
-        endpoint = f'/cycles/{self.cycle_id}/word-mail-preview'
-        payload = {'preview_manager_pn': '111116', 'subject_template': 'Test {years}',
+        self.prepare()
+        endpoint = f"/versand/pakete/{self.candidates()[0]['id']}/vorschau"
+        payload = {'subject_template': 'Test {years}',
                    'body_template': '<script>alert(1)</script> **Hallo** [Link](javascript:alert)'}
         response = client.post(endpoint, data=payload)
         self.assertEqual(response.status_code, 200)
@@ -221,7 +194,7 @@ class WordDispatchTest(unittest.TestCase):
         self.assertIn('<strong>Hallo</strong>', response.json['body_html'])
         payload['body_template'] = '{unknown}'
         self.assertEqual(client.post(endpoint, data=payload).status_code, 400)
-        self.assertEqual(client.post(endpoint, data={'preview_manager_pn': 'missing'}).status_code, 400)
+        self.assertEqual(client.post('/versand/pakete/999999/vorschau', data={}).status_code, 404)
 
     def test_document_filenames_without_assignment_and_separate_cases(self):
         # Duplicate one person's case with another assignment in the same leadership line.
@@ -252,7 +225,8 @@ class WordDispatchTest(unittest.TestCase):
         self.db.execute("UPDATE word_mail_deliveries SET status='processing' WHERE package_id=?",(item['id'],))
         self.db.commit()
         client=self.app.test_client()
-        self.assertIn(f"/word-packages/{item['id']}/resolve-interrupted",client.get(f'/versand?cycle_id={self.cycle_id}').text)
+        # The earlier route is gone; «Versand» settles such a mail («In Outlook nachsehen»).
+        self.assertEqual(client.post(f"/word-packages/{item['id']}/resolve-interrupted",data={'outcome':'cancelled','outlook_checked':'yes'}).status_code,404)
         with package_lock(item['stored_path']):
             with self.assertRaisesRegex(ValueError,'läuft noch'):
                 resolve_interrupted_delivery(self.db,item['id'],outcome='cancelled',reason='Outlook geprüft, Entwurf entfernt')
@@ -397,18 +371,13 @@ class WordDispatchTest(unittest.TestCase):
             self.send([item['id']],adapter,subject_template='{unknown}')
         self.assertEqual(adapter.calls,[])
 
-    def test_dispatch_routes_prepare_then_offer_download_and_keep_html_alternative(self):
-        client=self.app.test_client()
-        response=client.post(f'/cycles/{self.cycle_id}/word-packages/batch',data={'selection_mode':'selected','manager_pn':'111116'})
-        self.assertEqual(response.status_code,302)
-        page=client.get(response.location)
-        self.assertEqual(page.status_code,200)
-        self.assertIn(b'Word-Vorlagen bereitstellen',page.data)
-        self.assertIn(b'Sammel-ZIP',page.data)
-        self.assertEqual(client.get(f'/versand?cycle_id={self.cycle_id}&workflow=workbook').status_code,200)
+    def test_confirmation_without_outlook_step_marks_nothing_sent(self):
+        self.prepare()
         package_id=self.candidates()[0]['id']
-        response=client.post(f'/word-packages/{package_id}/confirm-sent',data={'sent_checked':'yes'})
-        self.assertEqual(response.status_code,302)
+        with self.assertRaises(ValueError):
+            confirm_word_draft_sent(self.db,package_id)
+        client=self.app.test_client()
+        self.assertEqual(client.post(f'/word-packages/{package_id}/confirm-sent',data={'sent_checked':'yes'}).status_code,404)
         self.assertIsNone(self.candidates()[0]['delivery_status'])
 
 if __name__=='__main__':unittest.main()

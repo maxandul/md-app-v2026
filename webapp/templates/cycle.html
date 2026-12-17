@@ -71,7 +71,7 @@
             <td>{% set word = word_status.get(manager.manager_pn) %}{% if word and word.delivery_status == 'sent_confirmed' %}{{ word.delivery_updated_at }}{% elif word and word.delivery_status == 'draft_created' %}Entwurf – noch nicht versendet{% else %}Kein bestätigter Word-Versand{% endif %}</td>
             <td>{{ manager.returned_at or '–' }}</td>
             <td>
-              {% if manager.package_blocking %}<span class="status status--danger">Zuordnung prüfen</span>{% else %}<form action="{{ url_for('main.download_word_package', cycle_id=cycle.id, manager_pn=manager.manager_pn) }}" method="post" data-refresh-after-download><button class="button button--small">Word-Vorlagen erzeugen</button></form>{% endif %}
+              {% if manager.package_blocking %}<span class="status status--danger">Zuordnung prüfen</span><br>{% endif %}
               <a href="{{ url_for('main.manager_detail', cycle_id=cycle.id, manager_pn=manager.manager_pn) }}">Führungslinie öffnen</a>
             </td>
           </tr>
@@ -81,4 +81,4 @@
     </div>
   </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='dispatch.js') }}" defer></script>{% endblock %}
+

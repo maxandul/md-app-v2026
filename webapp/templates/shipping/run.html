@@ -3,6 +3,7 @@
 {% block content %}
 <section class="page-head"><h1>Versand</h1><p>Alles Bereite geht mit einer Bestätigung an die Führungskräfte: eine verschlüsselte Mail je Führungskraft mit ihren Unterlagen.</p></section>
 {% if cycles|length > 1 %}<form method="get" action="{{ url_for('dispatch_stages.entry') }}" class="content-card"><label>Durchlauf<select name="cycle_id"{% if running %} disabled{% endif %}>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id==cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></label>{% if not running %} <button class="button">Anzeigen</button>{% endif %}</form>{% endif %}
+{% include '_word_setup.html' %}
 {% if not available %}<div class="message message--error" role="alert">Die Datenbank kennt diese Funktion noch nicht. Bitte die App einmal neu starten.</div>{% endif %}
 {% if result %}<div class="message message--success" role="status"><strong>Versand beendet.</strong>{% for line in result %} {{ line }}{% endfor %}</div>{% endif %}
 
@@ -17,18 +18,16 @@
 {% if unclear %}<section class="content-card" id="unklar"><h2>In Outlook nachsehen: {{ unclear|length }}</h2>
 <p>{{ unclear_text }}. Bis zur Klärung geht an diese Führungskraft nichts weiter.</p>
 <form action="{{ url_for('dispatch_stages.resolve',cycle_id=cycle_id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
-<ul>{% for mail in unclear %}<li><label><input type="checkbox" name="item_id" value="{{ mail.id }}" checked> {{ mail.manager_name }} · {{ mail.documents }} {{ 'Unterlage' if mail.documents==1 else 'Unterlagen' }} · {{ 'Entwurf' if mail.mode=='draft' else 'Senden' }}</label></li>{% endfor %}</ul>
+<ul>{% for mail in unclear %}<li><label>{% if mail.id %}<input type="checkbox" name="item_id" value="{{ mail.id }}" checked>{% else %}<input type="checkbox" name="package_id" value="{{ mail.package_id }}" checked>{% endif %} {{ mail.manager_name }} · {{ mail.documents }} {{ 'Unterlage' if mail.documents==1 else 'Unterlagen' }}{% if mail.mode %} · {{ 'Entwurf' if mail.mode=='draft' else 'Senden' }}{% endif %}</label></li>{% endfor %}</ul>
 <p><button class="button" name="outcome" value="sent">Wurde gesendet bzw. Entwurf vorhanden</button> <button class="button" name="outcome" value="not_sent">Wurde nicht gesendet</button></p>
-<p class="muted">«Wurde nicht gesendet»: Die Unterlagen gehen beim nächsten Versand wieder mit.</p></form></section>{% endif %}
+<p class="muted">«Wurde nicht gesendet»: Die Unterlagen gehen beim nächsten Versand wieder mit.{% if unclear|rejectattr('mode')|list %} Liegt von der bisherigen Versandseite nur ein Entwurf vor, ihn zuerst in Outlook senden.{% endif %}</p></form></section>{% endif %}
 
 {% if drafts %}{% set n = drafts|length %}{% set docs = drafts|sum(attribute='documents') %}<section class="content-card" id="entwuerfe"><h2>Entwürfe in Outlook: {{ n }}</h2>
 <p>{{ n }} {{ 'Entwurf' if n==1 else 'Entwürfe' }} mit {{ docs }} {{ 'Unterlage' if docs==1 else 'Unterlagen' }}. Bitte in Outlook senden oder löschen und hier einmal für alle vermerken.</p>
 <details><summary>Führungskräfte ansehen</summary><ul>{% for draft in drafts %}<li>{{ draft.manager_name }} · {{ draft.documents }} {{ 'Unterlage' if draft.documents==1 else 'Unterlagen' }}</li>{% endfor %}</ul></details>
 <form action="{{ url_for('dispatch_stages.settle_drafts',cycle_id=cycle_id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">{% for draft in drafts %}<input type="hidden" name="package_id" value="{{ draft.package_id }}">{% endfor %}
-<p><button class="button button--primary" name="outcome" value="sent">Alle {{ n }} {{ 'Entwurf ist' if n==1 else 'Entwürfe sind' }} versendet</button> <button class="button" name="outcome" value="discarded">Entwürfe verworfen</button></p>
+<p><button class="button button--primary" name="outcome" value="sent">{{ 'Der Entwurf ist' if n==1 else 'Alle ' ~ n ~ ' Entwürfe sind' }} versendet</button> <button class="button" name="outcome" value="discarded">Entwürfe verworfen</button></p>
 <p class="muted">«Entwürfe verworfen»: Die Unterlagen gehen beim nächsten Versand wieder mit.</p></form></section>{% endif %}
-
-{% if elsewhere %}<p class="message" role="status">{{ elsewhere }} {{ 'Paket' if elsewhere==1 else 'Pakete' }} der bisherigen Versandseite {{ 'ist' if elsewhere==1 else 'sind' }} noch offen und {{ 'wird' if elsewhere==1 else 'werden' }} hier nicht nochmals versendet. <a href="{{ url_for('main.dispatch',view='regular',cycle_id=cycle_id) }}">Dort abschliessen oder verwerfen</a></p>{% endif %}
 
 {% if confirm %}{% set c = confirm %}{% set p = c.plan %}<section class="content-card" id="bereit"><h2>Bereit: {{ p.messages }} {{ 'Führungskraft' if p.messages==1 else 'Führungskräfte' }}, {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }}</h2>
 {% if c.limited %}<p>Eingegrenzt auf {% if c.limit.org_units %}{{ c.limit.org_units|join(', ') }}{% endif %}{% if c.limit.org_units and c.limit.manager_pns %} und {% endif %}{% if c.limit.manager_pns %}{{ c.limit.manager_pns|length }} {{ 'Führungskraft' if c.limit.manager_pns|length==1 else 'Führungskräfte' }}{% endif %}. <a href="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}">Alles anzeigen</a></p>{% endif %}

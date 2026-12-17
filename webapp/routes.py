@@ -56,8 +56,8 @@ from .services.sap_import import import_sap_workbook
 from .services.word_pdf import inspect_word_pdf
 from .services.word_pdf_imports import stage_pdf, matching_cases, confirm_import
 from .services.legacy_forms import COMPETENCY_TAGS
-from .services.word_packages import create_word_package, word_template_status
-from .services.word_dispatch import DEFAULT_WORD_SUBJECT, DEFAULT_WORD_BODY, word_message, discard_word_package, prepare_word_batch, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft
+from .services.word_packages import word_template_status
+from .services.word_dispatch import DEFAULT_WORD_SUBJECT, DEFAULT_WORD_BODY, word_message, discard_word_package, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft
 from .services.sap_export import (
     create_sap_upload_batch,
     get_sap_export_batch,
@@ -130,48 +130,6 @@ def _backup_root() -> Path:
     path = Path(current_app.config["BACKUP_ROOT"])
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def _manager_pns_for_org_unit(connection, cycle_id: int, org_unit: str) -> list[str]:
-    """Löst eine OE in alle darunterliegenden Führungskräfte des Durchlaufs auf."""
-    from webapp.migrations import available as parts_available
-    part_managers=set()
-    if parts_available(connection):
-        part_managers={r['manager_pn'] for r in connection.execute('''SELECT DISTINCT o.manager_pn FROM hr_resolved_obligations o
-            JOIN employees m ON m.pn=o.manager_pn WHERE o.cycle_id=? AND o.active=1 AND o.required=1
-            AND o.event_status<>'cancelled' AND (o.form_org_unit=? OR m.org_unit=?) ORDER BY o.manager_pn''',(cycle_id,org_unit,org_unit))}
-    available = {
-        row["manager_pn"]
-        for row in connection.execute(
-            "SELECT DISTINCT manager_pn FROM dialog_cases WHERE cycle_id = ? AND active = 1",
-            (cycle_id,),
-        ).fetchall()
-    }
-    frontier = {
-        row["pn"]
-        for row in connection.execute(
-            "SELECT pn FROM employees WHERE active = 1 AND org_unit = ?",
-            (org_unit,),
-        ).fetchall()
-    }
-    selected = available.intersection(frontier)
-    while frontier:
-        placeholders = ",".join("?" for _ in frontier)
-        reports = {
-            row["employee_pn"]
-            for row in connection.execute(
-                f"""
-                SELECT employee_pn FROM dialog_cases
-                WHERE cycle_id = ? AND active = 1
-                  AND manager_pn IN ({placeholders})
-                """,
-                (cycle_id, *frontier),
-            ).fetchall()
-        }
-        next_frontier = reports.intersection(available).difference(selected)
-        selected.update(next_frontier)
-        frontier = next_frontier
-    return sorted(selected|part_managers)
 
 
 @bp.get("/")
@@ -414,51 +372,25 @@ def mark_leading_sap_event(event_id: int):
 
 @bp.get("/versand")
 def dispatch():
-    if current_app.config.get('HR_GOAL_WORKFLOW') and (request.args.get('view')=='overview' or
-            (request.args.get('view')!='regular' and 'cycle_id' not in request.args and not request.args.get('word_batch'))):
-        from .services import dispatch_views
-        from .services.intake_views import date_label
-        filters=dict(q=request.args.get('q',''),state=request.args.get('state','open'),kind=request.args.get('kind',''),year=request.args.get('year',type=int))
-        try:data=dispatch_views.listing(get_db(),page_number=request.args.get('page',1,type=int),**filters)
-        except ValueError as exc:abort(400,str(exc))
-        for row in data['rows']:
-            if row['kind']=='regular':row['href']=url_for('main.dispatch_package',package_id=row['id'],back=request.full_path)
-            elif row['kind']=='person':row['href']=url_for('main.person_word_correction',cycle_id=row['cycle_id'],case_id=row['case_id'],back=request.full_path,_anchor='correction-'+str(row['id']))
-            else:row['href']=url_for('goal_work.dispatch',dispatch_id=row['id'],back=request.full_path)
-        return render_template('shipping/index.html',active_nav='dispatch',filters=filters,date_label=date_label,labels=dispatch_views.LABELS,kinds=dispatch_views.KINDS,
-            page_url=lambda page:url_for('main.dispatch',view='overview',cycle_id='',page=page,**filters),**data)
-    data = cockpit_overview(
-        get_db(), selected_cycle_id=request.args.get("cycle_id", type=int)
-    )
-    managers = []
-    if data["selected_cycle"]:
-        _cycle, managers = cycle_overview(get_db(), data["selected_cycle"]["id"])
-        connection = get_db()
-        enriched = []
-        for row in managers:
-            item = dict(row)
-            item["org_unit"] = connection.execute(
-                """
-                SELECT COALESCE(NULLIF(m.org_unit, ''), MIN(dc_employee.org_unit), '') AS org_unit
-                FROM dialog_cases dc
-                LEFT JOIN employees m ON m.pn = dc.manager_pn
-                LEFT JOIN employees dc_employee ON dc_employee.pn = dc.employee_pn
-                WHERE dc.cycle_id = ? AND dc.manager_pn = ?
-                """,
-                (data["selected_cycle"]["id"], item["manager_pn"]),
-            ).fetchone()["org_unit"]
-            enriched.append(item)
-        managers = enriched
-    org_units = sorted({row["org_unit"] for row in managers if row["org_unit"]})
-    return render_template(
-        "dispatch.html",
-        active_nav="dispatch", managers=managers,
-        default_word_subject=DEFAULT_WORD_SUBJECT, default_word_body=DEFAULT_WORD_BODY,
-        word_candidates=word_dispatch_candidates(get_db(),cycle_id=data['selected_cycle']['id'],template_paths=current_app.config['WORD_TEMPLATE_PATHS']) if data['selected_cycle'] else [],
-        word_templates=word_template_status(current_app.config['WORD_TEMPLATE_PATHS']),
-        hr_sender=current_app.config['HR_MAILBOX_EMAIL'],
-        org_units=org_units, **data
-    )
+    """«Versandstände und Verlauf» (``view=overview``), information only; else the page «Versand»."""
+    if request.args.get('view')!='overview':
+        cycle_id=request.args.get('cycle_id',type=int)
+        return redirect(url_for('dispatch_stages.entry',**({'cycle_id':cycle_id} if cycle_id else {})))
+    from .services import dispatch_views
+    from .services.intake_views import date_label
+    filters=dict(q=request.args.get('q',''),state=request.args.get('state','open'),kind=request.args.get('kind',''),year=request.args.get('year',type=int))
+    try:data=dispatch_views.listing(get_db(),page_number=request.args.get('page',1,type=int),**filters)
+    except ValueError as exc:abort(400,str(exc))
+    for row in data['rows']:
+        if row['kind']=='regular':
+            # Regular packages are sent and settled on «Versand»; probation requests and repeated deliveries keep their page.
+            row['href']=url_for('main.dispatch_package',package_id=row['id'],back=request.full_path) if row['own_page'] else \
+                url_for('dispatch_stages.index',cycle_id=row['cycle_id']) if row['current'] and row['status'] not in ('sent_confirmed','cancelled') else \
+                url_for('main.download_prepared_word_package',package_id=row['id'])
+        elif row['kind']=='person':row['href']=url_for('main.person_word_correction',cycle_id=row['cycle_id'],case_id=row['case_id'],back=request.full_path,_anchor='correction-'+str(row['id']))
+        else:row['href']=url_for('goal_work.dispatch',dispatch_id=row['id'],back=request.full_path)
+    return render_template('shipping/index.html',active_nav='dispatch',filters=filters,date_label=date_label,labels=dispatch_views.LABELS,kinds=dispatch_views.KINDS,
+        page_url=lambda page:url_for('main.dispatch',view='overview',cycle_id='',page=page,**filters),**data)
 
 
 def _dispatch_back(default=None):
@@ -477,6 +409,10 @@ def dispatch_package(package_id):
         m.org_unit,m.email FROM word_dispatch_packages p JOIN cycles c ON c.id=p.cycle_id
         LEFT JOIN employees m ON m.pn=p.manager_pn WHERE p.id=?''',(package_id,)).fetchone()
     if not package:abort(404)
+    manifest=json.loads(package['manifest_json'])
+    if not (manifest.get('probation_request') or manifest.get('redelivery')):
+        # A regular package is sent and settled on «Versand».
+        return redirect(url_for('dispatch_stages.entry',cycle_id=package['cycle_id']))
     if request.method=='POST':
         action=request.form.get('action','')
         try:
@@ -509,7 +445,6 @@ def dispatch_package(package_id):
     candidate=next((item for item in word_dispatch_candidates(db,cycle_id=package['cycle_id'],manager_pn=package['manager_pn'],template_paths=current_app.config['WORD_TEMPLATE_PATHS']) if item['id']==package_id),None)
     latest=db.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(package['cycle_id'],package['manager_pn'],json.loads(package['manifest_json']).get('stage_key',''))).fetchone()[0]
     delivery=db.execute('SELECT * FROM word_mail_deliveries WHERE package_id=?',(package_id,)).fetchone()
-    manifest=json.loads(package['manifest_json'])
     names={r['case_id']:r for r in db.execute('''SELECT c.case_id,p.first_name,p.last_name,a.org_unit AS employee_org_unit FROM dialog_cases c
         JOIN persons p ON p.person_number=c.employee_pn LEFT JOIN dialog_events de ON de.legacy_case_id=c.case_id LEFT JOIN employment_assignments a ON a.id=de.employment_id WHERE c.case_id IN (SELECT json_extract(value,'$.case_id') FROM json_each(?))''',(json.dumps(manifest['documents']),))}
     for doc in manifest['documents']:
@@ -527,6 +462,22 @@ def dispatch_package(package_id):
         doc_page_url=lambda page:url_for('main.dispatch_package',package_id=package_id,back=_dispatch_back(),doc_page=page),delivery=delivery,status=delivery['status'] if delivery else ('cancelled' if package['discarded_at'] else 'prepared'),labels=LABELS,last_sent=sent,
         back=_dispatch_back(),default_word_subject=('Erneut: MD-Unterlagen Durchlauf {years}' if manifest.get('redelivery') else DEFAULT_WORD_SUBJECT),default_word_body=('{greeting}\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du die erste Fassung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR' if manifest.get('redelivery') else DEFAULT_WORD_BODY),
         date_label=date_label,hr_sender=current_app.config['HR_MAILBOX_EMAIL'])
+
+
+@bp.post('/versand/pakete/<int:package_id>/vorschau')
+def dispatch_package_preview(package_id):
+    """The mail of one probation request or repeated delivery with the text as edited (JSON)."""
+    db=get_db()
+    row=db.execute("""SELECT p.manager_pn,p.manifest_json,c.*,TRIM(e.first_name||' '||e.last_name) AS manager_name,
+        e.first_name AS manager_first_name,e.salutation AS manager_salutation FROM word_dispatch_packages p
+        JOIN cycles c ON c.id=p.cycle_id LEFT JOIN employees e ON e.pn=p.manager_pn WHERE p.id=?""",(package_id,)).fetchone()
+    if not row:abort(404)
+    try:
+        subject,body=word_message(dict(row),sender_email=current_app.config['HR_MAILBOX_EMAIL'],
+            subject_template=request.form.get('subject_template',''),body_template=request.form.get('body_template',''))
+    except ValueError as exc:
+        return {'error':str(exc)},400
+    return {'subject':subject,'body_html':body}
 
 
 @bp.get("/ruecklaeufe")
@@ -616,7 +567,6 @@ def hr_clarifications():
     rows=data['followups'];pages=max(1,(len(rows)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
     return render_template('hr_clarifications.html',active_nav='work',rows=rows[(page-1)*25:page*25],page=page,pages=pages,
         total=len(rows),selected_cycle_id=cycle_id,selected_org_unit=org_unit,selected_event_type=event_type,**analysis_options(get_db()))
-
 
 
 @bp.post('/hr-followups/<case_id>/<topic>')
@@ -1075,34 +1025,6 @@ def download_existing_sap_export(batch_id: int):
         download_name=batch["filename"],
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-
-
-@bp.post("/cycles/<int:cycle_id>/managers/<manager_pn>/word-package")
-def download_word_package(cycle_id: int, manager_pn: str):
-    try:
-        case_id = request.form.get('case_id','').strip()
-        if case_id:
-            path, manifest = create_word_package(
-                get_db(), cycle_id=cycle_id, manager_pn=manager_pn,
-                template_paths=current_app.config['WORD_TEMPLATE_PATHS'],
-                output_dir=_storage_dir('word_packages'), case_id=case_id)
-        else:
-            _batch, result = prepare_word_batch(get_db(),cycle_id=cycle_id,manager_pns=[manager_pn],
-                template_paths=current_app.config['WORD_TEMPLATE_PATHS'],output_dir=_storage_dir('word_dispatch'))
-            path, manifest = result['packages'][0]['path'],result['packages'][0]['manifest']
-    except (LookupError, ValueError) as exc:
-        flash(str(exc), "error")
-        return redirect(url_for("main.manager_detail", cycle_id=cycle_id, manager_pn=manager_pn))
-    audit("word_package_created", "word_package", manifest["export_id"],
-          cycle_id=cycle_id, manager_pn=manager_pn,
-          document_count=len(manifest["documents"]), sha256=manifest["sha256"])
-    flash(f"{len(manifest['documents'])} Word-Vorlage(n) erzeugt. Bestehende Ausgaben bleiben erhalten. Ein Versand wurde nicht ausgelöst.", "success")
-    warnings = manifest.get("goal_warnings", [])
-    if warnings:
-        flash(f"{len(warnings)} Rückblick(e) ohne Vorjahresziele. Details unter Versand beim erzeugten Paket prüfen." if not case_id else warnings[0], "warning")
-    if manifest["skipped_cases"]:
-        flash(f"{len(manifest['skipped_cases'])} Fall/Fälle ohne Rückblick-/Ausblickpflicht übersprungen.", "info")
-    return send_file(path, as_attachment=True, download_name=path.name, mimetype="application/zip")
 
 
 @bp.post("/word-pdf-preview")
@@ -1722,168 +1644,12 @@ def word_pdf_original(import_id):
     return send_file(path,download_name=item['original_filename'],mimetype='application/pdf')
 
 
-@bp.post('/cycles/<int:cycle_id>/word-packages/batch')
-def prepare_word_packages(cycle_id):
-    try:
-        selection = request.form.get('selection_mode','selected')
-        if selection=='all':
-            _cycle, managers = cycle_overview(get_db(),cycle_id)
-            numbers = [row['manager_pn'] for row in managers]
-        elif selection=='org_unit':
-            if current_app.config.get('HR_GOAL_WORKFLOW'):
-                return redirect(url_for('dispatch_stages.index',cycle_id=cycle_id,org_unit=request.form.get('org_unit','').strip()))
-            numbers = _manager_pns_for_org_unit(get_db(),cycle_id,request.form.get('org_unit','').strip())
-        elif selection=='selected':
-            numbers = request.form.getlist('manager_pn')
-        else:
-            raise ValueError('Unbekannte Auswahl.')
-        batch, result = prepare_word_batch(get_db(),cycle_id=cycle_id,manager_pns=numbers,
-            template_paths=current_app.config['WORD_TEMPLATE_PATHS'],output_dir=_storage_dir('word_dispatch'))
-        audit('word_dispatch_prepared','cycle',str(cycle_id),package_ids=[p['id'] for p in result['packages']])
-        flash(f"{len(result['packages'])} Word-Paket(e) für Outlook vorbereitet. {len(result['skipped'])} Führungslinie(n) ohne Formularpflicht übersprungen.",'success')
-        return redirect(url_for('main.dispatch',cycle_id=cycle_id,word_batch=batch.parent.name))
-    except (ValueError,LookupError) as exc:
-        flash(str(exc),'error')
-        return redirect(url_for('main.dispatch',cycle_id=cycle_id))
-
-
-@bp.get('/word-packages/batch/<batch_id>')
-def download_word_batch(batch_id):
-    import re
-    if not re.fullmatch(r'WORD-BATCH-[0-9a-f]{32}',batch_id):
-        abort(404)
-    path = _storage_dir('word_dispatch') / batch_id / 'MD_Word_Sammelausgabe.zip'
-    if not path.is_file():
-        abort(404)
-    return send_file(path,as_attachment=True,download_name=path.name)
-
-
 @bp.get('/word-packages/<int:package_id>/download')
 def download_prepared_word_package(package_id):
     row=get_db().execute('SELECT stored_path FROM word_dispatch_packages WHERE id=?',(package_id,)).fetchone()
     if not row or not Path(row['stored_path']).is_file():
         abort(404)
     return send_file(row['stored_path'],as_attachment=True,download_name=Path(row['stored_path']).name)
-
-
-@bp.post('/cycles/<int:cycle_id>/word-mail-preview')
-def preview_word_mail(cycle_id):
-    cycle = get_db().execute('SELECT * FROM cycles WHERE id=?', (cycle_id,)).fetchone()
-    if not cycle:
-        abort(404)
-    preview_id=request.form.get('preview_word_package_id',type=int)
-    preview_package=None
-    preview_manager=request.form.get('preview_manager_pn','')
-    if preview_id:
-        preview_package=get_db().execute("SELECT manager_pn,manifest_json FROM word_dispatch_packages WHERE id=? AND cycle_id=? AND discarded_at=''",(preview_id,cycle_id)).fetchone()
-        if not preview_package:return {'error':'Ausgabe nicht gefunden.'},400
-        preview_manager=preview_package['manager_pn']
-    if current_app.config.get('HR_GOAL_WORKFLOW'):
-        manager=get_db().execute('''SELECT e.pn,e.first_name,e.salutation,TRIM(e.first_name||' '||e.last_name) AS name
-            FROM employees e WHERE e.pn=? AND EXISTS(SELECT 1 FROM hr_resolved_obligations o
-                WHERE o.cycle_id=? AND o.manager_pn=e.pn AND o.active=1 AND o.required=1
-                AND o.document_kind IN ('review','outlook') AND o.event_status<>'cancelled')''',
-            (preview_manager,cycle_id)).fetchone()
-    else:
-        manager = get_db().execute("""SELECT e.pn, e.first_name, e.salutation, TRIM(e.first_name || ' ' || e.last_name) AS name
-            FROM employees e WHERE e.pn=? AND EXISTS
-            (SELECT 1 FROM dialog_cases dc WHERE dc.cycle_id=? AND dc.manager_pn=e.pn AND dc.active=1)""",
-            (preview_manager, cycle_id)).fetchone()
-    if not manager:
-        return {'error': 'Bitte eine Führungskraft für die Vorschau auswählen.'}, 400
-    row = dict(cycle, manager_pn=manager['pn'], manager_name=manager['name'],
-               manager_first_name=manager['first_name'], manager_salutation=manager['salutation'])
-    package = preview_package or get_db().execute(
-        "SELECT manifest_json FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? "
-        "AND discarded_at='' ORDER BY id DESC LIMIT 1", (cycle_id, manager['pn'])
-    ).fetchone()
-    if package:
-        row['manifest_json'] = package['manifest_json']
-    try:
-        subject, body = word_message(row, sender_email=current_app.config['HR_MAILBOX_EMAIL'],
-            subject_template=request.form.get('subject_template', ''), body_template=request.form.get('body_template', ''))
-    except ValueError as exc:
-        return {'error': str(exc)}, 400
-    return {'subject': subject, 'body_html': body}
-
-
-@bp.post('/cycles/<int:cycle_id>/word-mail')
-def prepare_word_mail(cycle_id):
-    try:
-        result=dispatch_word_packages(get_db(),cycle_id=cycle_id,package_ids=request.form.getlist('word_package_id',type=int),
-            template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],
-            delivery_mode=request.form.get('delivery_mode','draft'),subject_template=request.form.get('subject_template',''),
-            body_template=request.form.get('body_template',''),retry_confirmed=request.form.get('retry_confirmed')=='yes')
-        audit('word_mail_processed','cycle',str(cycle_id),created=result['created'],sent=result['sent'],failed=result['failed'])
-        flash(f"{result['created']} Outlook-Entwurf/Entwürfe erstellt, {result['sent']} direkt versendet, {result['failed']} fehlgeschlagen.",'error' if result['failed'] else 'success')
-        for error in result['errors']:
-            flash(error,'error')
-    except (LookupError,ValueError) as exc:
-        flash(str(exc),'error')
-    return redirect(url_for('main.dispatch',cycle_id=cycle_id))
-
-
-@bp.post('/word-packages/<int:package_id>/changes')
-def resolve_word_change(package_id):
-    from .services.dispatch_changes import resolve_change
-    db=get_db()
-    package=db.execute('SELECT cycle_id FROM word_dispatch_packages WHERE id=?',(package_id,)).fetchone()
-    if not package:abort(404)
-    try:
-        item=next((x for x in word_dispatch_candidates(db,cycle_id=package['cycle_id'],template_paths=current_app.config['WORD_TEMPLATE_PATHS']) if x['id']==package_id),None)
-        if not item or item['delivery_status']!='sent_confirmed':
-            raise ValueError('Korrekturen hier nur für eine aktuelle, bestätigt versendete Ausgabe dokumentieren.')
-        resolve_change(db,package_id=package_id,case_id=request.form.get('case_id',''),signature=request.form.get('signature',''),outcome=request.form.get('outcome',''),reason=request.form.get('reason',''),current_changes=item['source_changes'])
-        audit('word_change_resolved','word_package',str(package_id),case_id=request.form.get('case_id'),outcome=request.form.get('outcome'))
-        flash('Vorgehen dokumentiert. Der ursprüngliche Versandnachweis bleibt bestehen.','success')
-    except ValueError as exc:flash(str(exc),'error')
-    return redirect(url_for('main.dispatch',cycle_id=package['cycle_id'])+'#changes-'+str(package_id))
-
-
-@bp.post('/word-packages/<int:package_id>/discard')
-def discard_unused_word_package(package_id):
-    row = get_db().execute('SELECT cycle_id FROM word_dispatch_packages WHERE id=?', (package_id,)).fetchone()
-    if not row:
-        abort(404)
-    try:
-        discard_word_package(get_db(), package_id)
-        audit('word_package_discarded', 'word_package', str(package_id))
-        flash('Ausgabe verworfen. Die vorherige nicht verworfene Ausgabe ist wieder massgebend; bestätigte Versände bleiben erhalten.', 'success')
-    except ValueError as exc:
-        flash(str(exc), 'error')
-    return redirect(url_for('main.dispatch', cycle_id=row['cycle_id']))
-
-
-@bp.post('/word-packages/<int:package_id>/confirm-sent')
-def confirm_word_sent(package_id):
-    row=get_db().execute('SELECT cycle_id FROM word_dispatch_packages WHERE id=?',(package_id,)).fetchone()
-    if not row:
-        abort(404)
-    try:
-        if request.form.get('sent_checked')!='yes':
-            raise ValueError('Bitte den tatsächlichen Versand des Entwurfs in Outlook bestätigen.')
-        confirm_word_draft_sent(get_db(),package_id)
-        audit('word_draft_sent_confirmed','word_package',str(package_id))
-        flash('Der manuelle Outlook-Versand ist bestätigt.','success')
-    except ValueError as exc:
-        flash(str(exc),'error')
-    return redirect(url_for('main.dispatch',cycle_id=row['cycle_id']))
-
-
-@bp.post('/word-packages/<int:package_id>/discard-draft')
-def discard_word_mail_draft(package_id):
-    row=get_db().execute('SELECT cycle_id FROM word_dispatch_packages WHERE id=?',(package_id,)).fetchone()
-    if not row:
-        abort(404)
-    try:
-        if request.form.get('discard_checked')!='yes':
-            raise ValueError('Bitte in Outlook prüfen, dass die Nachricht nicht versendet wurde, und einen vorhandenen Entwurf löschen.')
-        discard_word_draft(get_db(),package_id)
-        audit('word_draft_discarded','word_package',str(package_id))
-        flash('Entwurf als verworfen markiert. Ein neues Paket kann erzeugt werden.','success')
-    except ValueError as exc:
-        flash(str(exc),'error')
-    return redirect(url_for('main.dispatch',cycle_id=row['cycle_id']))
 
 
 @bp.get('/aufgaben')
@@ -1916,7 +1682,7 @@ def attach_dialog_event(event_id):
         reason=request.form.get('reason','')
         case_id=workflow.attach_event(get_db(),event_id,cycle_id,reason)
         audit('event_attached','dialog_event',str(event_id),cycle_id=cycle_id,reason=reason)
-        flash('Ereignis zugeordnet. Hier kannst du den Fall prüfen und über die Führungslinie Word-Vorlagen erzeugen.','success')
+        flash('Ereignis zugeordnet. Die Unterlagen gehen mit dem nächsten Versand mit.','success')
         return redirect(url_for('main.case_detail',cycle_id=cycle_id,case_id=case_id))
     except ValueError as exc:
         flash(str(exc),'error')
@@ -1953,18 +1719,6 @@ def storage_problem(error):
     reference=uuid.uuid4().hex[:10]
     current_app.logger.exception('Dateisystemfehler %s',reference)
     return render_template('operation_error.html',reference=reference),503
-
-
-@bp.post('/word-packages/<int:package_id>/resolve-interrupted')
-def resolve_interrupted_word(package_id):
-    from .services.word_dispatch import resolve_interrupted_delivery
-    try:
-        if request.form.get('outlook_checked')!='yes':raise ValueError('Bitte in Outlook prüfen, ob die Nachricht bereits verschlüsselt versendet wurde oder ob kein Versand und kein Entwurf mehr offen ist. Alte Serverversionen müssen zuvor beendet sein.')
-        resolve_interrupted_delivery(get_db(),package_id,outcome=request.form.get('outcome',''),reason=request.form.get('reason',''))
-        audit('word_delivery_resolved','word_package',str(package_id),outcome=request.form.get('outcome'),reason=request.form.get('reason'))
-        flash('Outlook-Vorgang geklärt. Dabei wurde keine zusätzliche Nachricht versendet.','success')
-    except ValueError as exc:flash(str(exc),'error')
-    return redirect(url_for('main.dispatch'))
 
 
 @bp.route('/zielquellen',methods=['GET','POST'])
@@ -2284,6 +2038,7 @@ def person_correction_action(correction_id):
     from .services.person_corrections import act
     row = get_db().execute('SELECT p.case_id,dc.cycle_id FROM word_person_corrections p JOIN dialog_cases dc ON dc.case_id=p.case_id WHERE p.id=?',(correction_id,)).fetchone()
     if not row: abort(404)
+    if request.form.get('action')=='draft' and current_app.config.get('HR_REVIEW_SANDBOX'):abort(403,'HR-Test: Outlook bleibt gesperrt.')
     try:
         act(get_db(),correction_id=correction_id,action=request.form.get('action'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],subject=request.form.get('subject',''),body=request.form.get('body',''),checked=request.form.get('checked')=='yes')
         audit('person_word_correction_action','word_correction',str(correction_id),action_taken=request.form.get('action'))

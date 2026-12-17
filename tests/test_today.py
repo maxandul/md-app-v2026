@@ -168,7 +168,42 @@ class PartTest(TodayHelpers, unittest.TestCase):
         self.assertIn('Alle 0 anzeigen', html)
         self.all_links_answer()
 
+    def test_we_wait_only_for_parts_delivered_to_todays_manager(self):
+        """Never sent, or sent only to a former manager: no waiting; «Heute» and the task list agree."""
+        import json
+        from tests.test_reminder_batches import send_everything
+        def counts():
+            waiting = self.lines('waiting')
+            return ((waiting.get('parts', 0), waiting.get('parts_overdue', 0)),
+                    (views.work(self.db, kind='Gesprächsteil', state='waiting')['total'],
+                     views.work(self.db, kind='Gesprächsteil', state='waiting', due='overdue')['total']))
+        self.assertEqual(counts(), ((0, 0), (0, 0)))
+        part = self.db.execute("""SELECT id,case_id,document_kind FROM hr_resolved_obligations
+            WHERE cycle_id=? AND document_kind='review' ORDER BY id LIMIT 1""", (self.cycle_id,)).fetchone()
+        moment = '2019-12-01T10:00:00+00:00'
+        with self.db:  # sent to someone who is not the manager responsible today
+            package = self.db.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,
+                source_fingerprint,manifest_json,created_at) VALUES (?,?,?,?,?,?,?,?)''',
+                ('test-former', self.cycle_id, '999990', 'nicht-vorhanden.zip', '0' * 64, 'x',
+                 json.dumps({'manager_pn': '999990', 'documents': [{'case_id': part['case_id'], 'kind': 'review'}]}), moment)).lastrowid
+            self.db.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,
+                created_at,updated_at) VALUES (?,?,?,?,?,'sent_confirmed',?,?)''',
+                (package, SENDER, 'former@example.invalid', 'Test', '', moment, moment))
+        self.assertEqual(counts(), ((0, 0), (0, 0)))
+        with self.db:  # a Word file that came back proves the receipt without a dispatch on record
+            self.db.execute("""INSERT INTO hr_word_returns(sha256,original_filename,stored_path,parsed_json,
+                obligation_id,created_at,assigned_at) VALUES ('0','Rueckblick.docx','nicht-vorhanden.docx','{}',?,?,?)""",
+                            (part['id'], moment, moment))
+        self.assertEqual(counts(), ((1, 1), (1, 1)))
+        send_everything(self.db, self.cycle_id)
+        self.assertEqual(counts(), ((15, 15), (15, 15)))
+        with self.db:
+            self.db.execute("UPDATE document_obligations SET due_date='2999-12-31'")
+        self.assertEqual(counts(), ((15, 0), (15, 0)))
+
     def test_return_to_file_then_waiting_for_the_scan(self):
+        from tests.test_reminder_batches import send_everything
+        send_everything(self.db, self.cycle_id)  # we wait only for what was sent
         doc, _ = self.imported()
         text = 'open:Rücklauf'
         self.assertEqual(self.lines('decide')[text], 1)

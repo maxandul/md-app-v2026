@@ -223,12 +223,19 @@ class WordPackagesTest(unittest.TestCase):
             self.generate()
         self.assertEqual(list((self.root/'output').iterdir()), [])
 
-    def test_route_downloads_zip_and_records_generation(self):
-        response = self.app.test_client().post(f'/cycles/{self.cycle_id}/managers/111116/word-package', data={'case_id': self.case_id})
+    def test_stored_package_downloads_zip_and_generation_by_hand_is_gone(self):
+        # Packages are made by «Versand»; a stored package can still be downloaded.
+        client = self.app.test_client()
+        response = client.post(f'/cycles/{self.cycle_id}/managers/111116/word-package', data={'case_id': self.case_id})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='word_package_created'").fetchone()[0], 0)
+        from webapp.services.word_dispatch import prepare_word_batch
+        _batch, result = prepare_word_batch(self.db, cycle_id=self.cycle_id, manager_pns=['111116'],
+                                            template_paths=self.paths, output_dir=self.root/'dispatch')
+        response = client.get(f"/word-packages/{result['packages'][0]['id']}/download")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.mimetype, 'application/zip')
-        self.assertEqual(len(ZipFile(io.BytesIO(response.data)).namelist()), 4)
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='word_package_created'").fetchone()[0], 1)
+        self.assertEqual(len(ZipFile(io.BytesIO(response.data)).namelist()),
+                         len(result['packages'][0]['manifest']['documents'])+len(result['packages'][0]['manifest']['attachments']))
         response.close()
 
 

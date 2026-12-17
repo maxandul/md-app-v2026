@@ -53,7 +53,21 @@ def task_facts(db, template_paths=None):
     from .sap_overview import counts
     return {'template_paths':template_paths,'goal_states':{},'intakes':intake_groups(db),
             'sap':{c['id']:inspect_sap_upload(db,c['id']) for c in db.execute('SELECT id FROM cycles')},
-            'master_data':counts(db),'dispatch':summary(db)}
+            'master_data':counts(db),'dispatch':summary(db),'delivery':None}
+
+def delivered_function(db, facts):
+    """SQL ``hr_part_delivered(case_id,kind,manager_pn,status)``: the part reached today's manager.
+
+    The rule of the reminders (``part_delivery.delivered``): returned, or an output
+    confirmed as sent to the manager responsible today. The outputs are read once
+    per request (``facts['delivery']``).
+    """
+    from . import part_delivery
+    if facts.get('delivery') is None:
+        facts['delivery']=part_delivery.outputs(db)
+    outputs=facts['delivery']
+    db.create_function('hr_part_delivered',4,lambda case_id,kind,manager,status:
+        int(part_delivery.delivered(outputs.get((case_id,kind),()),manager,status)),deterministic=True)
 
 def dispatch_tasks(facts):
     """At most three tasks of the current cycle (``dispatch_summary``): ready, held back, new people.
@@ -98,6 +112,9 @@ def task_query(db, template_paths=None, facts=None):
     db.create_function('hr_goal_state',1,state)
     intakes=facts['intakes']
     db.create_function('hr_intake_state',1,lambda import_id:intake_state(intakes,import_id))
+    delivered_function(db,facts)
+    from . import word_returns
+    word_back=' OR EXISTS(SELECT 1 FROM hr_word_returns w WHERE w.obligation_id=o.id)' if word_returns.available(db) else ''
     # Only what needs clarifying is a task; a cycle whose reviews are all ready waits for the export page.
     sap_cycles = [str(cycle_id) for cycle_id,rows in facts['sap'].items() if any(r['state']=='attention' for r in rows)]
     sap_where = 'c.id IN ('+','.join(sap_cycles)+')' if sap_cycles else '0=1'
@@ -126,13 +143,18 @@ def task_query(db, template_paths=None, facts=None):
             context='m.subject',stamp='m.received_at'),
         task_select('Gesprächsteil','part','o.id','Warten auf die Führungskraft',"o.first_name||' '||o.last_name",
             'hr_resolved_obligations o LEFT JOIN cycles c ON c.id=o.cycle_id',
-            "o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived') AND o.case_id IS NOT NULL AND o.document_kind IN ('review','outlook') AND NOT EXISTS(SELECT 1 FROM official_documents d WHERE d.case_id=o.case_id AND d.document_kind=o.document_kind AND d.is_current=1)",
+            # We wait only for what reached the manager responsible today; the rest belongs to «Versand».
+            "o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived') AND o.case_id IS NOT NULL AND o.document_kind IN ('review','outlook') AND NOT EXISTS(SELECT 1 FROM official_documents d WHERE d.case_id=o.case_id AND d.document_kind=o.document_kind AND d.is_current=1)"
+            # A Word file that came back proves the receipt as well, as for the reminders.
+            " AND (hr_part_delivered(o.case_id,o.document_kind,o.manager_pn,o.status)"+word_back+")",
             context="CASE o.document_kind WHEN 'review' THEN 'Rückblick fehlt' ELSE 'Ausblick fehlt' END",state="'waiting'",
             stamp='o.created_at',due_date='o.due_date',cycle_id='o.cycle_id',manager_pn='o.manager_pn',person_number='o.employee_pn',org_unit='o.form_org_unit',
             year="COALESCE(CAST(substr(o.assigned_period_end,1,4) AS INTEGER),CASE o.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END)"),
         task_select('Versand','dispatch','p.id','Word-Versand fortsetzen',"COALESCE(e.first_name||' '||e.last_name,p.manager_pn)",
             'word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id LEFT JOIN employees e ON e.pn=p.manager_pn JOIN cycles c ON c.id=p.cycle_id',
-            "p.discarded_at='' AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='')",
+            # A regular package never handed to Outlook holds nothing; its parts are ready on «Versand».
+            "p.discarded_at='' AND p.id=(SELECT MAX(x.id) FROM word_dispatch_packages x WHERE x.cycle_id=p.cycle_id AND x.manager_pn=p.manager_pn AND x.discarded_at='')"
+            " AND (d.id IS NOT NULL OR json_extract(p.manifest_json,'$.probation_request') IS NOT NULL OR json_extract(p.manifest_json,'$.redelivery') IS NOT NULL)",
             state="CASE WHEN d.status IN ('sent_confirmed','cancelled') THEN 'done' ELSE 'open' END",
             context="COALESCE(d.status,'prepared')",stamp='p.created_at',cycle_id='p.cycle_id',manager_pn='p.manager_pn',year='c.review_year'),
         task_select('Feedback','feedback','s.cycle_id','Feedback bündeln / Nachtrag prüfen',"e.first_name||' '||e.last_name",

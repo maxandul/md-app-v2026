@@ -26,7 +26,7 @@ class StandardAppTest(unittest.TestCase):
                 client = app.test_client()
                 self.assertEqual(client.get('/').location, '/start')
                 for path in ('/arbeit', '/mitarbeitende', '/fuehrungskraefte',
-                             '/stammdaten/abgleich', '/versand?workflow=workbook'):
+                             '/stammdaten/abgleich', '/versand?view=overview'):
                     response = client.get(path)
                     self.assertEqual(response.status_code, 200, path)
                     self.assertNotIn('HTML-Arbeitsmappe', response.text)

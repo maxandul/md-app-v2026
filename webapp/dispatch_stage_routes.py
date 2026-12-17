@@ -1,25 +1,23 @@
 """«Versand»: everything ready of a cycle, prepared and sent with one confirmation.
 
 The page of a cycle shows what is ready, what is held back and why, and starts
-a dispatch run (``services.dispatch_runs``). The earlier composition of a stage
-(POST to the same address, then the dispatch page) stays reachable for now.
+a dispatch run (``services.dispatch_runs``). It is the only way regular packages
+are sent; it also settles the drafts and unclear mails left by the earlier
+dispatch page.
 """
 from contextlib import ExitStack
 import io
 import secrets
 from pathlib import Path
 
-from itsdangerous import URLSafeTimedSerializer, BadSignature
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, session,
                    url_for)
 
 from .db import get_db
 from .goal_routes import actor, protect
 from .services import dispatch_runs as runs
-from .services import dispatch_stages as service
-from .services.dispatch_views import LABELS
-from .services.intake_views import date_label
 from .services.outlook_lock import LockBusyError, package_lock
+from .services.word_packages import word_template_status
 
 bp = Blueprint('dispatch_stages', __name__, url_prefix='/arbeit/versandetappen')
 bp.before_request(protect)
@@ -29,10 +27,6 @@ DEFAULT_TIME_BUDGET = 15
 RESULT_SESSION_KEY = 'dispatch_run_result'
 # Text HR edited for a run that was refused, shown again once.
 TEXT_SESSION_KEY = 'dispatch_run_text'
-
-
-def signer():
-    return URLSafeTimedSerializer(current_app.secret_key, salt='md-dispatch-stage')
 
 
 def _paths():
@@ -106,12 +100,10 @@ def entry():
     return redirect(url_for('hr.cycle_plan'))
 
 
-@bp.route('/<int:cycle_id>', methods=['GET', 'POST'])
+@bp.get('/<int:cycle_id>')
 def index(cycle_id):
     db = get_db()
     _cycle(db, cycle_id)
-    if request.method == 'POST':
-        return _compose_stage(db, cycle_id)
     cycles = db.execute('SELECT id,review_year,outlook_year FROM cycles ORDER BY review_year DESC,id DESC').fetchall()
     running = runs.active(db)
     if running and running['cycle_id'] != cycle_id:
@@ -123,12 +115,11 @@ def index(cycle_id):
              'waiting': request.args.get('warten') == '1',
              'result': runs.result_lines(finished) if finished and finished['finished_at'] else None,
              'unclear': runs.unclear(db, cycle_id), 'unclear_text': runs.UNCLEAR_TEXT,
-             'drafts': runs.drafts(db, cycle_id), 'elsewhere': 0, 'confirm': None,
-             'sap_import_id': db.execute('SELECT sap_import_id FROM cycles WHERE id=?', (cycle_id,)).fetchone()[0]}
-    if state['available']:
-        state['elsewhere'] = runs.open_elsewhere(db, cycle_id)
-        if not running:
-            state['confirm'] = _confirmation(db, cycle_id)
+             'drafts': runs.drafts(db, cycle_id), 'confirm': None,
+             'sap_import_id': db.execute('SELECT sap_import_id FROM cycles WHERE id=?', (cycle_id,)).fetchone()[0],
+             'word_templates': word_template_status(_paths())}
+    if state['available'] and not running:
+        state['confirm'] = _confirmation(db, cycle_id)
     return render_template('shipping/run.html', active_nav='dispatch', **state)
 
 
@@ -265,8 +256,9 @@ def resolve(cycle_id):
     _available(db)
     outcome = request.form.get('outcome', '')
     ids = [int(value) for value in request.form.getlist('item_id') if value.isdigit()]
+    packages = [int(value) for value in request.form.getlist('package_id') if value.isdigit()]
     try:
-        count = runs.resolve_unclear(db, ids, outcome, user_id=actor())
+        count = runs.resolve_unclear(db, ids, outcome, user_id=actor(), package_ids=packages)
     except LockBusyError:
         flash('Ein anderer Outlook-Vorgang läuft gerade. Bitte kurz warten und nochmals versuchen.', 'info')
     except ValueError as exc:
@@ -296,40 +288,3 @@ def settle_drafts(cycle_id):
               else f'{count} {"Entwurf" if count == 1 else "Entwürfe"} als verworfen vermerkt; '
                    'die Unterlagen sind wieder bereit.', 'success')
     return _page(cycle_id)
-
-
-# --- Earlier composition of a stage (reached by POST only; removed in a later step) -------------
-
-
-def _compose_stage(db, cycle_id):
-    paths = _paths()
-    preview = None
-    token = ''
-    session.setdefault('dispatch_stage_owner', secrets.token_urlsafe(32))
-    proposal = dict(org_units=request.values.getlist('org_unit'), manager_pns=request.form.getlist('manager_pn'),
-                    exclude_managers=request.form.getlist('exclude_manager'))
-    try:
-        if request.form.get('action') == 'prepare':
-            saved = signer().loads(request.form.get('stage_token', ''), max_age=3600)
-            if saved['owner'] != session['dispatch_stage_owner'] or saved['cycle_id'] != cycle_id:
-                raise ValueError('Die Vorschau gehört zu einer anderen Sitzung oder einem anderen Durchlauf.')
-            batch, ids = service.prepare(db, cycle_id, expected=saved['fingerprint'], template_paths=paths,
-                                         output_dir=_output_dir(), **saved['proposal'])
-            from .auth import audit
-            audit('dispatch_stage_prepared', 'cycle', str(cycle_id), package_ids=ids)
-            flash(f'{len(ids)} Versandpaket(e) vorbereitet. Jetzt Outlook-Entwürfe erstellen und den Versand bestätigen.',
-                  'success')
-            return redirect(url_for('main.dispatch', cycle_id=cycle_id, word_batch=batch.parent.name))
-        preview = service.plan(db, cycle_id, template_paths=paths, **proposal)
-        token = signer().dumps(dict(owner=session['dispatch_stage_owner'], cycle_id=cycle_id, proposal=proposal,
-                                    fingerprint=preview['fingerprint']))
-    except (ValueError, LookupError, OSError, BadSignature, KeyError, TypeError) as exc:
-        db.rollback()
-        flash(str(exc) or 'Vorschau abgelaufen. Bitte erneut prüfen.', 'error')
-    rows = service.inventory(db, cycle_id, on_error=lambda _row, _error: None)
-    managers = {p['manager_pn']: p['manager_name'] for p in rows}
-    return render_template('shipping/stage.html', active_nav='dispatch', cycle_id=cycle_id, proposal=proposal,
-                           preview=preview, stage_token=token, date_label=date_label,
-                           status_labels={**LABELS, 'received': 'Unterlage bereits eingegangen'},
-                           units=sorted({p['form_org_unit'] for p in rows if p['form_org_unit']}), managers=managers,
-                           csrf_token=session['goal_csrf'])

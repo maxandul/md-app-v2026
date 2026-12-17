@@ -324,7 +324,6 @@ class WebAppIntegrationTest(unittest.TestCase):
             "/": "Übersicht",
             "/stammdaten": "SAP-Datenstände",
             "/dialoge": "Durchläufe und Dialogpflichten",
-            "/versand": "Word-Vorlagen bereitstellen",
             "/ruecklaeufe": "PDFs prüfen und verarbeiten",
             "/sap-export": "SAP-Export vorbereiten",
             "/auswertungen": "Prozess- und Organisationsauswertungen",
@@ -337,6 +336,10 @@ class WebAppIntegrationTest(unittest.TestCase):
                 self.assertIn(heading, page)
                 self.assertIn("Stammdaten", page)
                 self.assertIn("Mitarbeitende", page)
+        # The earlier dispatch page is gone; «Versand» is the one way to send.
+        response = self.client.get("/versand")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/arbeit/versandetappen"))
 
 
     def test_process_guide_and_controlled_cycle_phase_changes(self) -> None:

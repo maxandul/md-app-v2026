@@ -40,7 +40,7 @@
       </div></nav>
       {% if active_nav in work_nav %}
       <nav class="main-nav" aria-label="Arbeitsbereiche"><div class="app-shell main-nav__inner">
-        {% for endpoint,label,active in [('hr.work','Arbeitsübersicht','work'),('main.returns_overview','Eingänge','returns'),('main.dispatch','Versand','dispatch'),('goal_work.index','Zielnachreichungen','goal_work'),('hr.feedback','Feedback','feedback'),('hr.handoffs','Übergaben','handoffs'),('main.dialogs','Durchläufe / Dialoge','dialogs')] %}
+        {% for endpoint,label,active in [('hr.work','Arbeitsübersicht','work'),('main.returns_overview','Eingänge','returns'),('dispatch_stages.entry','Versand','dispatch'),('goal_work.index','Zielnachreichungen','goal_work'),('hr.feedback','Feedback','feedback'),('hr.handoffs','Übergaben','handoffs'),('main.dialogs','Durchläufe / Dialoge','dialogs')] %}
         <a href="{{ url_for(endpoint) }}" {% if active_nav==active %}class="is-active" aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </div></nav>

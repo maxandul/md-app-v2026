@@ -552,10 +552,25 @@ verschiedene Personen, ist die Person nicht eindeutig.
       wo ein Versand aktualisierter Rückblicke in Outlook offen ist, der betroffene Rückblick. Sie stehen mit
       Grund und Link in einer kurzen Liste und gehen nach der Korrektur von selbst mit. Global halten nur
       fehlende Word-Vorlagen, fehlende Absenderadresse und ein laufender anderer Outlook-Vorgang an.
-- [ ] Alte Versandseite (`/versand?view=regular`), Etappen-Zusammenstellung und Einzelbestätigung je
-      Führungskraft entfernen; offene Vorgänge des alten Wegs zeigt die neue Seite nur als Zahl mit Link.
-      Die alte Sammelroute `/cycles/<id>/word-mail` prüft die Sperre der Testumgebung nicht; sie fällt
-      mit der alten Seite weg.
+- [x] Nur noch ein Versandweg (Scheibe 3a): Die alte Versandseite (`/versand?view=regular`,
+      `dispatch.html`), die Etappen-Zusammenstellung (POST auf die Seite «Versand», `shipping/stage.html`)
+      und alle Handwege des alten Wegs sind entfernt: Einzelpaket und Sammel-ZIP erzeugen, Sammelmail
+      (`/cycles/<id>/word-mail`, `/word-mail-preview`), `/word-packages/<id>/changes`, `/discard`,
+      `/confirm-sent`, `/discard-draft`, `/resolve-interrupted`. `/versand` ohne Ansicht und mit
+      `view=regular` leiten auf «Versand» um; `view=overview` bleibt als reine Auskunft
+      («Versandstände und Verlauf»). Die Paketseite `/versand/pakete/<id>` dient nur noch
+      Probezeit-Anfragen und aktualisierten Rückblicken; ein reguläres Paket leitet auf «Versand» um.
+      Gespeicherte Pakete bleiben über `/word-packages/<id>/download` abrufbar.
+- [x] «Versand» übernimmt die offenen Vorgänge der alten Seite (`dispatch_runs`): ein offener Entwurf
+      steht unter «Entwürfe in Outlook» und wird mit den anderen bestätigt oder verworfen; ein
+      unterbrochener (`processing`) oder fehlgeschlagener (`failed`) Versand steht unter «In Outlook
+      nachsehen», weil die alte Seite vor einer Wiederholung den Blick in Outlook verlangte. Ein nur
+      erzeugtes, nie an Outlook übergebenes Paket hält nichts mehr zurück: seine Unterlagen sind bereit, und
+      der Versandlauf verwirft es beim Start in derselben Transaktion (Audit: Anzahl). Nie doppelt: Solange
+      ein Entwurf oder ein unklarer Ausgang offen ist, geht an diese Führungskraft nichts.
+- [x] Alle verbliebenen Versandwege halten die Sperre der Testumgebung ein (Versandlauf, Paketseite,
+      Einzelkorrektur, Zielversand, Erinnern); zusätzlich weist der Outlook-Adapter in der Testumgebung
+      jede Nachricht ab.
 - [x] Nachversand (Scheibe 2): Nach dem ersten Versand lösen nur eine neue zuständige Führungskraft und
       eine neue Person bzw. ein neuer Gesprächsteil etwas aus; andere Änderungen (Funktion, OE,
       Beschäftigungsgrad …) nicht. Was die heute zuständige Führungskraft noch nie erhalten hat, ist auf
@@ -582,12 +597,16 @@ verschiedene Personen, ist die Person nicht eindeutig.
       Versände fortsetzen» deckt auch einen laufenden oder angehaltenen Versandlauf ab und führt auf
       «Versand». Messung mit 2'500 Personen und 50 neuen Personen nach dem ersten Versand: «Heute» rund
       0,2 Sekunden (vorher rund 0,13 Sekunden; `plan` allein bräuchte 0,3 Sekunden).
-- [ ] Offen: «Änderungen seit dieser Ausgabe» (`word_change_decisions`) und die Einzelpaket-Seite
-      entfallen mit der alten Versandseite. Die Zeile «Angefangene Versände fortsetzen» zählt weiterhin
-      auch offene Pakete der alten Versandseite (aller Durchläufe); «Versand» nennt sie je Durchlauf mit Link.
-- [ ] Offen: «Heute» zählt unter «Wir warten auf Führungskräfte» auch überfällige Teile, die nie versendet
-      wurden (Aufgabenliste «Gesprächsteil»). Erinnert werden sie nicht mehr; die Zeile soll mit Scheibe 3
-      nur noch Versendetes zählen.
+- [x] «Änderungen seit dieser Ausgabe» ist aus der Oberfläche entfernt (Route, Vorlage, Zähler). Eine
+      versendete Ausgabe braucht nach einer Änderung keinen Entscheid mehr; aktualisierte Rückblicke gehen
+      über «Aktualisierte Rückblicke». Die Tabelle `word_change_decisions` bleibt mit ihren Daten erhalten.
+      «Angefangene Versände fortsetzen» zählt nur noch Pakete mit Outlook-Schritt, Probezeit-Anfragen und
+      aktualisierte Rückblicke.
+- [x] «Heute» zählt unter «Wir warten auf Führungskräfte» nur Rückblicke und Ausblicke, die der heute
+      zuständigen Führungskraft als versendet bestätigt sind oder zurückkamen (`part_delivery.delivered`,
+      SQL-Funktion `hr_part_delivered` in `hr_views`); die Aufgabenliste «Gesprächsteil», Zustand
+      «wartet», zählt gleich, auch in alten Jahren. Messung mit 2'500 Personen: «Heute» rund 0,2 Sekunden
+      wie vorher.
 - [ ] Bekannte Grenze: Ausgaben des früheren PDF-Versands (`package_events`/`mail_deliveries`, wird nicht
       mehr geschrieben) kennt `part_delivery` nicht. Ein Durchlauf, der nur so versendet wurde, gälte als
       nie versendet.

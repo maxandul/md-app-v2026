@@ -561,6 +561,16 @@ verschiedene Personen, ist die Person nicht eindeutig.
       («Versandstände und Verlauf»). Die Paketseite `/versand/pakete/<id>` dient nur noch
       Probezeit-Anfragen und aktualisierten Rückblicken; ein reguläres Paket leitet auf «Versand» um.
       Gespeicherte Pakete bleiben über `/word-packages/<id>/download` abrufbar.
+- [x] Service-Reste des alten Wegs entfernt (Scheibe 3b): `word_dispatch.prepare_word_batch`,
+      `dispatch_stages.prepare`, die Auswahl nach Bereich und Führungskraft in `dispatch_stages.plan`
+      (es plant nur noch gewählte Unterlagen, `obligation_ids`), das Modul `dispatch_changes`
+      (`changes_for_package`, `resolve_change`) und die nicht mehr gelesenen Felder von
+      `word_dispatch_candidates` samt Abfrage der Entscheide. Eine noch nicht versendete Ausgabe auf
+      veralteter Grundlage bleibt gesperrt wie bisher. Bewusst geblieben: Outlook-Entwurf, Bestätigen,
+      Verwerfen und Klären je Paket (`dispatch_word_packages` usw.), weil die Paketseite sie für
+      Probezeit-Anfragen und Wiederzustellungen braucht; die Tabelle `word_change_decisions` mit ihren
+      Daten. Tests, die ein Paket nur als Gerüst brauchten, erzeugen es über `tests/dispatch_packages.py`
+      (`plan` und `write_packages`).
 - [x] «Versand» übernimmt die offenen Vorgänge der alten Seite (`dispatch_runs`): ein offener Entwurf
       steht unter «Entwürfe in Outlook» und wird mit den anderen bestätigt oder verworfen; ein
       unterbrochener (`processing`) oder fehlgeschlagener (`failed`) Versand steht unter «In Outlook

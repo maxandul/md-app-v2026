@@ -7,9 +7,9 @@ from zipfile import ZipFile
 
 from webapp.adapters.outlook import DraftResult
 from webapp.services.word_dispatch import (
-    prepare_word_batch, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft,
+    word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft,
 )
-from tests import test_word_packages as fixtures
+from tests import dispatch_packages, test_word_packages as fixtures
 
 
 class FakeOutlook:
@@ -31,7 +31,9 @@ class WordDispatchTest(unittest.TestCase):
     tearDown=fixtures.WordPackagesTest.tearDown
 
     def prepare(self, numbers=None):
-        return prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=numbers or ['111116'],template_paths=self.paths,output_dir=self.root/'dispatch')
+        return dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=numbers or ['111116'],template_paths=self.paths,output_dir=self.root/'dispatch')
+    def prepare_again(self, package_id):
+        return dispatch_packages.prepare_again(self.db,package_id,template_paths=self.paths,output_dir=self.root/'dispatch')
     def send(self, ids, adapter, **kwargs):
         return dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=ids,template_paths=self.paths,sender_email='hr@example.invalid',adapter=adapter,**kwargs)
     def candidates(self):
@@ -56,34 +58,14 @@ class WordDispatchTest(unittest.TestCase):
         Path(item['stored_path']).write_bytes(b'changed')
         self.assertIn('Versanddatei', self.candidates()[0]['readiness_error'])
 
-    def test_legacy_package_reports_limits_and_scope_change(self):
-        self.prepare()
-        item = self.candidates()[0]
-        manifest = json.loads(item['manifest_json'])
-        manifest.pop('source_snapshot')
-        self.db.execute('UPDATE word_dispatch_packages SET manifest_json=? WHERE id=?', (json.dumps(manifest), item['id']))
-        self.db.execute("UPDATE dialog_cases SET suggested_scope='outlook_only', official_scope='' WHERE case_id=?", (self.case_id,))
-        self.db.commit()
-        changes = self.candidates()[0]['source_changes']
-        self.assertTrue(any(c['case_id'] == '__shared__' and 'Detailstand' in c['details'] for c in changes))
-        self.assertTrue(any(c['case_id'] == self.case_id and 'Formularumfang' in c['details'] for c in changes))
-        client = self.app.test_client()
-        change = changes[0]
-        client.post(f"/word-packages/{item['id']}/changes", data={
-            'case_id': change['case_id'], 'signature': change['signature'],
-            'outcome': 'no_resend', 'reason': 'Noch nicht versendet, daher unzulässig.'})
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_change_decisions').fetchone()[0], 0)
-
     def test_discard_new_output_restores_sent_status_and_task_state(self):
         from webapp.services.word_dispatch import discard_word_package
         from webapp.services.cockpit import cockpit_overview
         self.prepare()
         sent = self.candidates()[0]
         self.send([sent['id']], FakeOutlook(), delivery_mode='send')
-        self.prepare()
+        self.prepare_again(sent['id'])
         new = self.candidates()[0]
-        self.assertEqual(new['last_sent_package_id'], sent['id'])
-        self.assertTrue(new['last_sent_at'])
         self.assertTrue(new['can_discard'])
         discard_word_package(self.db, new['id'])
         current = self.candidates()[0]
@@ -105,7 +87,7 @@ class WordDispatchTest(unittest.TestCase):
         from webapp.services.word_dispatch import discard_word_package
         self.prepare()
         original = self.candidates()[0]
-        self.prepare()
+        self.prepare_again(original['id'])
         new = self.candidates()[0]
         with self.assertRaises(ValueError):
             discard_word_package(self.db, original['id'])
@@ -205,8 +187,10 @@ class WordDispatchTest(unittest.TestCase):
         columns = ','.join(original)
         self.db.execute(f"INSERT INTO dialog_cases ({columns}) VALUES ({','.join('?' for _ in original)})", tuple(original.values()))
         self.db.commit()
-        _batch, result = self.prepare()
-        manifest = result['packages'][0]['manifest']
+        # The second case has no parts of its own; the whole line is written as one package.
+        from webapp.services.word_packages import create_word_package
+        _path, manifest = create_word_package(self.db, cycle_id=self.cycle_id, manager_pn='111116',
+                                              template_paths=self.paths, output_dir=self.root/'dispatch')
         docs = manifest['documents']
         self.assertTrue(any(d['filename'].startswith('Fall_1/') for d in docs))
         self.assertTrue(any(d['filename'].startswith('Fall_2/') for d in docs))
@@ -245,15 +229,9 @@ class WordDispatchTest(unittest.TestCase):
         self.assertTrue(item['ready']);self.assertIsNone(item['delivery_status'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM package_events').fetchone()[0],0)
         old_bytes=Path(item['stored_path']).read_bytes()
-        self.prepare()
+        self.prepare_again(item['id'])
         self.assertNotEqual(item['id'],self.candidates()[0]['id'])
         self.assertEqual(Path(item['stored_path']).read_bytes(),old_bytes)
-
-    def test_batch_failure_rolls_back_and_removes_partial_output(self):
-        with self.assertRaises(ValueError):
-            self.prepare(['111116','missing'])
-        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_dispatch_packages').fetchone()[0],0)
-        self.assertEqual(list((self.root/'dispatch').iterdir()),[])
 
     def test_draft_then_manual_confirmation_without_second_outlook_call(self):
         self.prepare();item=self.candidates()[0];adapter=FakeOutlook()
@@ -275,7 +253,7 @@ class WordDispatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'geändert'):
             self.send([item['id']],adapter)
         self.assertEqual(adapter.calls,[])
-        self.prepare();item=self.candidates()[0]
+        self.prepare_again(item['id']);item=self.candidates()[0]
         Path(item['stored_path']).write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'verändert'):
             self.send([item['id']],adapter)
@@ -289,7 +267,7 @@ class WordDispatchTest(unittest.TestCase):
             self.send([item['id']],FakeOutlook())
 
     def test_old_package_or_cross_cycle_selection_cannot_be_sent(self):
-        self.prepare();old=self.candidates()[0]['id'];self.prepare()
+        self.prepare();old=self.candidates()[0]['id'];self.prepare_again(old)
         adapter=FakeOutlook()
         with self.assertRaises(ValueError):
             self.send([old],adapter)
@@ -335,25 +313,6 @@ class WordDispatchTest(unittest.TestCase):
                 self.assertEqual(call['attachment_bytes'],{Path(name).name:archive.read(name) for name in names})
             else:
                 self.assertEqual(call['attachment_bytes'],{path.name:path.read_bytes()})
-
-    def test_open_draft_must_be_resolved_before_new_generation(self):
-        self.prepare();item=self.candidates()[0];self.send([item['id']],FakeOutlook())
-        with self.assertRaisesRegex(ValueError,'Entwurf offen'):
-            self.prepare()
-        discard_word_draft(self.db,item['id'])
-        self.assertEqual(self.candidates()[0]['delivery_status'],'cancelled')
-        self.assertFalse(self.candidates()[0]['ready'])
-        self.prepare()
-        self.assertTrue(self.candidates()[0]['ready'])
-
-    def test_failed_attempt_requires_resolution_before_regenerating(self):
-        self.prepare();item=self.candidates()[0]
-        self.send([item['id']],FakeOutlook(fail=True))
-        with self.assertRaisesRegex(ValueError,'fehlgeschlagener Versuch'):
-            self.prepare()
-        discard_word_draft(self.db,item['id'])
-        self.prepare()
-        self.assertTrue(self.candidates()[0]['ready'])
 
     def test_word_preparation_removes_missing_template_task_but_not_dispatch_task(self):
         from webapp.services.cockpit import cockpit_overview

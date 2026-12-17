@@ -1,7 +1,7 @@
 """«Versand» takes over the open regular packages of the earlier dispatch page.
 
 Invented data only; Outlook is a stand-in that records its calls. Packages of the
-earlier page are made as that page made them (``dispatch_stages.prepare``) and
+earlier page are made as that page made them (plan and write, ``tests.dispatch_packages``) and
 their Outlook state is written as its routes left it.
 """
 import json
@@ -9,15 +9,14 @@ import json
 from tests.test_dispatch_runs import MANAGERS, RunFixture
 from tests import test_goal_workflow as goal_fixtures
 from webapp.services import dispatch_runs as runs
-from webapp.services import dispatch_stages as stages
+from tests import dispatch_packages
 
 
 class TakeoverTest(RunFixture):
     def earlier(self, manager='111116', status=None, **manifest):
         """A package of the earlier page for ``manager``; ``status``: its mail, None for none."""
-        preview = stages.plan(self.db, self.cycle_id, manager_pns=[manager], template_paths=self.paths)
-        _batch, ids = stages.prepare(self.db, self.cycle_id, expected=preview['fingerprint'], manager_pns=[manager],
-                                     template_paths=self.paths, output_dir=self.root / 'word_dispatch')
+        _batch, ids = dispatch_packages.prepare(self.db, self.cycle_id, manager_pns=[manager],
+                                                template_paths=self.paths, output_dir=self.root / 'word_dispatch')
         package = ids[0]
         with self.db:
             if manifest:

@@ -1,22 +1,18 @@
-"""Word-Sammelerzeugung und separat protokollierter S/MIME-Versand."""
+"""Word-Versand: Stand der Grundlagen, Mailtext und separat protokollierter S/MIME-Versand."""
 from __future__ import annotations
 
 import hashlib
 import html
 import json
 import re
-import shutil
-import sqlite3
-import uuid
 from datetime import datetime, date
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
 from .mail_attachments import individual_attachments, outlook_attachments, package_documents
 from .outlook_lock import serialized_goal_delivery
 
 from webapp.adapters.outlook import OutlookDraftAdapter
 from .form_data import _secondary_employment_text
-from .word_packages import create_word_package, prior_goals, preparation_templates
+from .word_packages import prior_goals, preparation_templates
 
 
 def _stamp():
@@ -106,59 +102,6 @@ def source_fingerprint(connection, *, cycle_id, manager_pn, template_paths, sele
     return hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 
-@serialized_goal_delivery
-def prepare_word_batch(connection, *, cycle_id, manager_pns, template_paths, output_dir):
-    selected = list(dict.fromkeys(str(pn).strip() for pn in manager_pns if str(pn).strip()))
-    if not selected:
-        raise ValueError('Bitte mindestens eine Führungskraft auswählen.')
-    directory = output_dir / ('WORD-BATCH-' + uuid.uuid4().hex)
-    directory.mkdir(parents=True)
-    packages, skipped = [], []
-    try:
-        with connection:
-            for pn in selected:
-                if connection.execute("""SELECT 1 FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
-                        WHERE p.cycle_id=? AND p.manager_pn=? AND p.discarded_at=''
-                        AND json_extract(p.manifest_json,'$.stage_key') IS NOT NULL
-                        AND COALESCE(d.status,'')<>'cancelled'""",(cycle_id,pn)).fetchone():
-                    raise ValueError('Für diese Führungskraft bestehen Versandetappen. Weitere Unterlagen über «Versandetappe zusammenstellen» auswählen; Korrekturen einzeln am Fall bearbeiten.')
-                pending = connection.execute("""SELECT d.status FROM word_dispatch_packages p
-                    JOIN word_mail_deliveries d ON d.package_id=p.id
-                    WHERE p.cycle_id=? AND p.manager_pn=? AND d.status IN ('processing','draft_created','failed')
-                    ORDER BY p.id DESC LIMIT 1""",(cycle_id,pn)).fetchone()
-                if pending:
-                    raise ValueError(f'Für PN {pn} ist noch eine Outlook-Übernahme, ein fehlgeschlagener Versuch oder ein Entwurf offen. Bitte zuerst den Versand bestätigen oder den Entwurf in Outlook löschen und hier als verworfen markieren.')
-                scopes = connection.execute("SELECT COALESCE(NULLIF(official_scope,''),suggested_scope) AS scope FROM dialog_cases WHERE cycle_id=? AND manager_pn=? AND active=1", (cycle_id,pn)).fetchall()
-                from webapp.migrations import available
-                if available(connection):
-                    from .part_responsibilities import case_rows
-                    scopes=[{'scope':r['official_scope'] or r['suggested_scope']} for r in case_rows(connection,cycle_id,pn)]
-                if not scopes:
-                    raise ValueError(f'Für PN {pn} sind keine aktiven Fälle vorhanden.')
-                if all(row['scope']=='none' for row in scopes):
-                    skipped.append(pn)
-                    continue
-                fingerprint = source_fingerprint(connection,cycle_id=cycle_id,manager_pn=pn,template_paths=template_paths)
-                path, manifest = create_word_package(connection,cycle_id=cycle_id,manager_pn=pn,template_paths=template_paths,output_dir=directory)
-                if fingerprint != source_fingerprint(connection,cycle_id=cycle_id,manager_pn=pn,template_paths=template_paths):
-                    raise ValueError('Die Quelldaten wurden während der Erzeugung geändert. Bitte erneut erzeugen.')
-                manifest['source_snapshot']=source_snapshot(connection,cycle_id=cycle_id,manager_pn=pn,template_paths=template_paths)
-                cursor = connection.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,source_fingerprint,manifest_json,created_at)
-                    VALUES (?,?,?,?,?,?,?,?)''', (manifest['export_id'],cycle_id,pn,str(path),manifest['sha256'],fingerprint,json.dumps(manifest,ensure_ascii=False),manifest['created_at']))
-                packages.append({'id':cursor.lastrowid,'path':path,'manifest':manifest})
-            if not packages:
-                raise ValueError('Für diese Auswahl sind keine Word-Formulare vorgesehen.')
-            batch = directory / 'MD_Word_Sammelausgabe.zip'
-            with ZipFile(batch,'w',ZIP_DEFLATED) as archive:
-                for package in packages:
-                    # Pro Führungskraft ein eigener Anhang; das Sammel-ZIP bleibt bei HR.
-                    archive.write(package['path'],package['path'].name)
-    except Exception:
-        shutil.rmtree(directory,ignore_errors=True)
-        raise
-    return batch, {'packages':packages,'skipped':skipped}
-
-
 def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn=None):
     rows = connection.execute('''SELECT p.*, e.email AS recipient_email,
         TRIM(e.first_name || ' ' || e.last_name) AS manager_name,
@@ -173,40 +116,16 @@ def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn
     result = []
     for row in rows:
         item = dict(row)
-        last_sent = connection.execute("""SELECT p.id,d.updated_at FROM word_dispatch_packages p
-            JOIN word_mail_deliveries d ON d.package_id=p.id
-            WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' AND COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')=?
-            ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""", (cycle_id,row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()
-        item['last_sent_at'] = last_sent['updated_at'] if last_sent else ''
-        item['last_sent_package_id'] = last_sent['id'] if last_sent else None
         item['can_discard'] = row['delivery_status'] in (None, 'cancelled')
-        item['filename'] = Path(row['stored_path']).name
         manifest = json.loads(row['manifest_json'])
-        item['redelivery'] = manifest.get('redelivery')
-        item['stage_key'] = manifest.get('stage_key')
-        item['stage_documents'] = manifest['documents'] if item['stage_key'] else []
-        item['goal_warnings'] = manifest.get('goal_warnings', [])
-        item['performance_goal_count'] = sum(d.get('performance_goals', 0) for d in manifest['documents'])
-        item['development_goal_count'] = sum(d.get('development_goals', 0) for d in manifest['documents'])
-        item['document_count'] = len(manifest['documents'])
-        item['attachment_count'] = len(json.loads(row['manifest_json']).get('attachments',[]))
-        item['source_changes']=[]
-        item['changes_resolved']=False
         try:
             if not Path(row['stored_path']).is_file() or _hash(row['stored_path'])!=row['sha256']:
                 raise ValueError('Die Versanddatei fehlt oder wurde verändert. Bitte neu erzeugen.')
-            if source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))!=row['source_fingerprint']:
-                from .dispatch_changes import changes_for_package
-                current=source_snapshot(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))
-                item['source_changes']=changes_for_package(row,manifest,current)
-                for change in item['source_changes']:
-                    decision=connection.execute('SELECT * FROM word_change_decisions WHERE package_id=? AND case_id=? AND source_signature=? ORDER BY id DESC LIMIT 1',(row['id'],change['case_id'],change['signature'])).fetchone()
-                    change['decision']=dict(decision) if decision else None
-                item['changes_resolved']=bool(item['source_changes']) and all(c['decision'] for c in item['source_changes'])
-                # A sent output stays as it is: a new manager or a new part is ready on «Versand»,
-                # other changes need nothing (no decision or reason per person).
-                if row['delivery_status']!='sent_confirmed':
-                    raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendete Ausgabe ist veraltet. Vor einem Versand neu erzeugen.')
+            # A sent output stays as it is: a new manager or a new part is ready on «Versand»,
+            # other changes need nothing (no decision or reason per person).
+            current=source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
+            if current!=row['source_fingerprint'] and row['delivery_status']!='sent_confirmed':
+                raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendete Ausgabe ist veraltet. Vor einem Versand neu erzeugen.')
             if not row['recipient_email']:
                 raise ValueError('Geschäftliche E-Mail-Adresse fehlt.')
             if manifest.get('redelivery') and row['delivery_status'] not in ('sent_confirmed','cancelled'):

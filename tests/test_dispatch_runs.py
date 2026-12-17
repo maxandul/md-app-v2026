@@ -15,7 +15,7 @@ from unittest.mock import patch
 import uuid
 from zipfile import ZipFile
 
-from tests import test_goal_workflow as fixtures
+from tests import dispatch_packages, test_goal_workflow as fixtures
 from tests.test_return_requests import Crash, RecordingOutlook
 from webapp.adapters.outlook import OutlookUnavailableError
 from webapp.services import dispatch_runs as runs
@@ -119,9 +119,8 @@ class PageTest(RunFixture):
         self.assertEqual(self.count('hr_dispatch_runs'), 0)
 
     def test_package_prepared_on_the_earlier_page_is_never_sent_twice(self):
-        preview = stages.plan(self.db, self.cycle_id, manager_pns=['111116'], template_paths=self.paths)
-        _batch, ids = stages.prepare(self.db, self.cycle_id, expected=preview['fingerprint'], manager_pns=['111116'],
-                                     template_paths=self.paths, output_dir=self.root / 'word_dispatch')
+        _batch, ids = dispatch_packages.prepare(self.db, self.cycle_id, manager_pns=['111116'],
+                                                template_paths=self.paths, output_dir=self.root / 'word_dispatch')
         html = self.page()
         # Never handed to Outlook: its documents are ready again and go with the run, once.
         self.assertNotIn('bisherigen Versandseite', html)
@@ -297,7 +296,7 @@ class HeldTest(RunFixture):
         with self.db:
             self.db.execute("UPDATE employees SET email='' WHERE pn='111117'")
         with self.assertRaisesRegex(ValueError, 'E-Mail-Adresse'):
-            stages.plan(self.db, self.cycle_id, manager_pns=['111116', '111117'], template_paths=self.paths)
+            dispatch_packages.plan(self.db, self.cycle_id, manager_pns=['111116', '111117'], template_paths=self.paths)
         html = self.page()
         self.assertIn('Bereit: 2 Führungskräfte, 10 Unterlagen', html)
         self.assertIn('Angehalten: 5 Unterlagen', html)
@@ -356,7 +355,7 @@ class HeldTest(RunFixture):
     def test_contradiction_holds_only_the_person(self):
         issue = self.conflict('111113')
         with self.assertRaisesRegex(ValueError, 'SAP-Zuordnungskonflikte'):
-            stages.plan(self.db, self.cycle_id, manager_pns=['111116'], template_paths=self.paths)
+            dispatch_packages.plan(self.db, self.cycle_id, manager_pns=['111116'], template_paths=self.paths)
         html = self.page()
         self.assertIn('Widerspruch in den Stammdaten: 2 Unterlagen', html)
         self.assertIn('Rufname3 Nachname3 · 2 Unterlagen', html)

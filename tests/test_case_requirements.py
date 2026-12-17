@@ -59,7 +59,8 @@ class CaseRequirementsTest(unittest.TestCase):
         return re.search(r'name="decision_token" value="([^"]+)"',page.text)[1]
 
     def test_sent_package_is_preserved_and_only_outlook_waived(self):
-        _,created=word_dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'packages')
+        from tests import dispatch_packages
+        dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'packages')
         package=word_dispatch.word_dispatch_candidates(self.db,cycle_id=self.cycle_id,template_paths=self.paths)[0]['id']
         word_dispatch.dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[package],template_paths=self.paths,sender_email='hr@example.invalid',adapter=FakeOutlook(),delivery_mode='send')
         before=self.db.execute('SELECT sha256 FROM word_dispatch_packages WHERE id=?',(package,)).fetchone()[0]

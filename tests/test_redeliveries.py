@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
-from tests import test_goal_workflow as fixtures, test_part_consumers
+from tests import dispatch_packages, test_goal_workflow as fixtures, test_part_consumers
 from tests.test_word_dispatch import FakeOutlook
 from webapp.services import redeliveries as resend,word_dispatch as dispatch,person_corrections
 from webapp.services import goal_review
@@ -19,8 +19,8 @@ class RedeliveriesTest(unittest.TestCase):
     assign=test_part_consumers.PartConsumersTest.assign
 
     def sent(self):
-        _,batch=dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'initial')
-        id=batch['packages'][0]['id']
+        _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'initial')
+        id=ids[0]
         dispatch.dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[id],template_paths=self.paths,sender_email='hr@example.invalid',adapter=FakeOutlook(),delivery_mode='send')
         return id
 
@@ -156,9 +156,9 @@ class RedeliveriesTest(unittest.TestCase):
 
     def test_pending_or_superseded_sources_are_not_eligible(self):
         id=self.sent()
-        _,batch=dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'new')
+        newer=dispatch_packages.prepare_again(self.db,id,template_paths=self.paths,output_dir=self.root/'new')
         with self.assertRaisesRegex(ValueError,'neuere'):self.prepare(id)
-        with self.assertRaisesRegex(ValueError,'versandt'):self.prepare(batch['packages'][0]['id'])
+        with self.assertRaisesRegex(ValueError,'versandt'):self.prepare(newer)
         with self.assertRaises(ValueError):resend.source(self.db,id,self.paths,case_id='foreign-case')
 
     def test_shipping_ledger_and_person_view_make_redelivery_visible(self):

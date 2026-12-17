@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from . import part_delivery as delivery, part_responsibilities as parts
-from .outlook_lock import serialized_goal_delivery, check_goal_workflow
+from .outlook_lock import check_goal_workflow
 from .word_dispatch import source_snapshot, source_fingerprint
 from .word_packages import create_word_package
 
@@ -53,18 +53,17 @@ def inventory(db, cycle_id, obligation_ids=(), *, held=None, on_error=None):
     return result
 
 
-def plan(db, cycle_id, *, org_units=(), manager_pns=(), exclude_managers=(), template_paths, obligation_ids=()):
-    org_units=sorted(set(u.strip() for u in org_units if u.strip()))
-    manager_pns=sorted(set(manager_pns));exclude_managers=sorted(set(exclude_managers))
+def plan(db, cycle_id, *, template_paths, obligation_ids):
+    """The chosen parts that are not yet covered, grouped by the manager responsible today.
+
+    Covered parts are listed in ``excluded``. Raises when a group has no mail address or
+    the snapshot of a group cannot be taken.
+    """
     obligation_ids=sorted(set(int(i) for i in obligation_ids))
-    if not org_units and not manager_pns and not obligation_ids:
+    if not obligation_ids:
         raise ValueError('Bitte mindestens einen Bereich oder eine Führungskraft auswählen.')
     groups={};excluded=[]
     for p in inventory(db,cycle_id,obligation_ids):
-        unit=p['form_org_unit']
-        matches=any(unit==u or unit.startswith(u+' ') or unit.startswith(u+'/') for u in org_units)
-        if not (p['obligation_id'] in obligation_ids if obligation_ids else matches or p['manager_pn'] in manager_pns) or p['manager_pn'] in exclude_managers:
-            continue
         if p['covered']:
             excluded.append(p);continue
         group=groups.setdefault(p['manager_pn'],dict(manager_pn=p['manager_pn'],manager_name=p['manager_name'],recipient_email=p['recipient_email'],parts=[],selected_parts={}))
@@ -75,8 +74,7 @@ def plan(db, cycle_id, *, org_units=(), manager_pns=(), exclude_managers=(), tem
             raise ValueError(f"E-Mail-Adresse für {group['manager_name']} fehlt.")
         group['snapshot']=source_snapshot(db,cycle_id=cycle_id,manager_pn=group['manager_pn'],template_paths=template_paths,selected_parts=group['selected_parts'])
         check_goal_workflow(db,list(group['selected_parts']),documents=[dict(case_id=p['case_id'],kind=p['document_kind']) for p in group['parts']])
-    value=dict(cycle_id=cycle_id,org_units=org_units,manager_pns=manager_pns,exclude_managers=exclude_managers,groups=list(groups.values()),excluded=excluded)
-    if obligation_ids:value['obligation_ids']=obligation_ids
+    value=dict(cycle_id=cycle_id,groups=list(groups.values()),excluded=excluded,obligation_ids=obligation_ids)
     value['fingerprint']=digest(value)
     return value
 
@@ -121,20 +119,3 @@ def write_package(db, *, cycle_id, group, template_paths, directory, stage_key, 
         VALUES (?,?,?,?,?,?,?,?)''',(manifest['export_id'],cycle_id,pn,str(path),manifest['sha256'],fingerprint,json.dumps(manifest,ensure_ascii=False),manifest['created_at']))
     (path.parent/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
     return cursor.lastrowid,manifest
-
-
-@serialized_goal_delivery
-def prepare(db, cycle_id, *, expected, org_units=(), manager_pns=(), exclude_managers=(), template_paths, output_dir):
-    batch=None
-    try:
-        db.execute('BEGIN IMMEDIATE')
-        value=plan(db,cycle_id,org_units=org_units,manager_pns=manager_pns,exclude_managers=exclude_managers,template_paths=template_paths)
-        if value['fingerprint']!=expected:
-            raise ValueError('Die Auswahl oder der Versandstand hat sich geändert. Bitte die Vorschau erneut prüfen.')
-        batch,packages=write_packages(db,{**value,'template_paths':template_paths},output_dir)
-        db.commit()
-        return batch,packages
-    except Exception:
-        db.rollback()
-        if batch:shutil.rmtree(batch.parent,ignore_errors=True)
-        raise

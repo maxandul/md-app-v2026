@@ -31,7 +31,7 @@ LABELS = {
     'HR_MAILBOX_EMAIL':'Absenderadresse von HR',
     'OUTLOOK_MAILBOX_NAME':'Postfach in Outlook',
     'OUTLOOK_TARGET_FOLDER':'Outlook-Ordner für erledigte Mails',
-    'DOSSIER_HANDOFF_ROOT':'Übergabeordner fürs Personaldossier',
+    'DOSSIER_HANDOFF_ROOT':'Personaldossier-Ausgang',
     'SPECIAL_CASES_URL':'Link «Spezialfälle»',
 }
 
@@ -48,7 +48,7 @@ def validate_entered(changes):
             raise ValueError(f'{LABELS[key]}: bitte ohne Zeilenumbruch und ohne Tabulator eingeben.')
     folder = changes.get('DOSSIER_HANDOFF_ROOT','')
     if folder and not is_full_path(folder):
-        raise ValueError('Übergabeordner fürs Personaldossier: den vollständigen Pfad angeben, mit Laufwerk (z. B. X:\\Ordner) oder als Netzwerkpfad (\\\\Server\\Freigabe).')
+        raise ValueError('Personaldossier-Ausgang: den vollständigen Pfad angeben, mit Laufwerk (z. B. X:\\Ordner) oder als Netzwerkpfad (\\\\Server\\Freigabe).')
 
 
 def validate_organisation(values):

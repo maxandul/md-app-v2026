@@ -75,7 +75,7 @@ class ExportClosureTest(unittest.TestCase):
 
     def test_closure_lists_real_remainders_preserves_reason_and_keeps_work_open(self):
         page=self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss')
-        token=self.token(page);self.assertIn('Offene Einzelausgaben',page.text)
+        token=self.token(page);self.assertIn('Offene Unterlagen für einzelne Personen',page.text)
         response=self.close(token,closure_reason='')
         self.assertIn('Begründung',response.text);self.assertIn('value="HR Test"',response.text)
         token=self.token(response);response=self.close(token);self.assertEqual(response.status_code,302)

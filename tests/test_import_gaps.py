@@ -184,7 +184,7 @@ class ImportGapTest(unittest.TestCase):
         item=self.item(self.stage(self.pdf(raw_period_start='unlesbar')))
         self.assertEqual(item['status'],'pending')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM official_documents').fetchone()[0],0)
-        self.assertIn('Mehrere Gesprächsteile',item['parsed_json'])
+        self.assertIn('Mehrere Rückblicke oder Ausblicke',item['parsed_json'])
 
     def test_missing_year_or_rating_and_identity_conflicts_stay_pending(self):
         for values in ({'raw_period_start':'unlesbar','raw_period_end':'unlesbar'},

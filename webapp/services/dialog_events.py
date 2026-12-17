@@ -352,7 +352,7 @@ def _create_manual_event(
     if required_scope not in SCOPE_LABELS:
         raise ValueError("Unbekannter Gesprächsumfang.")
     if event_type == "probation_review" and required_scope != "review_only":
-        raise ValueError("Für «Rückblick Probezeit» bitte «Nur Rückblick Probezeit» wählen. Bestehende Gesprächsaufträge bleiben separat bestehen.")
+        raise ValueError("Für «Rückblick Probezeit» bitte «Nur Rückblick Probezeit» wählen. Bestehende Rückblicke und Ausblicke bleiben separat bestehen.")
     if not employee_pn.strip() or not assignment_number.strip() or not manager_pn.strip():
         raise ValueError("Personalnummer, Ans. und vorgesetzte Person sind erforderlich.")
     if not 2020 <= review_year <= 2100:

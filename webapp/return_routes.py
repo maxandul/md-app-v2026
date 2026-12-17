@@ -68,7 +68,7 @@ def evidence(document_id):
 
 def _after_scan(db,document_id):
     state=service.view(db,document_id,include_history=False)
-    if state['due_file']=='scan':return 'Der Scan ist jetzt für das Dossier fällig.'
+    if state['due_file']=='scan':return 'Der Scan ist jetzt für die Ablage im Personaldossier fällig.'
     return service.next_action(state)+'.'
 
 
@@ -79,7 +79,7 @@ def act(document_id):
         if action=='share':
             source=service.view(db,int(request.form.get('shared_from','0')))
             if not source['evidence'] or request.form.get('both_parts')!='yes':
-                raise ValueError('Bitte am Original bestätigen, dass der Scan beide Gesprächsteile derselben Person enthält.')
+                raise ValueError('Bitte am Original bestätigen, dass der Scan Rückblick und Ausblick derselben Person enthält.')
             service.attach_evidence(db,document_id,path=Path(source['evidence']['stored_path']),filename=source['evidence']['original_filename'],directory=Path(current_app.config['STORAGE_ROOT'])/'return_evidence',shared_from=source['id'],**common)
             flash('Gemeinsamer Scan zugeordnet. '+_after_scan(db,document_id),'success')
         elif action=='attach':
@@ -102,10 +102,10 @@ def act(document_id):
         elif action=='handoff':
             role=service.view(db,document_id)['due_file']
             service.handoff(db,document_id,directory=Path(current_app.config['DOSSIER_HANDOFF_ROOT']),**common)
-            flash(service.FILE_LABELS.get(role,'PDF')+' im konfigurierten Übergabeordner bereitgestellt: '+str(current_app.config['DOSSIER_HANDOFF_ROOT'])+'. Die Ablage im Personaldossier durch den RPA-Roboter ist damit noch nicht bestätigt.','success')
+            flash(service.FILE_LABELS.get(role,'PDF')+' im Personaldossier-Ausgang abgelegt: '+str(current_app.config['DOSSIER_HANDOFF_ROOT'])+'. Die Weiterverarbeitung ins Personaldossier ist damit noch nicht bestätigt.','success')
         elif action=='clarify':
             service.clarify_failed_handoff(db,document_id,reason=request.form.get('reason',''),not_delivered=request.form.get('not_delivered')=='yes',file_role=request.form.get('file_role') or None,**common)
-            flash('Übergabe geklärt. Die Datei kann erneut bereitgestellt werden.','success')
+            flash('Ablage geklärt. Die Datei kann erneut abgelegt werden.','success')
         else:raise ValueError('Bitte eine gültige Aktion auswählen.')
     except (ValueError,LookupError,OSError) as exc:
         db.rollback();flash(str(exc),'error')

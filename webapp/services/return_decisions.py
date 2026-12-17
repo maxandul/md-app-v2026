@@ -105,7 +105,7 @@ APPLY_CODES = {
     'draft': 'Prüfung wurde von Hand begonnen; bitte dort abschliessen',
     'dismissed': 'Zurückgestellt; bitte von Hand prüfen',
     'existing_version': 'Für dieses Gespräch ist schon ein Dokument übernommen; bitte von Hand prüfen',
-    'goal_source': 'Wird bei der Zielnachreichung bearbeitet',
+    'goal_source': 'Wird bei den Vorjahreszielen bearbeitet',
     'forwarded': 'An die Postfachbetreuung übergeben',
     'feedback_unclassified': 'Feedback nicht sicher erkannt; bitte von Hand prüfen',
     'no_cycle': 'Für dieses Jahr gibt es keinen Durchlauf; bitte von Hand prüfen',
@@ -123,12 +123,12 @@ APPLY_CODES = {
 NOT_AUTOMATIC = ('pair_not_automatic', 'draft', 'dismissed', 'existing_version', 'goal_source', 'forwarded',
                  'feedback_unclassified')
 HANDOFF_CODES = {
-    '': 'nicht bereitgestellt',
+    '': 'nicht abgelegt',
     'pending': 'Ablage folgt am Ende des Einlesevorgangs',
     'staged': 'im Personaldossier-Ausgang bereitgestellt',
     # Only results stored before the visual check of the signatures was abolished.
     'signature_required': 'früher wegen D oder E zurückgehalten; wird am Ende des nächsten Einlesevorgangs oder mit «Jetzt ablegen» abgelegt',
-    'handoff_failed': 'Bereitstellung fehlgeschlagen; die Übernahme gilt trotzdem',
+    'handoff_failed': 'Ablage fehlgeschlagen; die Übernahme gilt trotzdem',
 }
 SETTLE_CODES = {
     'settled_duplicate': 'Als Dublette erledigt',
@@ -159,12 +159,12 @@ PAIR_HINTS = {
     (PAIR_BOTH_OPEN, 'digital'): 'Der Scan desselben Gesprächs wird als Nachweis angehängt',
     (PAIR_BOTH_OPEN, 'scan'): 'Wird als Nachweis an das PDF desselben Gesprächs angehängt',
     (PAIR_SCAN_TO_DOCUMENT, 'scan'): 'Wird als Nachweis an das bereits übernommene Dokument angehängt',
-    (PAIR_PDF_TO_SCAN, 'digital'): 'Der Scan ist bereits übernommen; das PDF wird ohne Übergabe erledigt',
+    (PAIR_PDF_TO_SCAN, 'digital'): 'Der Scan ist bereits übernommen; das PDF wird ohne Ablage im Personaldossier erledigt',
 }
 # Reason confirm_import requires when the submitting manager differs from the part.
 MANAGER_DIFFERS_REASON = ('Automatisch übernommen (Rücklaufregeln): eingereicht von einer anderen Führungskraft '
-                          'als im Bestand. Der Gesprächsteil ist auch ohne Führungskraft eindeutig.')
-NEW_PART_REASON = 'Eindeutiger PDF-Rücklauf ohne vorherigen Gesprächsauftrag (Intranet).'
+                          'als im Bestand. Rückblick oder Ausblick ist auch ohne Führungskraft eindeutig.')
+NEW_PART_REASON = 'Eindeutiger PDF-Rücklauf ohne vorherigen Auftrag (Intranet).'
 # Added to the note of a clarified takeover when the submitting manager differs from the part.
 MANAGER_DIFFERS_NOTE = 'Eingereicht von einer anderen Führungskraft als im Bestand.'
 # Form values taken into a reviewed return; for scans only the first group.

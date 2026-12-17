@@ -20,19 +20,19 @@ def source(connection,package_id,template_paths,*,case_id='',allowed_latest=None
         m.first_name||' '||m.last_name AS manager_name,m.first_name AS manager_first_name,c.review_year,c.outlook_year
         FROM word_dispatch_packages p LEFT JOIN word_mail_deliveries d ON d.package_id=p.id
         LEFT JOIN employees m ON m.pn=p.manager_pn JOIN cycles c ON c.id=p.cycle_id WHERE p.id=?''',(package_id,)).fetchone()
-    if not row:raise ValueError('Gespeicherte Ausgabe nicht gefunden.')
+    if not row:raise ValueError('Gespeicherte Unterlagen nicht gefunden.')
     row=dict(row)
     if row['discarded_at'] or row['delivery_status']!='sent_confirmed':
-        raise ValueError('Nur eine als versandt bestätigte, nicht verworfene Ausgabe kann erneut zugestellt werden. Den bestehenden Versand zuerst fortsetzen oder klären.')
+        raise ValueError('Nur als versandt bestätigte, nicht verworfene Unterlagen können erneut zugestellt werden. Den bestehenden Versand zuerst fortsetzen oder klären.')
     latest=connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(row['cycle_id'],row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
-    if latest not in (package_id,allowed_latest):raise ValueError('Eine neuere Ausgabe liegt vor. Diese zuerst prüfen; die alte Fassung wird nicht erneut zugestellt.')
+    if latest not in (package_id,allowed_latest):raise ValueError('Neuere Unterlagen liegen vor. Diese zuerst prüfen; die alte Fassung wird nicht erneut zugestellt.')
     manifest=json.loads(row['manifest_json'])
-    if dispatch._hash(row['stored_path'])!=row['sha256']:raise ValueError('Die gespeicherte Versanddatei wurde verändert. Original und aktuelle Ausgabe zuerst klären.')
+    if dispatch._hash(row['stored_path'])!=row['sha256']:raise ValueError('Die gespeicherte Versanddatei wurde verändert. Original und aktuelle Unterlagen zuerst klären.')
     documents=[d for d in manifest['documents'] if not case_id or d['case_id']==case_id]
     current=dispatch.source_snapshot(connection,cycle_id=row['cycle_id'],manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
     if case_id:
         old=manifest.get('source_snapshot')
-        if not old:raise ValueError('Für diese ältere Ausgabe fehlt ein prüfbarer Grundlagenstand. Aktuelle Formulare gezielt erstellen.')
+        if not old:raise ValueError('Für diese älteren Unterlagen fehlt ein prüfbarer Grundlagenstand. Aktuelle Formulare gezielt erstellen.')
         needed={d['kind'] for d in documents}|{a['kind'] for a in manifest.get('attachments',[])}
         def scoped(snapshot):
             return {**snapshot,'cases':[c for c in snapshot['cases'] if c['case_id']==case_id],
@@ -41,8 +41,8 @@ def source(connection,package_id,template_paths,*,case_id='',allowed_latest=None
         unchanged=digest(scoped(old))==digest(scoped(current))
     else:unchanged=digest(current)==row['source_fingerprint']
     if not unchanged:
-        raise ValueError('Grundlagen seit dieser Ausgabe geändert. Zuständigkeit, Stammdaten, Ziele und Vorlagen zuerst prüfen; keine unveränderte Wiederzustellung möglich.')
-    if not documents:raise ValueError('Diese Person gehört nicht zur gewählten gespeicherten Ausgabe.')
+        raise ValueError('Grundlagen seit diesen Unterlagen geändert. Zuständigkeit, Stammdaten, Ziele und Vorlagen zuerst prüfen; keine unveränderte Wiederzustellung möglich.')
+    if not documents:raise ValueError('Diese Person gehört nicht zu den gewählten gespeicherten Unterlagen.')
     blockers=[]
     for doc_index,doc in enumerate(documents):
         part=resolve(connection,doc['case_id'],'review' if doc['kind']=='probation' else doc['kind'])
@@ -51,7 +51,7 @@ def source(connection,package_id,template_paths,*,case_id='',allowed_latest=None
         documents[doc_index]=doc
         closed=not part['required'] or not part['active'] or part['event_status'] in ('cancelled','no_md') or part['obligation_status'] in ('complete','waived')
         evidence=return_evidence(connection,part)
-        if closed or evidence:blockers.append({'name':name,'kind':part['kind'],'message':'Gesprächsteil ist abgeschlossen oder nicht mehr vorgesehen.' if closed else 'Rücklauf vorhanden oder Eingang zuerst klären.','evidence':evidence})
+        if closed or evidence:blockers.append({'name':name,'kind':part['kind'],'message':'Rückblick oder Ausblick ist abgeschlossen oder nicht mehr vorgesehen.' if closed else 'Rücklauf vorhanden oder Eingang zuerst klären.','evidence':evidence})
     result={**row,'documents':documents,'attachments':manifest.get('attachments',[]),'case_id':case_id,'blockers':blockers}
     result['fingerprint']=digest({'package_id':package_id,'case_id':case_id,'source':row['source_fingerprint'],'sha256':row['sha256'],
         'recipient':row['recipient_email'],'documents':documents,'blockers':blockers})

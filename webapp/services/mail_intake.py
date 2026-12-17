@@ -293,7 +293,7 @@ def process_inbound_messages(
                             _insert_attachment(connection, message_id=message_id, index=attachment.index,
                                 filename=filename, stored_path=queued['stored_path'], digest=digest,
                                 file_kind=file_kind, status='review_required' if pending else ('duplicate' if duplicate else 'imported'),
-                                created_at=created_at, error_message='Word-PDF in der Prüfwarteschlange.' if pending else 'Word-PDF verarbeitet; Nachweis und Bereitstellung beim Rücklauf prüfen.')
+                                created_at=created_at, error_message='Word-PDF in der Prüfwarteschlange.' if pending else 'Word-PDF verarbeitet; Nachweis und Ablage im Personaldossier beim Rücklauf prüfen.')
                             md_relevant = True
                             needs_review = needs_review or pending
                             result['stored'] += 1
@@ -592,7 +592,7 @@ def resolve_inbound_message(
 
 def attachment_progress(connection, attachment):
     item=dict(attachment)
-    item.update(progress='Prüfung erforderlich; noch keine Roboterübergabe', next_step='Original prüfen. Bei Unklarheit Rückfrage halten; erst nach Klärung die Mailprüfung abschliessen.', case_id='', cycle_id=None, original_available=bool(item['stored_path'] and Path(item['stored_path']).is_file()))
+    item.update(progress='Prüfung erforderlich; noch keine Ablage im Personaldossier', next_step='Original prüfen. Bei Unklarheit Rückfrage halten; erst nach Klärung die Mailprüfung abschliessen.', case_id='', cycle_id=None, original_available=bool(item['stored_path'] and Path(item['stored_path']).is_file()))
     from . import word_returns
     if word_returns.available(connection):
         predecessor = connection.execute('SELECT * FROM hr_word_returns WHERE sha256=?', (item['sha256'],)).fetchone()
@@ -602,17 +602,17 @@ def attachment_progress(connection, attachment):
             state = dict(part) if part else {}
             if part:
                 word_returns.decorate(connection, state)
-            item.update(progress=word_returns.LABEL if state.get('word_only') else 'Word als Ergänzung gesichert; PDF-Stand beim Gesprächsteil prüfen.' if part else 'Word-Rückblick gesichert – Zuordnung offen',
+            item.update(progress=word_returns.LABEL if state.get('word_only') else 'Word als Ergänzung gesichert; PDF-Stand beim Rückblick prüfen.' if part else 'Word-Rückblick gesichert – Zuordnung offen',
                         next_step='Word-Eingänge öffnen und Gesprächszuordnung prüfen. Word erfüllt keinen PDF-Rücklauf.')
             return item
     notice = mail_forwards.get(connection, item.get('mail_message_id'))
     word = connection.execute('SELECT id FROM word_pdf_imports WHERE sha256=?', (item['sha256'],)).fetchone()
     if attachment_role(item['original_filename']) == 'probation' and word and mail_forwards.external(connection, word['id']):
-        item.update(progress='Zur vollständigen Probezeitbearbeitung ans HR-Postfach übergeben; keine Dossierablage in der App',
+        item.update(progress='Zur vollständigen Probezeitbearbeitung ans HR-Postfach übergeben; keine Ablage im Personaldossier in der App',
                     next_step='Die weitere Klärung und allfällige Nachforderung liegen bei der Postfachbetreuung.')
         return item
     if not item['stored_path'] and item.get('file_kind') == 'other':
-        item.update(progress='Fremdanlage ans HR-Postfach zur Prüfung übergeben; keine Roboterübergabe' if notice and notice['status']=='submitted' else 'Fremdanlage: Weitergabe ans HR-Postfach noch offen; keine Roboterübergabe',
+        item.update(progress='Fremdanlage ans HR-Postfach zur Prüfung übergeben; keine Ablage im Personaldossier' if notice and notice['status']=='submitted' else 'Fremdanlage: Weitergabe ans HR-Postfach noch offen; keine Ablage im Personaldossier',
             next_step='Die Postfachbetreuung prüft diesen Anhang in der Hinweismail.' if notice and notice['status']=='submitted' else 'Weitergabe beim Postfacheingang prüfen. Original in Outlook verfügbar.')
         return item
     from webapp.migrations import available
@@ -621,12 +621,12 @@ def attachment_progress(connection, attachment):
         if source:
             from .goal_queries import source_state,LABELS
             item.update(goal_source_id=source['id'],progress=LABELS[source_state(connection,source['id'])],
-                next_step='Zielprüfung und Folgearbeit direkt öffnen. Die Mailablage ist davon unabhängig.')
+                next_step='Vorjahresziele direkt öffnen. Die Mailablage ist davon unabhängig.')
             return item
     word=connection.execute('SELECT w.*, COALESCE(s.dismissed,0) AS dismissed FROM word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id WHERE w.sha256=?',(item['sha256'],)).fetchone()
     if word and word['dismissed'] and json.loads(word['reviewed_json'] or '{}').get('_intake',{}).get('classification')=='not_md':
         item.update(word_pdf_import_id=word['id'],progress='Kein MD-Dokument – ausgeschlossen',
-            next_step='Dieser Anhang blockiert keine MD-Folgearbeit. Die übrigen Anhänge und allfällige Mailanliegen separat prüfen. Das Original bleibt erhalten.')
+            next_step='Dieser Anhang blockiert keine weiteren MD-Schritte. Die übrigen Anhänge und allfällige Mailanliegen separat prüfen. Das Original bleibt erhalten.')
         return item
     doc=connection.execute('SELECT * FROM official_documents WHERE id=? OR sha256=? ORDER BY id DESC LIMIT 1',(word['official_document_id'] if word else item.get('official_document_id'),item['sha256'])).fetchone()
     if doc:
@@ -635,37 +635,37 @@ def attachment_progress(connection, attachment):
         if return_review.available(connection) and connection.execute('SELECT 1 FROM hr_return_reviews WHERE document_id=?',(doc['id'],)).fetchone():
             state=return_review.view(connection,doc['id'],include_history=False)
             item.update(return_document_id=doc['id'],progress='Angaben übernommen · '+return_review.next_action(state),
-                next_step='Rücklauf öffnen: Scan und getrennten Bereitstellungsstand weiterbearbeiten.')
+                next_step='Rücklauf öffnen: Scan und getrennten Stand der Ablage weiterbearbeiten.')
             if state['mark'] and return_review.next_action(state)!=state['mark']:item['progress']+=' · '+state['mark']
-            if state['locally_staged']:item['progress']+=' · lokal bereitgestellt'
+            if state['locally_staged']:item['progress']+=' · im Personaldossier-Ausgang abgelegt'
             if state['external_open']:item['progress']+=' · externe Klärung offen'
             return item
         status=doc['handoff_status']
-        item['progress']={'staged':'Kopie an Roboter übergeben; Original im Projekt','waiting_scan':'Original im Projekt; Scan ausstehend, noch keine Roboterübergabe','needs_signature_check':'Angaben übernommen; Dossierübergabe noch offen','not_applicable':'Original im Projekt; keine weitere Übergabe dieses Dokuments vorgesehen'}.get(status,status)
-        item['next_step']={'staged':'Keine erneute Ablage. Bei Fehlern bereits erfolgte Dossierverarbeitung separat klären.','waiting_scan':'Rückblick D/E: unterschriebenen Scan anfordern, zuordnen und Unterschriften prüfen.','needs_signature_check':'Fall öffnen und Dossierübergabe erneut versuchen; bei falschen Angaben zuerst korrigiertes PDF einlesen.','not_applicable':'Kein weiterer Ablageschritt für dieses Dokument.'}.get(status,'Fall öffnen.')
+        item['progress']={'staged':'Kopie im Personaldossier-Ausgang abgelegt; Original im Projekt','waiting_scan':'Original im Projekt; Scan ausstehend, noch keine Ablage im Personaldossier','needs_signature_check':'Angaben übernommen; Ablage im Personaldossier noch offen','not_applicable':'Original im Projekt; keine weitere Übergabe dieses Dokuments vorgesehen'}.get(status,status)
+        item['next_step']={'staged':'Keine erneute Ablage. Bei Fehlern bereits erfolgte Dossierverarbeitung separat klären.','waiting_scan':'Rückblick D/E: unterschriebenen Scan anfordern, zuordnen und Unterschriften prüfen.','needs_signature_check':'Akte öffnen und Ablage im Personaldossier erneut versuchen; bei falschen Angaben zuerst korrigiertes PDF einlesen.','not_applicable':'Kein weiterer Ablageschritt für dieses Dokument.'}.get(status,'Akte öffnen.')
     elif word:
         item['word_pdf_import_id']=word['id']
         if word['dismissed']:
-            item.update(progress='zurückgestellt; Original im Projekt, keine Roboterübergabe',next_step='Bei Bedarf Prüfung wieder öffnen. Sonst Mailprüfung nach Bearbeitung aller übrigen Anhänge abschliessen.')
+            item.update(progress='zurückgestellt; Original im Projekt, keine Ablage im Personaldossier',next_step='Bei Bedarf Prüfung wieder öffnen. Sonst Mailprüfung nach Bearbeitung aller übrigen Anhänge abschliessen.')
         elif word['status']=='pending':
-            item.update(progress='Original im Projekt; PDF-Prüfung offen, keine Roboterübergabe',next_step='PDF-Prüfung öffnen: Person/Anstellung, Zeitraum und Angaben vergleichen. OK: übernehmen. Nicht OK: Entwurf und Rückfrage oder zurückstellen.')
+            item.update(progress='Original im Projekt; PDF-Prüfung offen, keine Ablage im Personaldossier',next_step='PDF-Prüfung öffnen: Person/Anstellung, Zeitraum und Angaben vergleichen. OK: übernehmen. Nicht OK: Entwurf und Rückfrage oder zurückstellen.')
         elif word['status']=='historical':
-            item.update(progress='Als historische Zielquelle im Projekt gespeichert; keine Roboterübergabe',next_step='Keine weitere Ablage. Ziele stehen für neue Word-Ausgaben bereit.')
+            item.update(progress='Als Vorjahresziele im Projekt gespeichert; keine Ablage im Personaldossier',next_step='Keine weitere Ablage. Ziele stehen für neue Word-Unterlagen bereit.')
         else:
             feedback=connection.execute('SELECT bundle_id FROM word_feedback_submissions WHERE import_id=?',(word['id'],)).fetchone()
             if feedback:
-                item.update(progress='Feedback-Sammel-PDF an Roboter übergeben; Original im Projekt' if feedback['bundle_id'] else 'Feedback in Projektsammlung; noch keine Roboterübergabe',next_step='Keine erneute Ablage.' if feedback['bundle_id'] else 'Unter Feedbacks die Sammlung prüfen und manuell zusammenführen.')
+                item.update(progress='Feedback-Sammel-PDF im Personaldossier-Ausgang abgelegt; Original im Projekt' if feedback['bundle_id'] else 'Feedback in Projektsammlung; noch keine Ablage im Personaldossier',next_step='Keine erneute Ablage.' if feedback['bundle_id'] else 'Unter Feedbacks die Sammlung prüfen und manuell zusammenführen.')
             else:
                 item.update(progress='Dublette; keine zusätzliche Ablage',next_step='Bereits vorhandene Verarbeitung prüfen; nicht erneut ablegen.')
     elif item['stored_path'] and Path(item['original_filename']).suffix.lower() in {'.docx', '.docm'}:
         if item['status']=='review_required' and item['error_message'].startswith('Teilweise übernommen:'):
             item.update(progress=item['error_message'], next_step='Lesbare Ziele stehen bereits für den Rückblick bereit. Nur die genannten Stellen im Original prüfen und nötigenfalls im neu erzeugten Rückblick ergänzen. Ergebnis der Klärung festhalten und Mailprüfung abschliessen; diese Aktion verschiebt keine Mail.')
         elif item['status'] in ('imported','duplicate'):
-            item.update(progress=item['error_message'] or 'Word-Zielquelle bereits übernommen; keine Roboterübergabe.', next_step='Die betroffenen Rückblicke gehen über Versand → Aktualisierte Rückblicke. Der Scan verschickt keine Formulare.')
+            item.update(progress=item['error_message'] or 'Vorjahresziele aus Word bereits übernommen; keine Ablage im Personaldossier.', next_step='Die betroffenen Rückblicke gehen über Versand → Aktualisierte Rückblicke. Der Scan verschickt keine Formulare.')
         else:
-            item.update(progress='Word-Zielquelle noch nicht übernommen: '+item['error_message'], next_step='Zuordnung bzw. Quelle klären. Bei fehlendem Zieljahr über Stammdaten → Vorjahresziele importieren. Danach Postfach erneut prüfen; nicht bloss die Mailprüfung als erledigt markieren.')
+            item.update(progress='Vorjahresziele aus Word noch nicht übernommen: '+item['error_message'], next_step='Zuordnung bzw. Quelle klären. Bei fehlendem Zieljahr über Stammdaten → Vorjahresziele importieren. Danach Postfach erneut prüfen; nicht bloss die Mailprüfung als erledigt markieren.')
     elif not item['stored_path']:
-        item.update(progress='Fremdanlage nicht im Projekt gespeichert; keine Roboterübergabe',next_step='In Outlook öffnen und ausserhalb des MD-Prozesses bearbeiten. Danach Mailprüfung als erledigt markieren.')
+        item.update(progress='Fremdanlage nicht im Projekt gespeichert; keine Ablage im Personaldossier',next_step='In Outlook öffnen und ausserhalb des MD-Prozesses bearbeiten. Danach Mailprüfung als erledigt markieren.')
     if item['stored_path'] and Path(item['original_filename']).suffix.lower() in {'.docx', '.docm'}:
         source = connection.execute('SELECT * FROM legacy_form_imports WHERE sha256=?', (item['sha256'],)).fetchone()
         if source:

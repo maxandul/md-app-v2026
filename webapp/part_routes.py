@@ -154,7 +154,7 @@ def detail(case_id,kind):
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den konkret beschriebenen Ersatz dieser Teilzuständigkeit prüfen und bestätigen.')
                     event_id=parts.assign(db,case_id,kind=kind,expected_revision=proof['revision'],user_id=actor(),
                         expected_change_context=proof['fingerprint'],change_request=hashlib.sha256(request.form['change_token'].encode()).hexdigest(),**values)
-                    flash('Zuordnung dieses Gesprächsteils gespeichert. Die bisherige Zuständigkeit dafür ist abgelöst; die anderen Teile, frühere Dateien und Versandnachweise bleiben erhalten.','success')
+                    flash('Zuordnung dieses Teils gespeichert. Die bisherige Zuständigkeit dafür ist abgelöst; die anderen Teile, frühere Dateien und Versandnachweise bleiben erhalten.','success')
                     return redirect(url_for('parts.detail',case_id=case_id,kind=kind,back=back_link(),changed=event_id))
             elif action=='preview':
                 values={k:request.form.get(k,'') for k in values}

@@ -18,7 +18,7 @@ def person(connection, case_id, cycle_id):
         FROM dialog_cases dc JOIN employees e ON e.pn=dc.employee_pn
         JOIN employees m ON m.pn=dc.manager_pn LEFT JOIN dialog_events de ON de.legacy_case_id=dc.case_id
         WHERE dc.case_id=? AND dc.cycle_id=? AND dc.active=1''', (case_id,cycle_id)).fetchone()
-    if not row: raise ValueError('Aktiver Fall nicht gefunden.')
+    if not row: raise ValueError('Aktives Gespräch nicht gefunden.')
     row = dict(row)
     scope = row['official_scope'] or row['suggested_scope']
     row['kinds'] = (['probation' if row['event_type']=='probation_review' else 'review'] if scope in ('full','review_only') else []) + (['outlook'] if scope in ('full','outlook_only') else [])
@@ -68,7 +68,7 @@ def prepare(connection, *, case, kinds, template_paths, output_dir):
 
 def prepare_groups(connection,*,case,kinds,template_paths,output_dir):
     """Prepare one durable output per actual recipient; return separate failures."""
-    if not kinds or not set(kinds)<=set(case['kinds']):raise ValueError('Bitte gültige Gesprächsteile auswählen.')
+    if not kinds or not set(kinds)<=set(case['kinds']):raise ValueError('Bitte gültige Rückblicke oder Ausblicke auswählen.')
     groups={}
     for kind in dict.fromkeys(kinds):
         part=next((p for p in case.get('parts',[]) if p['kind']==('review' if kind=='probation' else kind)),None)
@@ -87,7 +87,7 @@ from .outlook_lock import serialized_goal_delivery, check_goal_workflow
 @serialized_goal_delivery
 def act(connection, *, correction_id, action, template_paths, sender_email, subject='', body='', checked=False, adapter=None):
     row = connection.execute('SELECT * FROM word_person_corrections WHERE id=?',(correction_id,)).fetchone()
-    if not row: raise ValueError('Einzelausgabe nicht gefunden.')
+    if not row: raise ValueError('Unterlagen nicht gefunden.')
     with package_lock(Path(row['stored_path']).parents[1] / ('case-' + hashlib.sha256(row['case_id'].encode()).hexdigest())):
         row = connection.execute('SELECT * FROM word_person_corrections WHERE id=?',(correction_id,)).fetchone()
         if action in ('sent_confirmed','cancelled'):
@@ -96,7 +96,7 @@ def act(connection, *, correction_id, action, template_paths, sender_email, subj
             connection.execute('UPDATE word_person_corrections SET status=?,updated_at=? WHERE id=?',(action,_stamp(),correction_id));connection.commit()
             return
         if action != 'draft' or row['status'] != 'prepared':
-            raise ValueError('Diese Ausgabe wurde bereits an Outlook übergeben. Bestehenden Vorgang zuerst klären.')
+            raise ValueError('Diese Unterlagen wurden bereits an Outlook übergeben. Bestehenden Vorgang zuerst klären.')
         from webapp.migrations import available
         if not available(connection) and connection.execute("SELECT 1 FROM word_person_corrections WHERE case_id=? AND id<>? AND status IN ('processing','draft_created','failed')",(row['case_id'],correction_id)).fetchone():
             raise ValueError('Für diese Person ist noch ein Outlook-Vorgang offen. Diesen zuerst klären.')

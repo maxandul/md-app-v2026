@@ -53,19 +53,19 @@ def select_part(db, data, *, normalize_review=False):
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
-        raise ValueError('Mehrere Gesprächsteile passen. Bitte Anstellung und Zeitraum am Original vergleichen.')
+        raise ValueError('Mehrere Rückblicke oder Ausblicke passen. Bitte Anstellung und Zeitraum am Original vergleichen.')
     if possible:
         names = ', '.join(dict.fromkeys(p['manager_name'] for p in possible))
         sender = db.execute('SELECT first_name,last_name FROM persons WHERE person_number=?',
                             (data.get('manager_pn', ''),)).fetchone()
         name = ' '.join(sender) if sender else data.get('manager_pn', '')
-        raise ValueError(f'Eingereicht von {name}; für diesen Gesprächsteil zuständig: {names}. '
+        raise ValueError(f'Eingereicht von {name}; dafür zuständig: {names}. '
                          'HR entscheidet, ob die eingereichte Fassung die Pflicht erfüllt oder die aktuelle Fassung weiter erwartet wird.')
     # Never create around an existing, waived, cancelled or differently dated
     # part. A competing version remains a decision on that existing case.
     if any((p['event_type']=='probation_review') == (data.get('probation')=='ja')
            for p in matching_cases(db, data)):
-        raise ValueError('Ein Gesprächsteil für dieses Jahr besteht bereits. Abweichenden Zeitraum oder aufgehobenen Auftrag am Original klären.')
+        raise ValueError('Ein Rückblick für dieses Jahr besteht bereits. Abweichenden Zeitraum oder aufgehobenen Auftrag am Original klären.')
     return create_received_part(db, data, normalize_review=normalize_review)
 
 
@@ -75,7 +75,7 @@ def received_part_match(db, data, *, normalize_review=False):
     Returns ``(employment, data)``; raises ValueError when it is not unique.
     """
     if data.get('document_kind') != 'review':
-        raise ValueError('Kein passender Gesprächsteil. Den Ausblick zunächst einem Fall zuordnen.')
+        raise ValueError('Kein passender Ausblick. Den Ausblick zunächst einem Gespräch zuordnen.')
     required = ('pn','manager_pn','period_end') if normalize_review else ('pn','manager_pn','period_start','period_end')
     if not all(data.get(k) for k in required):
         raise ValueError('Für einen Rücklauf ohne Auftrag sind Person, Führungskraft und beide Periodengrenzen erforderlich.')
@@ -132,7 +132,7 @@ def create_received_part(db, data, *, normalize_review=False):
     event_id = _create_manual_event(db, employee_pn=data['pn'], assignment_number=employment['assignment_number'],
         manager_pn=data['manager_pn'], event_type=kind, required_scope='review_only', review_year=end.year,
         period_start=data['period_start'], period_end=data['period_end'],
-        reason='Eindeutiger PDF-Rücklauf ohne vorherigen Gesprächsauftrag (Intranet).', commit=False)
+        reason='Eindeutiger PDF-Rücklauf ohne vorherigen Auftrag (Intranet).', commit=False)
     event = db.execute('SELECT * FROM dialog_events WHERE event_id=?',(event_id,)).fetchone()
     # An event-specific line must not change the current reporting line.
     db.execute('UPDATE manager_assignments SET active=0 WHERE id=?',(event['manager_assignment_id'],))

@@ -159,7 +159,7 @@ def bundle_feedback(connection, *, cycle_id, manager_pn, expected_ids, handoff_d
         rows = connection.execute('''SELECT w.* FROM word_feedback_submissions s JOIN word_pdf_imports w ON w.id=s.import_id
             WHERE s.cycle_id=? AND s.manager_pn=? AND s.bundle_id IS NULL ORDER BY w.id''',(cycle_id,manager_pn)).fetchall()
         if not rows or [r['id'] for r in rows] != expected_ids:
-            raise ValueError('Die Sammlung hat sich geändert oder wurde bereits bereitgestellt. Bitte neu prüfen.')
+            raise ValueError('Die Sammlung hat sich geändert oder wurde bereits abgelegt. Bitte neu prüfen.')
         manager = connection.execute('SELECT * FROM employees WHERE pn=?',(manager_pn,)).fetchone()
         count = connection.execute('SELECT COUNT(*) FROM feedback_bundles WHERE cycle_id=? AND manager_pn=?',(cycle_id,manager_pn)).fetchone()[0]
         suffix = '' if not count else f'_Nachtrag_{count+1}'

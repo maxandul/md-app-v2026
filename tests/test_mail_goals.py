@@ -94,7 +94,7 @@ class MailGoalsTest(unittest.TestCase):
         path = word(self.root/'Ausblick.docx', title='Anderes Ziel')
         self.assertEqual(self.scan(path)['moved'], 0)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM legacy_form_imports').fetchone()[0], 1)
-        self.assertIn('Abweichende Zielquelle', mail_inbox_overview(self.db)['mail_messages'][0]['attachments'][0]['progress'])
+        self.assertIn('Abweichende Vorjahresziele', mail_inbox_overview(self.db)['mail_messages'][0]['attachments'][0]['progress'])
 
     def test_partial_import_preserves_warning_and_does_not_duplicate_on_rescan(self):
         from zipfile import ZipFile

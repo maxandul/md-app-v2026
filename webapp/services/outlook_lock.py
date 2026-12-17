@@ -36,7 +36,7 @@ def check_goal_workflow(connection, case_ids, *, documents=None, exclude=None):
             JOIN hr_goal_dispatch_outputs m ON m.dispatch_id=d.id
             JOIN hr_goal_outputs o ON o.id=m.output_id
             WHERE o.case_id=? AND d.id<>? AND d.status IN ('processing','draft_created','failed')''',(case_id,exclude[1] if exclude and exclude[0]=='goals' else -1)).fetchone():
-            raise ValueError('Für diese Person ist ein Zielnachreichungs-Versand in Outlook offen. Diesen zuerst klären.')
+            raise ValueError('Für diese Person ist ein Versand der Vorjahresziele in Outlook offen. Diesen zuerst klären.')
     import json
     for kind,query in (
         ('person',"SELECT id,manifest_json FROM word_person_corrections WHERE status IN ('processing','draft_created','failed')"),
@@ -46,7 +46,7 @@ def check_goal_workflow(connection, case_ids, *, documents=None, exclude=None):
             for doc in json.loads(row['manifest_json'])['documents']:
                 part=(doc['case_id'],'review' if doc['kind']=='probation' else doc['kind'])
                 if (selected is not None and part in selected) or (selected is None and doc['case_id'] in case_ids):
-                    raise ValueError('Für diesen Gesprächsteil ist ein anderer Outlook-Vorgang offen. Diesen zuerst klären.')
+                    raise ValueError('Für diesen Rückblick oder Ausblick ist ein anderer Outlook-Vorgang offen. Diesen zuerst klären.')
 
 @contextmanager
 def package_lock(path):

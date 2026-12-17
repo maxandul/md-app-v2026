@@ -46,7 +46,7 @@ def process_new(db, import_id, *, handoff_dir):
         if db.execute('SELECT 1 FROM workflow_pdf_state WHERE import_id=?',(import_id,)).fetchone():
             raise ValueError('Die manuelle Bearbeitung dieses Eingangs hat bereits begonnen.')
         if db.execute('SELECT 1 FROM hr_goal_origins WHERE pdf_import_id=?',(import_id,)).fetchone():
-            raise ValueError('Dieser Eingang wird bereits als Zielquelle bearbeitet.')
+            raise ValueError('Dieser Eingang wird bereits als Vorjahresziele bearbeitet.')
         source = returns.checked_file(item['stored_path'],item['sha256'])
         parsed = inspect_word_pdf(source)
         if 'MD-DATENBLOCK' in parsed.get('text',''):
@@ -83,7 +83,7 @@ def process_new(db, import_id, *, handoff_dir):
             part = select_part(db, data)
         if db.execute('SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=? AND is_current=1',
                       (part['case_id'],data['document_kind'])).fetchone():
-            raise ValueError('Für diesen Gesprächsteil besteht bereits eine Fassung. Ersatz oder zusätzlichen Scan manuell klären.')
+            raise ValueError('Für diesen Rückblick oder Ausblick besteht bereits eine Fassung. Ersatz oder zusätzlichen Scan manuell klären.')
         others = db.execute("""SELECT w.id,w.parsed_json FROM word_pdf_imports w
             LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
             WHERE w.id<>? AND w.status='pending' AND COALESCE(s.dismissed,0)=0""",(import_id,))
@@ -103,7 +103,7 @@ def process_new(db, import_id, *, handoff_dir):
                     # discarded as belonging to a different conversation.
                     same = True
             if same:
-                raise ValueError('Ein weiterer ungeklärter Rücklauf für denselben Gesprächsteil liegt bereits vor.')
+                raise ValueError('Ein weiterer ungeklärter Rücklauf für denselben Rückblick oder Ausblick liegt bereits vor.')
         reviewed = {k:deepcopy(parsed.get(k,{} if k in ('data','narratives','assessments') else []))
                     for k in ('data','narratives','assessments','performance_goals','development_goals')}
         if regular_review:
@@ -146,7 +146,7 @@ def process_new(db, import_id, *, handoff_dir):
         return record(db,import_id,'duplicate')
     state = returns.view(db,doc)
     if any(state['part'][k]!=part[k] for k in ('manager_pn','period_start','period_end','responsibility_revision','required','active')):
-        return record(db,import_id,'handoff_pending',['Gesprächsteilzuordnung hat sich nach der Datenübernahme geändert. Bereitstellung manuell prüfen.'])
+        return record(db,import_id,'handoff_pending',['Zuordnung zu Rückblick oder Ausblick hat sich nach der Datenübernahme geändert. Ablage im Personaldossier manuell prüfen.'])
     try:
         returns.handoff(db,doc,directory=Path(handoff_dir),revision=state['revision'],token=state['token'])
     except (OSError,ValueError) as exc:

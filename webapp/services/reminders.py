@@ -294,7 +294,7 @@ def _part_candidates(connection,cycle_id,cutoff,sender_email,obligation_ids=None
                 AND NOT EXISTS(SELECT 1 FROM hr_goal_sources s WHERE s.sha256=a.sha256)'''):
                 if filename_pn(incoming['original_filename']) in {pn for pn,_ in relevant}:group_pending=True
         item['readiness_error']=('Zuerst den offenen PDF-Eingang prüfen; er könnte bereits gesuchte Unterlagen enthalten.' if group_pending else
-            'Für betroffene Gesprächsteile besteht ein offener Erinnerungsentwurf. Tatsächlichen Outlook-Stand zuerst klären.' if open_rows else '')
+            'Für betroffene Rückblicke oder Ausblicke besteht ein offener Erinnerungsentwurf. Tatsächlichen Outlook-Stand zuerst klären.' if open_rows else '')
         item['ready']=bool(item['recipient_email'] and not item['readiness_error'])
         item['subject'],item['body_html']=_message(item,sender_email)
         result.append(item)

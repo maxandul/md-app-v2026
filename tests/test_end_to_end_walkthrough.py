@@ -543,7 +543,7 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         browser.expect(rating == 'C', f'the overall rating must be taken over as C, found "{rating}"')
 
         browser.step = '7 provide the document for the personnel file'
-        browser.submit('Für Dossier bereitstellen')
+        browser.submit('Im Personaldossier ablegen')
         document = self.query('SELECT * FROM official_documents WHERE id=?', (document_id,))[0]
         browser.expect(document['handoff_status'] == 'staged',
                        f'the document must be staged, status is "{document["handoff_status"]}"')

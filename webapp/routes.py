@@ -354,18 +354,18 @@ def dispatch_package(package_id):
                 for error in result['errors']:flash(error,'error')
             elif action=='sent_confirmed':
                 confirm_word_draft_sent(db,package_id)
-                flash('Tatsächlicher Versand dieser Ausgabe dokumentiert.','success')
+                flash('Tatsächlicher Versand dieser Unterlagen dokumentiert.','success')
             elif action=='cancelled':
                 discard_word_draft(db,package_id)
                 flash('Nicht versandter Outlook-Vorgang als verworfen dokumentiert.','success')
             elif action=='discard':
                 discard_word_package(db,package_id)
-                flash('Unbenutzte Ausgabe verworfen. Frühere Versandnachweise bleiben erhalten.','success')
+                flash('Unbenutzte Unterlagen verworfen. Frühere Versandnachweise bleiben erhalten.','success')
             elif action in ('resolve_sent','resolve_cancelled'):
                 from .services.word_dispatch import resolve_interrupted_delivery
                 resolve_interrupted_delivery(db,package_id,outcome='sent_confirmed' if action=='resolve_sent' else 'cancelled',reason=request.form.get('reason',''))
                 flash('Unterbrochenen Outlook-Vorgang geklärt. Keine neue Nachricht erstellt.','success')
-            else:raise ValueError('Unbekannte Aktion für diese Ausgabe.')
+            else:raise ValueError('Unbekannte Aktion für diese Unterlagen.')
             audit('word_package_focused_action','word_package',str(package_id),action_taken=action)
         except (ValueError,LookupError,OSError) as exc:flash(str(exc),'error')
         return redirect(url_for('main.dispatch_package',package_id=package_id,back=_dispatch_back()))
@@ -915,8 +915,8 @@ def upload_word_pdfs():
                 upload.save(temporary)
                 word_id = stage_word(get_db(), temporary, filename=upload.filename, directory=_storage_dir('word_returns'))
                 if not word_id:
-                    raise ValueError('Kein Word-Rückblick erkannt. Alte Ausblicke bitte über die Zielnachreichung einlesen.')
-                flash(f'{upload.filename}: Word-Eingang gesichert. PDF-Stand beim Gesprächsteil prüfen.', 'info')
+                    raise ValueError('Kein Word-Rückblick erkannt. Alte Ausblicke bitte unter Vorjahresziele einlesen.')
+                flash(f'{upload.filename}: Word-Eingang gesichert. PDF-Stand beim Rückblick prüfen.', 'info')
                 continue
             if not upload.filename.lower().endswith('.pdf'):
                 raise ValueError('Bitte eine PDF-Datei auswählen.')
@@ -1065,7 +1065,7 @@ def word_pdf_review(import_id):
             workflow.lock_pdf(connection,import_id,request.form.get('revision','0'))
             action=request.form.get('action','confirm')
             if current_app.config.get('HR_GOAL_WORKFLOW') and request.form.get('destination')=='historical' and action=='confirm':
-                raise ValueError('Bitte den Ausblick über «Diesen Ausblick als Zielquelle bearbeiten» direkt prüfen und bestätigen.')
+                raise ValueError('Bitte den Ausblick über «Diesen Ausblick als Vorjahresziele bearbeiten» direkt prüfen und bestätigen.')
             if action in ('draft','dismiss','reopen','not_md'):
                 reason=request.form.get('reason','').strip()
                 if state['dismissed'] and action not in ('reopen','not_md'):
@@ -1092,12 +1092,12 @@ def word_pdf_review(import_id):
                 kind=parsed.get('data',{}).get('document_kind')
                 part=resolve(connection,request.form.get('case_id',''),kind)
                 if part['employee_pn']!=parsed.get('data',{}).get('pn') or not parsed.get('data',{}).get('manager_pn') or part['manager_pn']==parsed['data']['manager_pn']:
-                    raise ValueError('Dieser Entscheid verlangt einen passenden Gesprächsteil mit abweichender Führungskraft.')
+                    raise ValueError('Dieser Entscheid verlangt einen passenden Rückblick oder Ausblick mit abweichender Führungskraft.')
                 if item['status']!='pending' or state['dismissed']:
                     raise ValueError('Dieser Eingang ist nicht mehr offen.')
                 from .services.return_assignment import candidates as return_candidates
                 if part['case_id'] not in {p['case_id'] for p in return_candidates(connection,parsed['data'])}:
-                    raise ValueError('Person, Anstellung und Zeitraum passen nicht zum gewählten offenen Gesprächsteil.')
+                    raise ValueError('Person, Anstellung und Zeitraum passen nicht zum gewählten offenen Rückblick oder Ausblick.')
                 original_decision=dict(parsed)
                 original_decision['_intake_decision']={'action':'expect_current','reason':reason,'manager_pn':part['manager_pn']}
                 connection.execute('UPDATE word_pdf_imports SET case_id=?,review_note=?,reviewed_json=? WHERE id=?',
@@ -1105,7 +1105,7 @@ def word_pdf_review(import_id):
                 workflow.advance_pdf(connection,import_id,dismissed=1,reason='Aktuelle Fassung weiter erwarten: '+reason)
                 connection.commit()
                 audit('return_current_expected','word_pdf_import',str(import_id),reason=reason,case_id=part['case_id'])
-                flash('Entscheid gespeichert. Der Gesprächsteil bleibt offen; das eingereichte Original bleibt im Verlauf.','success')
+                flash('Entscheid gespeichert. Der Rückblick oder Ausblick bleibt offen; das eingereichte Original bleibt im Verlauf.','success')
                 return redirect(url_for('main.word_pdf_review',import_id=import_id))
             if state['dismissed']:
                 raise ValueError('Diese Prüfung ist zurückgestellt. Bitte zuerst wieder öffnen.')
@@ -1120,28 +1120,28 @@ def word_pdf_review(import_id):
             audit('word_pdf_imported','word_pdf_import',str(import_id))
             status = connection.execute('SELECT status FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()['status']
             if status == 'historical':
-                message = 'Nachgereichte Zielquelle übernommen. Neue Word-Ausgaben berücksichtigen diese Ziele; bestehende Ausgaben bleiben unverändert.'
+                message = 'Nachgereichte Vorjahresziele übernommen. Neue Word-Unterlagen berücksichtigen diese Ziele; bestehende Unterlagen bleiben unverändert.'
             elif status == 'duplicate':
                 message = 'Inhaltliche Dublette erkannt. Es wurden keine zusätzlichen Fachdaten übernommen.'
             elif reviewed['data'].get('conducted') == 'nein':
                 from .services import return_review
                 if return_review.available(connection):
                     doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
-                    flash('Verzicht übernommen. Das Original kann für das Dossier bereitgestellt werden.','success')
+                    flash('Verzicht übernommen. Das Original kann im Personaldossier abgelegt werden.','success')
                     return redirect(url_for('return_work.detail',document_id=doc['official_document_id']))
                 message = 'Nichtdurchführung übernommen. Der Nachweis bleibt gespeichert.'
             else:
                 doc = connection.execute('SELECT official_document_id FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()
                 from .services import return_review
                 if return_review.available(connection):
-                    flash('Angaben übernommen. Scan und Bereitstellung hier weiterbearbeiten.','success')
+                    flash('Angaben übernommen. Scan und Ablage im Personaldossier hier weiterbearbeiten.','success')
                     return redirect(url_for('return_work.detail',document_id=doc['official_document_id'],back=goal_back or url_for('main.returns_overview',tab='returns')))
                 try:
                     released = confirm_digital_signature(connection, document_id=doc['official_document_id'], handoff_dir=_handoff_dir())
-                    message = 'Angaben übernommen. Rückblick D/E: unterschriebenen Scan anfordern und im Fall prüfen; noch keine Roboterübergabe.' if released['scan_required'] else 'Angaben übernommen und Kopie im Roboter-Ordner bereitgestellt. Original bleibt im Projekt. Keine Unterschriftenprüfung erforderlich.'
+                    message = 'Angaben übernommen. Rückblick D/E: unterschriebenen Scan anfordern und in der Akte prüfen; noch keine Ablage im Personaldossier.' if released['scan_required'] else 'Angaben übernommen und Kopie im Personaldossier-Ausgang abgelegt. Original bleibt im Projekt. Keine Unterschriftenprüfung erforderlich.'
                 except (OSError, ValueError) as exc:
                     connection.rollback()
-                    message = 'Angaben übernommen, aber Dossierübergabe noch offen: ' + str(exc) + ' Im Fall «Dossierübergabe erneut versuchen» verwenden.'
+                    message = 'Angaben übernommen, aber Ablage im Personaldossier noch offen: ' + str(exc) + ' In der Akte «Ablage im Personaldossier erneut versuchen» verwenden.'
             flash(message, 'success')
             return redirect(url_for('main.word_pdf_review',import_id=import_id))
         except (ValueError,LookupError) as exc:
@@ -1223,7 +1223,7 @@ def assign_inbound_scan(import_id):
         db.execute("UPDATE word_pdf_imports SET status='imported',case_id=?,official_document_id=?,review_note='Unterschriebener Rückblick-Scan geprüft',reviewed_at=? WHERE id=?",(result['case_id'],result['document_id'],workflow.stamp(),import_id))
         workflow.advance_pdf(db,import_id);db.commit()
         audit('inbound_scan_checked','word_pdf_import',str(import_id),case_id=result['case_id'])
-        flash('Geprüfter Scan als Kopie im Roboter-Ordner bereitgestellt. Original bleibt erhalten.','success')
+        flash('Geprüfter Scan als Kopie im Personaldossier-Ausgang abgelegt. Original bleibt erhalten.','success')
     except (ValueError,LookupError,OSError) as exc:
         db.rollback();flash(str(exc),'error')
     return redirect(url_for('main.word_pdf_review',import_id=import_id))
@@ -1350,7 +1350,7 @@ def goal_sources():
             with get_db():
                 get_db().execute("""INSERT INTO workflow_goal_choices VALUES (?,?,?,?,?,?,?) ON CONFLICT(employee_pn,assignment_number,goal_year) DO UPDATE SET source_json=excluded.source_json,sources_fingerprint=excluded.sources_fingerprint,reason=excluded.reason,updated_at=excluded.updated_at""",(pn,assignment,year,json.dumps(sources[index][2]),fingerprint,reason,workflow.stamp()))
             audit('goal_source_selected','person',pn,assignment=assignment,year=year,source=sources[index][2],reason=reason)
-            flash('Zielquelle festgelegt. Die nächste Word-Erzeugung verwendet diese Quelle; frühere Ausgaben bleiben unverändert.','success')
+            flash('Vorjahresziele festgelegt. Die nächste Word-Erzeugung verwendet diese Quelle; frühere Unterlagen bleiben unverändert.','success')
     except ValueError as exc:flash(str(exc),'error')
     choice=get_db().execute('SELECT * FROM workflow_goal_choices WHERE employee_pn=? AND assignment_number=? AND goal_year=?',(pn,assignment,year)).fetchone()
     selected_source=json.loads(choice['source_json']) if choice else None
@@ -1526,7 +1526,7 @@ def feedback_review(import_id):
                 if late_bundle:
                     from .services.feedback_workflow import publish
                     status=publish(connection,late_bundle)
-                    flash('Spätes Feedback einzeln im Roboterordner bereitgestellt.' if status=='staged' else 'Feedback übernommen; Einzelübergabe offen. Unter Jahresabschluss → Feedbacks fortsetzen.','success' if status=='staged' else 'error')
+                    flash('Spätes Feedback einzeln im Personaldossier-Ausgang abgelegt.' if status=='staged' else 'Feedback übernommen; Ablage im Personaldossier offen. Unter Jahresabschluss → Feedbacks fortsetzen.','success' if status=='staged' else 'error')
                 else:flash('Feedback in die Sammlung übernommen. Bündelung unter Rückläufe → Feedbacks.','success')
             else: raise ValueError('Unbekannte Aktion.')
             return redirect(url_for('main.feedback_review',import_id=import_id))
@@ -1550,7 +1550,7 @@ def feedback_collection(cycle_id,manager_pn):
             from .services import feedback_workflow as feedback_flow
             if feedback_flow.available(connection):
                 return redirect(url_for('year_end.feedback',cycle_id=cycle_id))
-            flash('Feedback-Sammel-PDF für die Dossierablage bereitgestellt.','success')
+            flash('Feedback-Sammel-PDF im Personaldossier-Ausgang abgelegt.','success')
             return redirect(url_for('main.returns_overview',cycle_id=cycle_id)+'#feedbacks')
         except (ValueError,OSError) as exc:
             connection.rollback(); flash(str(exc),'error')
@@ -1619,7 +1619,7 @@ def person_word_correction(cycle_id, case_id):
             correction_ids,errors = corrections.prepare_groups(db,case=case,kinds=request.form.getlist('kind'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],output_dir=_storage_dir('word_corrections'))
             for correction_id in correction_ids:audit('person_word_correction_prepared','word_correction',str(correction_id),case_id=case_id)
             for error in errors:flash(error,'error')
-            if correction_ids:flash(f'{len(correction_ids)} Ausgabe(n) nach zuständiger Führungskraft erzeugt. Dateien und Nachricht prüfen, dann Outlook-Entwurf erstellen.','success')
+            if correction_ids:flash(f"Unterlagen für {len(correction_ids)} {'Führungskraft' if len(correction_ids)==1 else 'Führungskräfte'} erzeugt. Dateien und Nachricht prüfen, dann Outlook-Entwurf erstellen.",'success')
             return redirect(url_for('main.person_word_correction',cycle_id=cycle_id,case_id=case_id,back=_correction_back(case))+('#correction-'+str(correction_ids[0]) if correction_ids else ''))
         except (ValueError,LookupError,OSError) as exc:
             flash(str(exc),'error')
@@ -1659,7 +1659,7 @@ def person_correction_action(correction_id):
     try:
         act(get_db(),correction_id=correction_id,action=request.form.get('action'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],subject=request.form.get('subject',''),body=request.form.get('body',''),checked=request.form.get('checked')=='yes')
         audit('person_word_correction_action','word_correction',str(correction_id),action_taken=request.form.get('action'))
-        flash('Outlook-Entwurf erstellt; in Outlook prüfen und versenden.' if request.form.get('action')=='draft' else 'Outlook-Stand der Einzelausgabe dokumentiert.','success')
+        flash('Outlook-Entwurf erstellt; in Outlook prüfen und versenden.' if request.form.get('action')=='draft' else 'Outlook-Stand der Unterlagen dokumentiert.','success')
     except (ValueError,OSError) as exc: flash(str(exc),'error')
     else:
         # Everything settled (sent or discarded): back to where the recreation started, by default the file.

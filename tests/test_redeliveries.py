@@ -157,7 +157,7 @@ class RedeliveriesTest(unittest.TestCase):
     def test_pending_or_superseded_sources_are_not_eligible(self):
         id=self.sent()
         newer=dispatch_packages.prepare_again(self.db,id,template_paths=self.paths,output_dir=self.root/'new')
-        with self.assertRaisesRegex(ValueError,'neuere'):self.prepare(id)
+        with self.assertRaisesRegex(ValueError,'Neuere'):self.prepare(id)
         with self.assertRaisesRegex(ValueError,'versandt'):self.prepare(newer)
         with self.assertRaises(ValueError):resend.source(self.db,id,self.paths,case_id='foreign-case')
 

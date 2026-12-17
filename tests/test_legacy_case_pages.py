@@ -145,7 +145,7 @@ class LegacyCasePagesTest(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE employees SET org_unit='Später geändert' WHERE pn='111118'")
         head = self.page(f'/arbeit/dialogteile/{case}/review').split('</section>', 1)[0]
-        self.assertIn(f'Formular-OE: {unit}</p>', head)  # saved, not the later master data
+        self.assertIn(f'OE: {unit}</p>', head)  # saved, not the later master data
         self.assertNotIn('Später geändert', head)
 
     # -- redirects of the former pages ---------------------------------------

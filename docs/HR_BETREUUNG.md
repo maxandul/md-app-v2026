@@ -6,7 +6,7 @@ Stand: 9. Oktober 2026 · Word-/PDF-Ablauf auf `plan-b-word-pdf`.
 
 Server starten und mit dem persönlichen Konto anmelden. Bei der ersten Einrichtung
 ein Administrationskonto anlegen. Unter **Einrichtung** steht oben, was noch fehlt.
-Absender, Outlook-Postfach, Übergabeordner und Word-Vorlagen trägt das
+Absender, Outlook-Postfach, Personaldossier-Ausgang und Word-Vorlagen trägt das
 Administrationskonto dort ein; die Änderung gilt sofort, ohne Neustart. Die Stufen
 der Rückläufe-Automatik ändert jedes HR-Konto. Die Einrichtung ersetzt keinen Test
 von Word, klassischem Outlook, S/MIME oder Dossierablage. Bei vergessenem Passwort
@@ -19,21 +19,21 @@ im Netzwerk erreichbar.
 
 ## Postfach und Ablage prüfen
 
-Unter «Absender, Postfach und Übergabeordner» (auf Eingänge und Administration)
+Unter «Absender, Postfach und Personaldossier-Ausgang» (auf Eingänge und Administration)
 stehen die geltenden Werte; geändert werden sie unter **Einrichtung**. Die App
 speichert sie im Ordner `instance`; diese Dateien bearbeitet niemand von Hand.
 Was der Betrieb über Umgebungsvariablen vorgibt, ist dort gesperrt.
 
-Jedes Führungskräftepaket enthält nun eine Reflexionsvorlage und eine Feedbackvorlage
+Die Unterlagen für jede Führungskraft enthalten eine Reflexionsvorlage und eine Feedbackvorlage
 zur Weiterleitung an Mitarbeitende. Das Feedback enthält bereits Name und
 Personalnummer der Führungskraft. `NameMA` im Dateinamen ersetzen die Mitarbeitenden.
 
-Word-Pakete werden direkt auf dem Server gespeichert; Outlook greift darauf zu.
+Die Word-Unterlagen werden direkt auf dem Server gespeichert; Outlook greift darauf zu.
 Outlook erhält bis zu fünf Word-Dateien mit unterschiedlichen Namen als einzelne
 Anhänge. Bei mehr Dateien oder gleichen Dateinamen erhält Outlook das ZIP. Ein
 Download ist eine zusätzliche Kopie des gespeicherten ZIP. ZIP-Dateien nicht in den
-Übergabeordner kopieren: Hier stellt die App die geprüften Rücklauf-PDFs automatisch
-bereit. Ohne eigenen Übergabeordner verwendet die App `instance/data/dossier_ready`.
+Personaldossier-Ausgang kopieren: Hier legt die App die geprüften Rücklauf-PDFs automatisch
+ab. Ohne eigenen Personaldossier-Ausgang verwendet die App `instance/data/dossier_ready`.
 
 ## Welche Arbeit ist als Nächstes nötig?
 
@@ -56,7 +56,7 @@ den Rückblicken und Ausblicken **Rückblick Probezeit erfassen**. Die App schl�
 gewählten Anstellung als Zeitraum vor. Prüfe die Daten, die zuständige Führungskraft
 und die Rücklauffrist. Der bisherige Ausblick bleibt als eigener Auftrag bestehen.
 Nach dem Speichern führt **Word-Vorlage für den Probezeitrückblick erstellen**
-zur Einzelausgabe für die Führungskraft. Erstelle dort einen Outlook-Entwurf
+zu den Unterlagen für die Führungskraft. Erstelle dort einen Outlook-Entwurf
 und bestätige den Versand nach dem Versenden in Outlook.
 
 ## Wie bearbeite ich Rückläufe und Unterbrechungen?
@@ -88,18 +88,18 @@ Unterlagen, beanstandete Rückläufe und nötige Scans bleiben mögliche Erinner
 | Manuelle Fehlanlage | Ohne gespeicherte offizielle Dokumente begründet aufheben. Der Vorgang bleibt nachvollziehbar; seine Pflichten werden aufgehoben. |
 | Bereits vorhandener Fall derselben Person, Anstellung und Führungslinie | Bestehenden Fall prüfen. Eine doppelte Fehlanlage aufheben; fachlich unterschiedliche Gespräche durch die zuständige Stelle klären lassen. Das Datenmodell unterstützt derzeit nur einen solchen Fall pro Durchlauf. |
 | Verspäteter Rücklauf nach Austritt/Wechsel | Inaktiven Fall wählen und historische Zuordnung begründen. Dadurch wird er nicht wieder zum Versand aktiviert. Geschlossenen Durchlauf vorher wieder öffnen. |
-| Alte Vorjahresziele | Unter Stammdaten frühere DOCX-Ausblicke mit Vorschau importieren oder PDF-Ausblick unter Rückläufe als Zielquelle nachreichen. |
-| Mehrere Zielquellen | Unter Stammdaten → Zielquellen anhand von PN, Anstellung und Zieljahr vergleichen und eine Quelle begründet wählen. Keine automatische Zusammenführung. Ändern sich Quellen, Auswahl neu prüfen. |
+| Alte Vorjahresziele | Unter Stammdaten frühere DOCX-Ausblicke mit Vorschau importieren oder PDF-Ausblick unter Rückläufe als Vorjahresziele nachreichen. |
+| Mehrere Vorjahresziele | Unter Stammdaten → Vorjahresziele anhand von PN, Anstellung und Zieljahr vergleichen und eine Quelle begründet wählen. Keine automatische Zusammenführung. Ändern sich Quellen, Auswahl neu prüfen. |
 | Unterbrochener Outlook-Vorgang | Outlook auf tatsächlichen Versand/Entwurf prüfen und alte Serverprozesse beenden. Unter Versand den Vorgang als versendet oder nicht versendet und bereinigt klären. Eine Betriebssystemsperre verhindert die Freigabe eines noch laufenden Vorgangs. |
 | Ablage-/Dateifehler | Netzwerk, Ordner und Rechte mit Systemadministration prüfen. Gespeicherten Status und Zielordner vor Wiederholung vergleichen. Fehlerreferenz und Zeitpunkt mitteilen. |
 | Bereits abgelegtes Dokument korrigieren | Mit Dossier- und gegebenenfalls SAP-Verantwortlichen klären; abgelegte Belege werden nicht automatisch ersetzt. |
 
 ## Wie schliesse ich ab und beginne erneut?
 
-SAP-Batch exportieren und tatsächlichen SAP-Import separat kontrollieren. Der
+SAP-Datei erstellen und tatsächlichen SAP-Import separat kontrollieren. Der
 Export erfordert weiterhin den vollständigen führenden Fall, gegebenenfalls
-einschliesslich Ausblick. «Bereitgestellt» bestätigt die lokale Dossierübergabe,
-nicht die RPA-Verarbeitung.
+einschliesslich Ausblick. «Im Personaldossier-Ausgang abgelegt» bestätigt die lokale Ablage,
+nicht die Verarbeitung im Personaldossier.
 
 Unter **Durchlauf** im Schritt 5 **Durchlauf abschliessen** wählen (in jeder Phase
 möglich); **Wieder öffnen** steht danach am selben Ort. Sie zeigt offene Pflichten,
@@ -120,6 +120,6 @@ Die gesamte automatisierte Suite umfasst 123 erfolgreiche Tests (Stand 10. Oktob
 Warteschlangen über 100 Dateien, Quellenänderungen, Aufhebung/Zuordnung, Nachzügler,
 Erinnerungen, Abschluss und unterbrochene Vorgänge mit synthetischen Daten ab.
 Outlook wird in diesen Tests simuliert; es werden keine echten Nachrichten versendet.
-Visuelle Browserbedienung sowie Windows/Word, S/MIME, DNS/Netzwerk, RPA und tatsächlicher
+Visuelle Browserbedienung sowie Windows/Word, S/MIME, DNS/Netzwerk, Verarbeitung im Personaldossier und tatsächlicher
 SAP-Import brauchen weiterhin den [Bürotest](BUEROTEST.md). Eine Garantie für alle
 organisatorischen Sonderfälle lässt sich daraus nicht ableiten.

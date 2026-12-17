@@ -71,7 +71,7 @@ def plan(connection, *, ids, action, new_due_date='', reason='', sender_email=''
     if action not in ('deadline', 'reminder'):
         raise ValueError('Bitte Fristanpassung oder Erinnerung wählen.')
     if not ids:
-        raise ValueError('Bitte zuerst Gesprächsteile auswählen.')
+        raise ValueError('Bitte zuerst Rückblicke oder Ausblicke auswählen.')
     if action == 'deadline':
         new_due_date = _valid_date(new_due_date)
         reason = reason.strip()
@@ -100,7 +100,7 @@ def plan(connection, *, ids, action, new_due_date='', reason='', sender_email=''
         if not row['required'] or row['status'] in ('complete', 'waived'):
             error = 'Bereits abgeschlossen oder entfallen.'
         elif not row['active'] or row['event_status'] == 'cancelled':
-            error = 'Fall inaktiv oder Ereignis aufgehoben.'
+            error = 'Gespräch inaktiv oder Ereignis aufgehoben.'
         elif row['cycle_id'] is None:
             error = 'Zuerst einem Durchlauf zuordnen.'
         elif action == 'deadline':
@@ -114,8 +114,8 @@ def plan(connection, *, ids, action, new_due_date='', reason='', sender_email=''
         row['exclusion'] = error
     found = {r['id'] for r in rows}
     for missing in sorted(set(ids)-found):
-        rows.append(dict(id=missing, first_name='Nicht mehr vorhandener', last_name='Gesprächsteil',
-                         exclusion='Gesprächsteil nicht mehr vorhanden.'))
+        rows.append(dict(id=missing, first_name='Nicht mehr vorhandener', last_name='Teil',
+                         exclusion='Rückblick oder Ausblick nicht mehr vorhanden.'))
     return dict(ids=sorted(set(ids)), action=action, new_due_date=new_due_date, reason=reason,
                 sender_email=sender_email if action == 'reminder' else '', cutoff=cutoff,
                 rows=rows, eligible=[r['id'] for r in rows if not r['exclusion']], groups=groups)
@@ -170,7 +170,7 @@ def execute(connection, key, *, owner, sender_email='', user_id=None, today=None
                     document_kind,old_due_date,new_due_date,reason,user_id,created_at) VALUES (?,?,?,'case',?,?,?,?,?,?)''',
                     (row['cycle_id'],row['id'],row['manager_pn'],row['document_kind'],row['due_date'],
                      current['new_due_date'],current['reason'],user_id,stamp))
-            result = dict(changed=len(current['eligible']), message='Fristen angepasst und je Gesprächsteil protokolliert.')
+            result = dict(changed=len(current['eligible']), message='Fristen angepasst und je Rückblick oder Ausblick protokolliert.')
             connection.execute("UPDATE hr_part_action_previews SET status='complete',result_json=? WHERE id=?", (packed(result), key))
             return result
         # Reservation survives a crash or an uncertain COM result. Never retry blindly.

@@ -358,7 +358,7 @@ class WordPdfImportsTest(unittest.TestCase):
             confirm_import(self.db,second,reviewed=self.nonconducted(second),assignment='1',case_id=self.case,historical=False,reason='Korrektur')
         self.assertEqual(self.db.execute('SELECT is_current FROM official_documents WHERE id=?',(doc,)).fetchone()[0],1)
         third=self.stage(kind='outlook')
-        with self.assertRaisesRegex(ValueError,'Zielquelle'):
+        with self.assertRaisesRegex(ValueError,'vereinbarte Vorjahresziele'):
             confirm_import(self.db,third,reviewed=self.nonconducted(third),assignment='1',case_id='',historical=True,reason='Nachreichung')
 
     def test_conducted_document_cannot_shadow_nonconducted_record(self):

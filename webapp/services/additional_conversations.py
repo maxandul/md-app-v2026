@@ -29,7 +29,7 @@ def plan(db,case_id,proposal):
     if probation and (p['required_scope'] != 'review_only' or p['disposition'] != 'keep'):
         raise ValueError('Der Rückblick Probezeit wird als zusätzlicher Auftrag erfasst. Der bisherige Auftrag bleibt bestehen.')
     if p['disposition'] not in ('keep','replace'):raise ValueError('Bitte ausdrücklich entscheiden, was mit dem bisherigen Auftrag geschieht.')
-    if p['form_org_source'] not in ('employee','manager'):raise ValueError('Bitte die Formular-OE wählen.')
+    if p['form_org_source'] not in ('employee','manager'):raise ValueError('Bitte die OE wählen.')
     p['reason']=(p.get('reason') or '').strip()  # optional
     manager=db.execute('SELECT * FROM employees WHERE pn=? AND active=1',(p['manager_pn'],)).fetchone()
     if not manager:raise ValueError('Bitte eine aktive Führungskraft aus der Namensauswahl wählen.')

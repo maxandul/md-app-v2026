@@ -361,7 +361,7 @@ def recompare(db,row,missing):
 
 AUTO_REASON='Automatisch übernommen: eindeutig'
 AUTO_RECOMPARE_REASON='Automatisch neu verglichen: Bestand seit der Vorschau geändert'
-AUTO_EXIT_REASON='Automatisch als ausgetreten vermerkt: Austrittsdatum vergangen, keine offenen Gesprächsteile'
+AUTO_EXIT_REASON='Automatisch als ausgetreten vermerkt: Austrittsdatum vergangen, keine offenen Rückblicke oder Ausblicke'
 AUTO_KEY='auto'
 # Hand-checked definition of an open required part (``hr_views.people`` / ``managers``).
 OPEN_PART="o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived')"

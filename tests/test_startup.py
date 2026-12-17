@@ -97,7 +97,7 @@ def test_unavailable_robot_folder_keeps_app_and_existing_database_usable(tmp_pat
         assert restarted.config['DOSSIER_HANDOFF_STARTUP_ERROR'] == str(failure)
         page = restarted.test_client().get('/arbeit')
         assert page.status_code == 200
-        assert 'Roboterablage beim Start nicht erreichbar' in page.text
+        assert 'Personaldossier-Ausgang beim Start nicht erreichbar' in page.text
         assert str(robot) in page.text
         with restarted.app_context():
             assert get_db().execute('SELECT value FROM startup_marker').fetchone()[0] == 'existing populated database'

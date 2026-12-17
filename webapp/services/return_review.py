@@ -14,9 +14,9 @@ SCAN_REQUIRED='Scan erforderlich'
 FILE_LABELS={'document':'PDF','scan':'Scan'}
 ACTION_LABELS={'data_validated':'Angaben übernommen','data_automated':'Angaben automatisch validiert','scan_received':'Scan zugeordnet','scan_duplicate':'Identischen Scan verknüpft',
     'confirmed':'Beide Unterschriften bestätigt','missing':'Fehlende Unterschrift erfasst','requested':'Nachforderung dokumentiert',
-    'later_signature_requirement':'Nachträgliche Prüfpflicht erkannt (früheres Vorgehen)','handoff_started':'Bereitstellung begonnen',
-    'handoff_uncertain':'Übergabeausgang unklar','handoff_staged':'Lokal für Dossier bereitgestellt',
-    'handoff_not_delivered':'Nicht erfolgte Übergabe geklärt'}
+    'later_signature_requirement':'Nachträgliche Prüfpflicht erkannt (früheres Vorgehen)','handoff_started':'Ablage im Personaldossier begonnen',
+    'handoff_uncertain':'Ablage im Personaldossier unklar','handoff_staged':'Im Personaldossier-Ausgang abgelegt',
+    'handoff_not_delivered':'Nicht erfolgte Ablage geklärt'}
 
 
 # Facts HR supplies in the list of the return rules (codes in reviewed['_rules']['clarified']).
@@ -24,7 +24,7 @@ GIVEN_BY_HR={'person':'Person von HR bestimmt','assignment':'Anstellung von HR g
              'document_type':'Dokumentart von HR bestimmt','rating':'Gesamtbeurteilung von HR am Original abgelesen',
              'decision':'Entscheid zur Weiterbeschäftigung von HR am Original abgelesen',
              'conducted':'Gespräch laut HR durchgeführt','not_conducted':'Gespräch laut HR nicht durchgeführt',
-             'part':'Gesprächsteil von HR gewählt'}
+             'part':'Rückblick oder Ausblick von HR gewählt'}
 
 
 def given_basis(codes):
@@ -80,7 +80,7 @@ def register(db,document_id,*,source_role='digital',user_id=None,reviewed=None,v
         # Taken over by the return rules: the form layout need not be validated there.
         basis='Rücklaufregeln: eindeutige Zuordnung, Beurteilung oder Entscheid gelesen'
     elif automatic:
-        basis='Validiertes Formularprofil und eindeutige Gesprächsteilzuordnung'
+        basis='Validiertes Formularprofil und eindeutige Zuordnung zu Rückblick oder Ausblick'
     elif isinstance((reviewed or {}).get('_rules'),dict) and isinstance(reviewed['_rules'].get('clarified'),list):
         # Taken over by the return rules with the facts HR supplied in the list.
         basis=given_basis(reviewed['_rules']['clarified'])
@@ -123,12 +123,12 @@ def view(db,document_id,*,include_history=True):
 
 
 def next_action(item):
-    if item['complete']:return 'Für Dossier bereitgestellt'
+    if item['complete']:return 'Im Personaldossier-Ausgang abgelegt'
     if item['external_open']:return 'Externe Ablage und zusätzlichen Nachweis klären'
-    if item['handoff_unclear']:return 'Unklaren Übergabeausgang klären'
-    if item['due_file']:return 'Für Dossier bereitstellen'
+    if item['handoff_unclear']:return 'Unklare Ablage im Personaldossier klären'
+    if item['due_file']:return 'Im Personaldossier ablegen'
     if item['scan_missing']:return SCAN_REQUIRED
-    return 'Für Dossier bereitstellen'
+    return 'Im Personaldossier ablegen'
 
 
 def tasks(db):
@@ -172,7 +172,7 @@ def attach_evidence(db,document_id,*,path,filename,directory,revision,token,user
         if shared_from:
             shared=view(db,shared_from)
             if shared['case_id']!=row['case_id'] or shared['document_kind']==row['document_kind'] or not shared['is_current'] or not shared['evidence'] or shared['evidence']['sha256']!=sha:
-                raise ValueError('Ein gemeinsamer Scan muss dieselbe Person und denselben Dialog mit zwei verschiedenen Gesprächsteilen belegen.')
+                raise ValueError('Ein gemeinsamer Scan muss dieselbe Person und denselben Dialog mit Rückblick und Ausblick belegen.')
             checked_file(shared['evidence']['stored_path'],sha)
         existing=db.execute('SELECT * FROM hr_return_evidence WHERE document_id=? AND sha256=?',(document_id,sha)).fetchone()
         if import_id:
@@ -194,7 +194,7 @@ def attach_evidence(db,document_id,*,path,filename,directory,revision,token,user
         if row['scan_staged']:
             # Never a silent second scan in the dossier. The view also knows a scan that was
             # filed before there was a handoff row per file (legacy evidence).
-            raise ValueError('Für dieses Dokument wurde bereits ein Scan für das Dossier bereitgestellt. Einen anderen Scan mit der Dossierverarbeitung klären.')
+            raise ValueError('Für dieses Dokument wurde bereits ein Scan im Personaldossier-Ausgang abgelegt. Einen anderen Scan mit der Dossierverarbeitung klären.')
         if existing:evidence_id=existing['id']
         else:
             shutil.copyfile(source,stored)
@@ -252,11 +252,11 @@ def handoff(db,document_id,*,directory,revision,token,user_id=None):
     db.execute('BEGIN IMMEDIATE')
     try:
         row=fresh(db,document_id,revision,token)
-        if row['external_open']:raise ValueError('Bereits erfolgte Bereitstellung: externe Korrektur separat klären. Keine automatische weitere Ablage.')
+        if row['external_open']:raise ValueError('Bereits erfolgte Ablage im Personaldossier: externe Korrektur separat klären. Keine automatische weitere Ablage.')
         role=row['due_file']
         if not role:
             if row['handoff_unclear']:
-                raise ValueError('Die bisherige Übergabe hat einen unklaren Ausgang. Erst mit der Dossierverarbeitung klären; nicht nochmals kopieren.')
+                raise ValueError('Die bisherige Ablage hat einen unklaren Ausgang. Erst mit der Dossierverarbeitung klären; nicht nochmals kopieren.')
             db.rollback();return row
         scan=role=='scan'
         source=row['evidence'] if scan and row['evidence'] else row
@@ -273,7 +273,7 @@ def handoff(db,document_id,*,directory,revision,token,user_id=None):
             VALUES (?,?,?,?,?,'processing',?) ON CONFLICT(document_id,file_role) DO UPDATE SET evidence_id=excluded.evidence_id,
             source_sha256=excluded.source_sha256,destination=excluded.destination,status='processing',error_message='',started_at=excluded.started_at''',
             (document_id,role,row['evidence']['id'] if scan and row['evidence'] else None,source['sha256'],str(target),stamp()))
-        decision(db,document_id,'handoff_started','Lokale Bereitstellung begonnen ('+FILE_LABELS[role]+')',user_id,{'file':role,'sha256':source['sha256'],'destination':str(target)})
+        decision(db,document_id,'handoff_started','Ablage im Personaldossier begonnen ('+FILE_LABELS[role]+')',user_id,{'file':role,'sha256':source['sha256'],'destination':str(target)})
         db.commit()
     except Exception:db.rollback();raise
     try:
@@ -282,14 +282,14 @@ def handoff(db,document_id,*,directory,revision,token,user_id=None):
     except Exception as exc:
         with db:
             db.execute("UPDATE hr_return_handoffs SET status='uncertain',error_message=? WHERE document_id=? AND file_role=?",(str(exc),document_id,role))
-            decision(db,document_id,'handoff_uncertain','Übergabeausgang prüfen ('+FILE_LABELS[role]+'); wird nicht wiederholt',user_id,{'file':role,'error':str(exc)})
+            decision(db,document_id,'handoff_uncertain','Ablage prüfen ('+FILE_LABELS[role]+'); wird nicht wiederholt',user_id,{'file':role,'error':str(exc)})
         raise
     with db:
         db.execute("UPDATE hr_return_handoffs SET status='staged',completed_at=? WHERE document_id=? AND file_role=?",(stamp(),document_id,role))
         # Compatibility fields describe local delivery only (the latest file handed over).
         db.execute("UPDATE official_documents SET handoff_status='staged',handoff_filename=?,handoff_at=? WHERE id=?",(filename,stamp(),document_id))
         db.execute('UPDATE hr_return_reviews SET revision=revision+1 WHERE document_id=?',(document_id,))
-        decision(db,document_id,'handoff_staged','Für Dossier bereitgestellt ('+FILE_LABELS[role]+'); externe Verarbeitung nicht bestätigt',user_id,{'file':role,'sha256':source['sha256']})
+        decision(db,document_id,'handoff_staged','Im Personaldossier-Ausgang abgelegt ('+FILE_LABELS[role]+'); externe Verarbeitung nicht bestätigt',user_id,{'file':role,'sha256':source['sha256']})
         refresh(db,row['case_id'])
     return view(db,document_id)
 
@@ -302,9 +302,9 @@ def clarify_failed_handoff(db,document_id,*,revision,token,reason,not_delivered,
         row=fresh(db,document_id,revision,token)
         unclear=[role for role,h in row['handoffs'].items() if h['status'] in ('processing','uncertain')]
         if file_role:unclear=[role for role in unclear if role==file_role]
-        if not unclear:raise ValueError('Keine unklare Übergabe vorhanden.')
-        if len(unclear)>1:raise ValueError('Bitte angeben, ob die Übergabe des PDF oder des Scans geklärt ist.')
-        if not not_delivered:raise ValueError('Erst nach Prüfung der Ablage und Dossierverarbeitung bestätigen, dass keine Übergabe erfolgte.')
+        if not unclear:raise ValueError('Keine unklare Ablage vorhanden.')
+        if len(unclear)>1:raise ValueError('Bitte angeben, ob die Ablage des PDF oder des Scans geklärt ist.')
+        if not not_delivered:raise ValueError('Erst nach Prüfung der Ablage und Dossierverarbeitung bestätigen, dass keine Ablage erfolgte.')
         db.execute("UPDATE hr_return_handoffs SET status='failed' WHERE document_id=? AND file_role=?",(document_id,unclear[0]))
         db.execute('UPDATE hr_return_reviews SET revision=revision+1 WHERE document_id=?',(document_id,))
         decision(db,document_id,'handoff_not_delivered',reason,user_id,{'file':unclear[0]})

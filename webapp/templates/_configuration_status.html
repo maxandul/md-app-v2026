@@ -1,6 +1,6 @@
-<details class="content-card"><summary>Absender, Postfach und Übergabeordner</summary>
+<details class="content-card"><summary>Absender, Postfach und Personaldossier-Ausgang</summary>
 <dl><dt>Absenderadresse von HR</dt><dd>{{ config.HR_MAILBOX_EMAIL or 'Nicht hinterlegt' }}</dd><dt>Postfach in Outlook</dt><dd>{{ config.OUTLOOK_MAILBOX_NAME or 'Nicht hinterlegt' }}</dd>
 <dt>Outlook-Ordner für erledigte Mails</dt><dd>{{ config.OUTLOOK_TARGET_FOLDER }}</dd>
-<dt>Übergabeordner fürs Personaldossier</dt><dd><code>{{ config.DOSSIER_HANDOFF_ROOT }}</code></dd></dl>
+<dt>Personaldossier-Ausgang</dt><dd><code>{{ config.DOSSIER_HANDOFF_ROOT }}</code></dd></dl>
 <p>Ändern unter <a href="{{ url_for('main.setup_guide', _anchor='absender') }}">Einrichtung</a>; Änderungen gelten sofort.</p>
-<p>Word-Pakete werden auf dem Server gespeichert und von dort an Outlook übergeben. ZIP-Dateien gehören nicht in den Übergabeordner; dort stellt die App Rücklauf-PDFs nach Prüfung und Freigabe bereit.</p></details>
+<p>Word-Unterlagen werden auf dem Server gespeichert und von dort an Outlook übergeben. ZIP-Dateien gehören nicht in den Personaldossier-Ausgang; dort legt die App Rücklauf-PDFs nach Prüfung und Freigabe ab.</p></details>

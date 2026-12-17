@@ -191,7 +191,7 @@ def cycle_plan():
         except ValueError as exc:
             flash(str(exc),'error');return redirect(url_for('hr.cycle_plan',new='yes'))
         audit('cycle_created','cycle',str(cycle_id),review_year=year)
-        flash('Durchlauf eröffnet. Prüfe jetzt Gesprächsaufträge und Fristen. Es wurden noch keine Vorlagen versandt.','success')
+        flash('Durchlauf eröffnet. Prüfe jetzt Rückblicke, Ausblicke und Fristen. Es wurden noch keine Vorlagen versandt.','success')
         return redirect(url_for('hr.cycle_plan',cycle_id=cycle_id))
     cycles=db.execute('SELECT * FROM cycles ORDER BY review_year DESC,id DESC').fetchall()
     requested=request.args.get('cycle_id',type=int)

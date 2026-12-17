@@ -71,7 +71,7 @@ def import_feedback_pdf(
     if _required(data, "pn") != case["employee_pn"]:
         raise ValueError("Die Personalnummer im Feedback stimmt nicht mit der Fall-ID überein.")
     if _required(data, "manager_pn") != case["manager_pn"]:
-        raise ValueError("Die vorgesetzte Person im Feedback stimmt nicht mit dem MD-Fall überein.")
+        raise ValueError("Die vorgesetzte Person im Feedback stimmt nicht mit dem MD-Gespräch überein.")
     if int(_required(data, "year")) != int(case["review_year"]):
         raise ValueError("Das Feedbackjahr stimmt nicht mit dem Jahresprozess überein.")
 

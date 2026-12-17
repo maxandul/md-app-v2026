@@ -32,7 +32,7 @@ Die PDF-Automatik bleibt standardmässig aus; HR bestätigt die ausgelesenen Dat
 - Menü: **Heute**, **Durchlauf**, **Eingänge**, **Personen**, **Auswertung und Export**; die Suche in der Kopfzeile findet Personen nach Name oder Personalnummer.
 - SAP-Export unter **Durchlauf → Stammdaten** hochladen; Eindeutiges wird übernommen.
 - Im SAP-Abgleich lassen sich alle passenden Einträge eines Exports über sämtliche Seiten auswählen. Die gemeinsame Prüfung erlaubt danach einzelne Ausschlüsse oder «Alles abwählen»; bereits übernommene Einträge und Konflikte bleiben ausgenommen.
-- Durchläufe und unterjährige Dialoge planen; Verantwortung, Zeitraum und Formular-OE je Gesprächsteil festlegen.
+- Durchläufe und unterjährige Dialoge planen; Verantwortung, Zeitraum und OE je Rückblick oder Ausblick festlegen.
 - Vorjahresziele direkt prüfen und versionieren; passende Rückblicke erzeugen und den Versand nachhalten.
 - Personalisierte Word-Dateien als Pakete bereitstellen; Outlook-Entwurf und tatsächlichen Versand getrennt dokumentieren.
 - Eingehende PDFs am Original prüfen, zuordnen und übernehmen. Beim regulären Rückblick sind Zeitraum (innerhalb Jahr und Anstellung) und Gesamtbeurteilung Pflichtinhalte; leere Zusatzfelder und kurze oder leere Prüfnotizen sind zulässig. Ein fehlendes Gesprächsdatum wird mit dem Tagesdatum ergänzt. Ein Rückblick mit D/E trägt den Vermerk «Scan erforderlich», bis der unterschriebene Scan vorliegt.
@@ -51,7 +51,7 @@ Netzwerkbetrieb auf mehreren HR-Geräten braucht eine passende Authentisierung,
 TLS und geklärte Betriebsverantwortung. Keine Personaldaten ungeschützt freigeben.
 
 Lokale Daten und Einstellungen liegen unter `instance`. Absender, Postfach,
-Übergabeordner und Word-Vorlagen richtet das Administrationskonto unter
+Personaldossier-Ausgang und Word-Vorlagen richtet das Administrationskonto unter
 **Einrichtung** ein; die App speichert sie dort (`organisation.json`,
 `word_config.json`, Ordner `vorlagen`). Diese Dateien gehören nicht ins öffentliche
 Repository. Backups enthalten Personaldaten und sind entsprechend zu schützen.

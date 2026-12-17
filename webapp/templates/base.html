@@ -44,7 +44,7 @@
       </div></nav>
       {% if active_nav in work_nav %}
       <nav class="main-nav" aria-label="Arbeitsbereiche"><div class="app-shell main-nav__inner">
-        {% for endpoint,label,active in [('hr.work','Arbeitsübersicht','work'),('main.returns_overview','Eingänge','returns'),('dispatch_stages.entry','Versand','dispatch'),('goal_work.index','Zielnachreichungen','goal_work'),('hr.feedback','Feedback','feedback'),('hr.handoffs','Übergaben','handoffs'),('main.dialogs','Durchläufe / Dialoge','dialogs')] %}
+        {% for endpoint,label,active in [('hr.work','Arbeitsübersicht','work'),('main.returns_overview','Eingänge','returns'),('dispatch_stages.entry','Versand','dispatch'),('goal_work.index','Vorjahresziele','goal_work'),('hr.feedback','Feedback','feedback'),('hr.handoffs','Ablage im Personaldossier','handoffs'),('main.dialogs','Durchläufe / Dialoge','dialogs')] %}
         <a href="{{ url_for(endpoint) }}" {% if active_nav==active %}class="is-active" aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </div></nav>
@@ -57,10 +57,10 @@
   <div class="app-shell page-layout">
   <main id="main-content"{% if active_nav in ['start','cycle','data'] %} data-chapters="off"{% endif %}>
     {% if (g.user or config.AUTH_DISABLED) and config.get('DOSSIER_HANDOFF_STARTUP_ERROR') %}
-    <div class="message message--error" role="status"><strong>Roboterablage beim Start nicht erreichbar.</strong>
+    <div class="message message--error" role="status"><strong>Personaldossier-Ausgang beim Start nicht erreichbar.</strong>
       Du kannst in der App weiterarbeiten. Prüfe die Verbindung zum Laufwerk und starte die App danach erneut.
       Der konfigurierte Zielordner bleibt <code>{{ config.DOSSIER_HANDOFF_ROOT }}</code>.
-      Fehlgeschlagene Bereitstellungen bleiben offen; sie werden nicht automatisch in einen anderen Ordner umgeleitet.
+      Fehlgeschlagene Ablagen bleiben offen; sie werden nicht automatisch in einen anderen Ordner umgeleitet.
     </div>
     {% endif %}
     {% if config.get('HR_REVIEW_SANDBOX') %}<div class="message message--error" role="status"><strong>HR-TEST · ausschliesslich erfundene Personen und Testvorlagen.</strong> Eigene Testdatenbank. Outlook, Postfachzugriff und externe Übergaben sind gesperrt. Bitte keine echten Personaldokumente hochladen.</div>{% endif %}

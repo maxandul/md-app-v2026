@@ -44,8 +44,8 @@ def save_section(section):
     audit('setup_changed', 'setup', section)
     flash(settings.SECTION_DONE[section], 'success')
     if not reachable:
-        flash('Der Übergabeordner ist im Moment nicht erreichbar. Bitte Laufwerk und Schreibrecht mit der '
-              'Systemadministration prüfen; Übergaben bleiben bis dahin offen.', 'error')
+        flash('Der Personaldossier-Ausgang ist im Moment nicht erreichbar. Bitte Laufwerk und Schreibrecht mit der '
+              'Systemadministration prüfen; Ablagen bleiben bis dahin offen.', 'error')
     return _back(anchor)
 
 

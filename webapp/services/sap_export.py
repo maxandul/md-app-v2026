@@ -265,7 +265,7 @@ def inspect_sap_upload(connection, cycle_id, *, today=None):
             if prior:
                 item.update(batch_id=prior[0]['batch_id'],exported_rating=prior[0]['overall_rating'],exported_version=prior[0]['source_version'])
             if same:
-                item.update(state='exported',batch_id=same['batch_id'],reason='Diese Fassung ist bereits im gespeicherten Batch enthalten. Kein Nachweis einer Übernahme in SAP.')
+                item.update(state='exported',batch_id=same['batch_id'],reason='Diese Fassung ist bereits in der gespeicherten SAP-Datei enthalten. Kein Nachweis einer Übernahme in SAP.')
             else:
                 item.update(state='ready',export_row=row,correction=bool(prior),
                     reason='Korrektur für Massenupload bereit.' if prior else 'Rückblick für SAP bereit; Ausblick und Scan werden separat verfolgt.')

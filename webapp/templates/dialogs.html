@@ -20,13 +20,13 @@
         </form>
       {% else %}<p>Vor dem ersten Durchlauf wird ein SAP-Datenstand benötigt.</p><a class="button" href="{{ url_for('main.master_data') }}">Zu den Stammdaten</a>{% endif %}
     </div>
-    <aside class="info-box"><h2>Unterjährige Ereignisse</h2><p>Neueintritte, Austritte, Wechsel und Übertritte können zusätzliche Rückblicke, Probezeitdialoge oder Ausblicke auslösen. Eine manuelle Zuordnung ergänzt Fälle, die sich nicht eindeutig aus SAP ableiten lassen.</p></aside>
+    <aside class="info-box"><h2>Unterjährige Ereignisse</h2><p>Neueintritte, Austritte, Wechsel und Übertritte können zusätzliche Rückblicke, Probezeitdialoge oder Ausblicke auslösen. Eine manuelle Zuordnung ergänzt Gespräche, die sich nicht eindeutig aus SAP ableiten lassen.</p></aside>
   </section>
 
   <section class="content-section" aria-labelledby="processes-title">
     <div class="section-heading"><div><p class="kicker">Prozessübersicht</p><h2 id="processes-title">Durchläufe</h2></div></div>
     {% if cycles %}
-      <div class="table-wrap"><table><thead><tr><th>Zeitraum</th><th>Phase</th><th>Führungskräfte</th><th>Fälle</th><th>Abgeschlossen</th><th></th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Zeitraum</th><th>Phase</th><th>Führungskräfte</th><th>Gespräche</th><th>Abgeschlossen</th><th></th></tr></thead><tbody>
       {% for cycle in cycles %}<tr><td><strong>{{ cycle.review_year }}/{{ cycle.outlook_year }}</strong></td><td><span class="status">{{ phases[cycle.id] }}</span></td><td>{{ cycle.manager_count }}</td><td>{{ cycle.case_count }}</td><td>{{ cycle.done_count or 0 }} von {{ cycle.case_count }}</td><td><a href="{{ url_for('hr.cycle_plan', cycle_id=cycle.id) }}">Öffnen</a></td></tr>{% endfor %}
       </tbody></table></div>
     {% else %}<div class="empty-state">Noch kein Durchlauf angelegt.</div>{% endif %}
@@ -53,7 +53,7 @@
         <tr>
           <td><strong>{% if event.legacy_case_id %}<a href="{{ url_for('hr.person',pn=event.employee_pn,_anchor='rueckblicke') }}">{{ event.first_name }} {{ event.last_name }}</a>{% else %}{{ event.first_name }} {{ event.last_name }}{% endif %}</strong><br><span class="muted">PN {{ event.employee_pn }} · Ans. {{ event.assignment_number }}</span></td>
           <td>{{ event.event_type_label }}{% if event.source == 'manual' %}<br><span class="status status--warning">Manuell</span>{% endif %}</td>
-          <td>{% if event.parts %}{% for part in event.parts %}<div>{{ 'Rückblick' if part.document_kind=='review' else 'Ausblick' }}: {% if event.cycle_id %}<a href="{{ url_for('hr.person',pn=part.manager_pn,_anchor='team') }}">{{ part.manager_name }}</a>{% else %}{{ part.manager_name }}{% endif %}</div>{% endfor %}{% else %}{{ event.manager_name }}<br><span class="muted">Ursprüngliche Fallzuordnung · PN {{ event.manager_pn }}</span>{% endif %}</td>
+          <td>{% if event.parts %}{% for part in event.parts %}<div>{{ 'Rückblick' if part.document_kind=='review' else 'Ausblick' }}: {% if event.cycle_id %}<a href="{{ url_for('hr.person',pn=part.manager_pn,_anchor='team') }}">{{ part.manager_name }}</a>{% else %}{{ part.manager_name }}{% endif %}</div>{% endfor %}{% else %}{{ event.manager_name }}<br><span class="muted">Ursprüngliche Zuordnung · PN {{ event.manager_pn }}</span>{% endif %}</td>
           <td>{{ event.scope_label }}<br><span class="muted">{{ event.obligation_done_count or 0 }} von {{ event.obligation_count or 0 }} Pflichtdokumenten erfüllt</span></td>
           <td>{% if event.review_due_date %}<strong>Rückblick:</strong> {{ event.review_due_date|datum }}{% endif %}{% if event.outlook_due_date %}{% if event.review_due_date %}<br>{% endif %}<strong>Ausblick:</strong> {{ event.outlook_due_date|datum }}{% endif %}{% if not event.review_due_date and not event.outlook_due_date %}–{% endif %}</td>
           <td>
@@ -62,7 +62,7 @@
 {% if event.source=='manual' and event.status!='cancelled' %}<details><summary>Fehlanlage aufheben</summary><form action="{{ url_for('main.cancel_dialog_event',event_id=event.id) }}" method="post"><label>Begründung<input name="reason"></label><button class="button button--danger">Unbenutztes Ereignis aufheben</button></form></details>{% endif %}
             {% if event.sap_leading %}<br><span class="muted">Für SAP-Export ausgewählter Rückblick</span>
             {% elif event.required_scope in ['full', 'review_only'] and event.legacy_case_id %}<form action="{{ url_for('main.mark_leading_sap_event', event_id=event.id) }}" method="post"><button class="link-button compact-action" type="submit">Diesen Rückblick für SAP auswählen</button></form>
-            {% elif event.required_scope in ['full', 'review_only'] %}<br><span class="muted">SAP-Auswahl nach Fallverknüpfung</span>{% endif %}
+            {% elif event.required_scope in ['full', 'review_only'] %}<br><span class="muted">SAP-Auswahl nach Verknüpfung</span>{% endif %}
           </td>
         </tr>
       {% endfor %}

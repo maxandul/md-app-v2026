@@ -211,7 +211,7 @@ def cockpit_overview(
         for package in pending_word_mail:
             tasks.append({'priority':'mittel','priority_rank':5,'kind':'Versand',
                 'title':'Word-Versand abschliessen','subject':package['manager_name'],
-                'context':'Entwurf versenden und bestätigen' if package['status']=='draft_created' else 'Word-Paket und Outlook-Status prüfen',
+                'context':'Entwurf versenden und bestätigen' if package['status']=='draft_created' else 'Word-Unterlagen und Outlook-Status prüfen',
                 'date':package['created_at'],'target':'dispatch','cycle_id':cycle_id,
                 'manager_pn':package['manager_pn']})
 
@@ -263,7 +263,7 @@ def cockpit_overview(
         WHERE d.is_current=1 AND d.variant='digital' AND d.signature_checked=0 AND (? IS NULL OR d.cycle_id=?)""",(selected_cycle['id'] if selected_cycle else None,selected_cycle['id'] if selected_cycle else None)).fetchall()
     metrics['signatures_pending'] = len(signatures)
     for item in signatures:
-        tasks.append(dict(priority='hoch',priority_rank=2,kind='Rücklauf',title='Dossierübergabe erneut versuchen',subject=item['first_name']+' '+item['last_name'],context='PDF-Fachdaten übernommen; Übergabe noch offen',date=item['received_at'],target='case',case_id=item['case_id'],cycle_id=item['cycle_id'],manager_pn=item['manager_pn']))
+        tasks.append(dict(priority='hoch',priority_rank=2,kind='Rücklauf',title='Ablage im Personaldossier erneut versuchen',subject=item['first_name']+' '+item['last_name'],context='PDF-Fachdaten übernommen; Ablage noch offen',date=item['received_at'],target='case',case_id=item['case_id'],cycle_id=item['cycle_id'],manager_pn=item['manager_pn']))
     from . import return_review
     if return_review.available(connection):
         tracked_cases={r[0] for r in connection.execute('''SELECT DISTINCT d.case_id FROM official_documents d
@@ -271,7 +271,7 @@ def cockpit_overview(
         tasks=[t for t in tasks if not (t['kind']=='Rücklauf' and t.get('case_id') in tracked_cases)]
         return_tasks=return_review.tasks(connection)
         tasks.extend(return_tasks)
-        metrics['signatures_pending']=sum(t['title'] in ('Für Dossier bereitstellen','Unklaren Übergabeausgang klären') for t in return_tasks)
+        metrics['signatures_pending']=sum(t['title'] in ('Im Personaldossier ablegen','Unklare Ablage im Personaldossier klären') for t in return_tasks)
         metrics['scans_pending']=sum(bool(t['scan_missing']) for t in return_tasks)
     for item in connection.execute("SELECT * FROM dialog_events WHERE cycle_id IS NULL AND status<>'cancelled'"):
         tasks.append(dict(priority='hoch',priority_rank=2,kind='Zuordnung',title='Ereignis einem Durchlauf zuordnen',subject=item['event_id'],context='Ohne Zuordnung sind Word-Erzeugung und Fallprüfung noch nicht möglich',date=item['created_at'],target='unassigned'))
@@ -287,8 +287,8 @@ def cockpit_overview(
             WHERE active=1 AND event_status<>'cancelled' AND required=1 AND status NOT IN ('complete','waived')
               AND document_kind IN ('review','outlook') AND (? IS NULL OR cycle_id<>?) GROUP BY cycle_id''',
             (selected_cycle['id'] if selected_cycle else None,selected_cycle['id'] if selected_cycle else None)):
-            tasks.append(dict(priority='mittel',priority_rank=4,kind='Weitere Jahre',title='Offene Gesprächsteile aus anderen Jahren',
-                subject=f"{row['count']} Gesprächsteile",context=f"Durchlauf {row['cycle_id']}; auch nach Kampagnenabschluss bearbeitbar",date='',target='dialogs',cycle_id=row['cycle_id']))
+            tasks.append(dict(priority='mittel',priority_rank=4,kind='Weitere Jahre',title='Offene Rückblicke und Ausblicke aus anderen Jahren',
+                subject=f"{row['count']} Rückblicke und Ausblicke",context=f"Durchlauf {row['cycle_id']}; auch nach Abschluss des Durchlaufs bearbeitbar",date='',target='dialogs',cycle_id=row['cycle_id']))
     tasks.sort(key=lambda item: (item["priority_rank"], item["date"] or ""))
 
     return {

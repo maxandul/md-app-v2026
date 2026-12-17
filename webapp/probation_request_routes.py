@@ -29,7 +29,7 @@ def index(case_id):
             if request.form.get('action')=='apply':
                 saved=signer().loads(request.form.get('request_token',''),max_age=3600)
                 if saved['owner']!=session['probation_request_owner'] or saved['case_id']!=case_id:
-                    raise ValueError('Die Vorschau gehört zu einer anderen Sitzung oder einem anderen Fall.')
+                    raise ValueError('Die Vorschau gehört zu einer anderen Sitzung oder einem anderen Gespräch.')
                 proposal=saved['proposal']
                 if request.form.get('checked')!='yes':raise ValueError('Bitte Anfrage, Unterlagen und Empfänger ausdrücklich prüfen.')
                 id=service.apply(db,case_id,proposal,expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['request_token'].encode()).hexdigest(),
@@ -57,7 +57,7 @@ def result(request_id):
                 raise ValueError('Die Vorschau gehört zu einer anderen Sitzung oder Anfrage.')
             if request.form.get('checked')!='yes':raise ValueError('Bitte Unterlagen und Empfänger prüfen.')
             service.reprepare(db,request_id,expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['request_token'].encode()).hexdigest(),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],output_dir=Path(current_app.config['STORAGE_ROOT'])/'word_dispatch',user_id=actor())
-            flash('Gemeinsame Unterlagen neu bereitgestellt. Frühere Ausgaben bleiben erhalten.','success')
+            flash('Gemeinsame Unterlagen neu bereitgestellt. Frühere Unterlagen bleiben erhalten.','success')
         except (BadSignature,ValueError,KeyError,TypeError,OSError) as exc:db.rollback();flash(str(exc),'error')
         return redirect(url_for('probation_requests.result',request_id=request_id,back=back_link()))
     recovery=None;token=''

@@ -24,7 +24,7 @@ def prepare(connection,output_ids,template_paths,*,user_id=None):
             try:
                 output,data=followups.validate_output(connection,output_id,template_paths)
                 if not output['approved_at']:
-                    raise ValueError('Ausgabe zuerst am erzeugten Dokument prüfen.')
+                    raise ValueError('Unterlagen zuerst am erzeugten Dokument prüfen.')
                 current=followups.output_dispatch(connection,output_id)
                 if current:
                     existing.add(current['id'])
@@ -96,7 +96,7 @@ def _bundle_reviews(outputs, destination):
                 manifest=json.loads(output['manifest_json'])
                 entries=manifest['documents']
                 if len(entries)!=1 or entries[0]['kind']!='review' or entries[0]['case_id']!=output['case_id']:
-                    raise ValueError('Eine Ausgabe enthält nicht den zugeordneten Rückblick.')
+                    raise ValueError('Eine Unterlage enthält nicht den zugeordneten Rückblick.')
                 document=entries[0]
                 filename=PurePosixPath(document['filename']).name
                 if not filename.lower().endswith('.docx'):
@@ -160,7 +160,7 @@ def act(connection,dispatch_id,*,action,template_paths,lock_root,sender_email=''
                 if (data['manager_pn'],data['recipient_email'])!=(group['manager_pn'],group['recipient_email']):
                     raise ValueError('Empfänger geändert. Gruppe abbrechen und Auswahl erneut prüfen.')
                 if not output['approved_at']:
-                    raise ValueError('Eine Ausgabe wurde noch nicht geprüft.')
+                    raise ValueError('Eine Unterlage wurde noch nicht geprüft.')
                 if connection.execute('''SELECT 1 FROM hr_goal_dispatches d
                     JOIN hr_goal_dispatch_outputs m ON m.dispatch_id=d.id JOIN hr_goal_outputs o ON o.id=m.output_id
                     WHERE o.case_id=? AND d.id<>? AND d.status IN ('processing','draft_created','failed')''',

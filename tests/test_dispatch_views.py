@@ -47,7 +47,7 @@ class DispatchViewsTest(unittest.TestCase):
         self.assertIn('Dateien erstellt',html);self.assertIn(f'/versand/pakete/{id}',html)
         detail=self.client.get(f'/versand/pakete/{id}')
         self.assertEqual(detail.status_code,200)
-        self.assertIn('Outlook-Entwurf für diese Ausgabe erstellen',detail.text)
+        self.assertIn('Outlook-Entwurf für diese Unterlagen erstellen',detail.text)
         self.assertIn('Rufname3 Nachname3',detail.text)
         self.assertEqual(self.db.total_changes,before)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_mail_deliveries').fetchone()[0],0)
@@ -91,7 +91,7 @@ class DispatchViewsTest(unittest.TestCase):
         fake=FakeOutlook()
         with patch('webapp.services.word_dispatch.OutlookDraftAdapter',return_value=fake):self.post(id,'draft')
         self.assertFalse(fake.calls)
-        self.assertNotIn('Outlook-Entwurf für diese Ausgabe erstellen',self.client.get(f'/versand/pakete/{id}').text)
+        self.assertNotIn('Outlook-Entwurf für diese Unterlagen erstellen',self.client.get(f'/versand/pakete/{id}').text)
 
     def test_failure_and_interrupted_states_appear_in_clarification_filter(self):
         id=self.prepare()

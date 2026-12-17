@@ -9,8 +9,8 @@ LABELS = {'prepared':'Dateien erstellt – noch kein Outlook-Entwurf',
           'processing':'Outlook-Ausgang unklar – zuerst prüfen',
           'draft_created':'Outlook-Entwurf erstellt – Versand unbestätigt',
           'failed':'Versuch fehlgeschlagen – Outlook prüfen',
-          'sent_confirmed':'Versand dieser Ausgabe bestätigt', 'cancelled':'Vorgang verworfen'}
-KINDS = {'regular':'Reguläres Paket','person':'Einzelausgabe','goals':'Nachgereichte Ziele'}
+          'sent_confirmed':'Versand dieser Unterlagen bestätigt', 'cancelled':'Vorgang verworfen'}
+KINDS = {'regular':'Reguläre Unterlagen','person':'Unterlagen für eine Person','goals':'Vorjahresziele'}
 
 
 def listing(db, *, q='',state='open',kind='',year=None,page_number=1):

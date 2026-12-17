@@ -175,7 +175,7 @@ class ReturnAssignmentTest(unittest.TestCase):
         create_manual_event(self.db,employee_pn='111113',assignment_number='1',manager_pn='111116',event_type='interim',required_scope='review_only',review_year=2025,period_start='2025-01-01',period_end='2025-12-31',reason='Zweiter synthetischer Auftrag')
         incoming=self.stage()
         self.assertEqual(self.item(incoming)['status'],'pending')
-        self.assertIn('Mehrere Gesprächsteile',json.loads(self.item(incoming)['parsed_json'])['automation']['reasons'][0])
+        self.assertIn('Mehrere Rückblicke oder Ausblicke',json.loads(self.item(incoming)['parsed_json'])['automation']['reasons'][0])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM official_documents').fetchone()[0],0)
 
     def test_previous_manager_can_be_accepted_with_documented_reason(self):

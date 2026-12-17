@@ -124,7 +124,7 @@ def withdraw(connection,source_id,*,expected_revision,expected_impact,reason,che
             raise ValueError('Die Quelle wurde inzwischen bearbeitet. Rücknahme erneut prüfen.')
         affected=impact(connection,source_id)
         if review.digest(affected)!=expected_impact:
-            raise ValueError('Ausgaben, Versand oder Rückläufe haben sich geändert. Auswirkungen erneut prüfen.')
+            raise ValueError('Unterlagen, Versand oder Rückläufe haben sich geändert. Auswirkungen erneut prüfen.')
         cur=connection.execute('''INSERT INTO hr_goal_withdrawals(source_id,confirmed_revision_id,through_revision,reason,impact_json,user_id,created_at)
             VALUES (?,?,?,?,?,?,?)''',(source_id,affected['confirmed_revision_id'],expected_revision,reason.strip(),review.dump(affected),user_id,stamp()))
         withdrawal_id=cur.lastrowid
@@ -133,7 +133,7 @@ def withdraw(connection,source_id,*,expected_revision,expected_impact,reason,che
         for delivery in affected['deliveries']:
             if delivery['kind']=='goal' and delivery['status']=='prepared':
                 connection.execute('''UPDATE hr_goal_dispatches SET status='cancelled',resolution_note=?,updated_at=? WHERE id=? AND status='prepared' ''',
-                    (f'Zielfreigabe zurückgenommen ({withdrawal_id}): {reason.strip()}. Gültige übrige Ausgaben erneut auswählen.',stamp(),delivery['id']))
+                    (f'Zielfreigabe zurückgenommen ({withdrawal_id}): {reason.strip()}. Gültige übrige Unterlagen erneut auswählen.',stamp(),delivery['id']))
                 review.event(connection,'prepared_group_cancelled',source_id=source_id,dispatch_id=delivery['id'],user_id=user_id,withdrawal_id=withdrawal_id)
         new_revision=expected_revision+1
         connection.execute('UPDATE hr_goal_sources SET revision=? WHERE id=?',(new_revision,source_id))

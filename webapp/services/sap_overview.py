@@ -144,7 +144,7 @@ def proposal_sentence(parts, targets: dict, names: dict) -> str:
             pieces.append(f'{label} neu an {names.get(target, target)}')
         else:
             pieces.append(f"{label} bleibt bei {names.get(part['manager_pn'], part['manager_pn'])}")
-    return ', '.join(pieces) if pieces else 'Keine offenen Gesprächsteile mehr'
+    return ', '.join(pieces) if pieces else 'Keine offenen Rückblicke oder Ausblicke mehr'
 
 
 def basis(new_manager: str, parts, targets: dict) -> str:

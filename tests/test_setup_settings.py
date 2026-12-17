@@ -165,7 +165,7 @@ class AdminSavesTest(SetupFixture):
         with patch.object(Path, 'mkdir', unreachable):
             html = self.post(FOLDERS, handoff_folder='Z:\\HR\\Dossier', app_address='').get_data(as_text=True)
         self.assertIn('Ordner und Adresse gespeichert.', html)
-        self.assertIn('Der Übergabeordner ist im Moment nicht erreichbar', html)
+        self.assertIn('Der Personaldossier-Ausgang ist im Moment nicht erreichbar', html)
         self.assertEqual(self.app.config['DOSSIER_HANDOFF_ROOT'], 'Z:\\HR\\Dossier')
         self.assertTrue(self.app.config['DOSSIER_HANDOFF_STARTUP_ERROR'])
         self.assertEqual(self.stored()['DOSSIER_HANDOFF_ROOT'], 'Z:\\HR\\Dossier')
@@ -225,7 +225,7 @@ class InvalidInputTest(SetupFixture):
         self.sender()
         before = self.org_file.read_bytes()
         cases = [(SENDER, {'sender_email': 'hr.example.invalid', 'mailbox': 'HR Test'}, 'Absenderadresse von HR'),
-                 (FOLDERS, {'handoff_folder': 'dossier/ablage', 'app_address': ''}, 'Übergabeordner fürs Personaldossier'),
+                 (FOLDERS, {'handoff_folder': 'dossier/ablage', 'app_address': ''}, 'Personaldossier-Ausgang'),
                  (FOLDERS, {'handoff_folder': '', 'app_address': 'https://user:geheim@md.example.invalid'}, 'Adresse der App'),
                  (SENDER, {'sender_email': 'hr@example.invalid', 'mailbox': 'HR\nTest'}, 'Postfach in Outlook')]
         for url, data, label in cases:

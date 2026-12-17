@@ -222,7 +222,7 @@ class ReturnReviewTest(unittest.TestCase):
         overview=cockpit_overview(self.db)
         tasks=[t for t in overview['tasks'] if t['target']=='return_review']
         self.assertEqual({t['document_id'] for t in tasks},{review,outlook});self.assertFalse(any(t['waiting'] for t in tasks))
-        self.assertEqual({t['title'] for t in tasks},{'Für Dossier bereitstellen'})
+        self.assertEqual({t['title'] for t in tasks},{'Im Personaldossier ablegen'})
         self.assertEqual((overview['metrics']['scans_pending'],overview['metrics']['signatures_pending']),(2,2))
         self.publish(outlook)
         tasks=returns.tasks(self.db);task=next(t for t in tasks if t['document_id']==outlook)
@@ -239,7 +239,7 @@ class ReturnReviewTest(unittest.TestCase):
         self.attach(doc)
         self.assertEqual(scans_pending(),0)
         self.publish(doc)
-        self.assertEqual(closure_summary(self.db,cycle_id)['Offene Dossierübergaben'],0)
+        self.assertEqual(closure_summary(self.db,cycle_id)['Offene Ablagen im Personaldossier'],0)
         self.assertTrue(returns.view(self.db,doc,include_history=False)['complete'])
 
     def test_migration_preserves_existing_scan_and_does_not_invent_reviewer(self):

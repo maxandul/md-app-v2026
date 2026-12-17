@@ -175,8 +175,9 @@ class AdditionalConversationTest(unittest.TestCase):
     def test_retired_order_cannot_be_dispatched_from_an_old_prepared_package(self):
         from webapp.services import word_dispatch
         from tests.test_word_dispatch import FakeOutlook
-        _,batch=word_dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'prepared')
-        packet=batch['packages'][0]['id']
+        from tests import dispatch_packages
+        _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'prepared')
+        packet=ids[0]
         response=self.apply(self.proof(self.preview(disposition='replace')))
         self.assertEqual(response.status_code,302)
         fake=FakeOutlook()

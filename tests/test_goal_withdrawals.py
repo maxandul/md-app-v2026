@@ -139,10 +139,11 @@ class GoalWithdrawalsTest(unittest.TestCase):
         self.assertEqual(prior_goals(self.db,employee_pn='111113',assignment='1',year=2025)[:2],([],[]))
 
     def test_legacy_manager_dispatch_is_included_and_remains_open(self):
-        from webapp.services.word_dispatch import prepare_word_batch,dispatch_word_packages
+        from webapp.services.word_dispatch import dispatch_word_packages
+        from tests import dispatch_packages
         source=self.stage();self.confirm(source)
-        _,batch=prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'legacy')
-        package=batch['packages'][0]['id']
+        _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'legacy')
+        package=ids[0]
         dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[package],template_paths=self.paths,
             sender_email='hr@example.invalid',adapter=FakeOutlook())
         withdrawal=self.withdraw(source)

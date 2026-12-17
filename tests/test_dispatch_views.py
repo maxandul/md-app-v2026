@@ -18,15 +18,19 @@ class DispatchViewsTest(unittest.TestCase):
     ready=fixtures.GoalWorkflowTest.ready
     assign=test_part_consumers.PartConsumersTest.assign
 
-    def prepare(self,manager='111116',own=True):
+    def prepare(self,manager='111116',own=True,again=None):
         """A package of ``manager``; ``own``: marked as a probation request, which keeps the package page.
 
         Regular packages are sent on «Versand»; the package page serves probation
-        requests and repeated deliveries only.
+        requests and repeated deliveries only. ``again``: a newer package of the same stage.
         """
-        _,batch=word_dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=[manager],
-            template_paths=self.paths,output_dir=self.root/'dispatch')
-        id=batch['packages'][0]['id']
+        from tests import dispatch_packages
+        if again:
+            id=dispatch_packages.prepare_again(self.db,again,template_paths=self.paths,output_dir=self.root/'dispatch')
+        else:
+            _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=[manager],
+                template_paths=self.paths,output_dir=self.root/'dispatch')
+            id=ids[0]
         if own:
             row=self.db.execute('SELECT manifest_json FROM word_dispatch_packages WHERE id=?',(id,)).fetchone()
             manifest=json.loads(row[0]);manifest['probation_request']={'person_name':'Rufname3 Nachname3',
@@ -71,7 +75,7 @@ class DispatchViewsTest(unittest.TestCase):
         old=self.prepare()
         word_dispatch.dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[old],template_paths=self.paths,
             sender_email='hr@example.invalid',adapter=FakeOutlook(),delivery_mode='send')
-        new=self.prepare();row=dispatch_views.listing(self.db)['rows'][0]
+        new=self.prepare(again=old);row=dispatch_views.listing(self.db)['rows'][0]
         self.assertEqual((row['id'],row['last_sent_id']),(new,old))
         self.assertIn('früherer Versand ist bereits bestätigt',self.client.get(f'/versand/pakete/{new}').text)
         self.post(new,'discard')
@@ -161,7 +165,7 @@ class DispatchViewsTest(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_mail_deliveries').fetchone()[0],0)
 
     def test_changed_zip_and_superseded_output_cannot_be_dispatched(self):
-        old=self.prepare();current=self.prepare();fake=FakeOutlook()
+        old=self.prepare();current=self.prepare(again=old);fake=FakeOutlook()
         path=self.db.execute('SELECT stored_path FROM word_dispatch_packages WHERE id=?',(current,)).fetchone()[0]
         from pathlib import Path
         Path(path).write_bytes(b'Changed after file review')

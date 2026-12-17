@@ -33,8 +33,9 @@ class PartChangeTest(unittest.TestCase):
         return self.client.post(f'/arbeit/dialogteile/{self.case_id}/{kind}',data={'csrf_token':self.csrf,'change_token':token,'action':'apply','checked':'yes','back':'/arbeit/dialogteile?q=Rufname3&page=2',**updates})
 
     def prepared(self,mode='draft'):
-        _,batch=word_dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'dispatch')
-        id=batch['packages'][0]['id']
+        from tests import dispatch_packages
+        _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'dispatch')
+        id=ids[0]
         word_dispatch.dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[id],template_paths=self.paths,sender_email='hr@example.invalid',adapter=FakeOutlook(),delivery_mode=mode)
         return id
 
@@ -115,7 +116,9 @@ class PartChangeTest(unittest.TestCase):
         self.assertEqual(raw,Path(row['stored_path']).read_bytes())
         self.assertEqual(self.db.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?',(id,)).fetchone()[0],'sent_confirmed')
         candidate=word_dispatch.word_dispatch_candidates(self.db,cycle_id=self.cycle_id,template_paths=self.paths)[0]
-        self.assertTrue(candidate['source_changes'])
+        # The basis of the sent package changed; the package stays as it was sent.
+        self.assertNotEqual(word_dispatch.source_fingerprint(self.db,cycle_id=self.cycle_id,manager_pn=candidate['manager_pn'],template_paths=self.paths,
+            selected_parts=json.loads(candidate['manifest_json'])['selected_parts']),candidate['source_fingerprint'])
 
     def test_late_return_blocks_old_preview_and_exposes_actual_file(self):
         token=self.token(self.preview(kind='review'));self.pending_return()

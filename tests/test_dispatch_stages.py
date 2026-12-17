@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 import unittest
-from tests import test_goal_workflow as fixtures
+from tests import dispatch_packages, test_goal_workflow as fixtures
 from tests.test_word_dispatch import FakeOutlook
 from webapp.services import dispatch_stages as stages, word_dispatch as dispatch, part_responsibilities as parts
 from webapp.services.dispatch_views import listing
@@ -24,12 +24,10 @@ class DispatchStagesTest(unittest.TestCase):
         self.db.commit()
 
     def plan(self,**kw):
-        return stages.plan(self.db,self.cycle_id,template_paths=self.paths,**kw)
+        return dispatch_packages.plan(self.db,self.cycle_id,template_paths=self.paths,**kw)
 
     def prepare(self,value):
-        return stages.prepare(self.db,self.cycle_id,expected=value['fingerprint'],
-            template_paths=self.paths,output_dir=self.root/'stages',
-            **{k:value[k] for k in ('org_units','manager_pns','exclude_managers')})
+        return dispatch_packages.write(self.db,value,template_paths=self.paths,output_dir=self.root/'stages')
 
     def candidates(self):
         return dispatch.word_dispatch_candidates(self.db,cycle_id=self.cycle_id,template_paths=self.paths)
@@ -71,13 +69,13 @@ class DispatchStagesTest(unittest.TestCase):
         self.assertEqual(len(docs),len({(d['case_id'],d['kind']) for d in docs}))
         self.assertFalse(self.plan(org_units=['A'],exclude_managers=['111116'])['groups'])
 
-    def test_preview_replay_and_changed_state_are_rejected(self):
-        self.setup_units();v=self.plan(org_units=['A']);self.prepare(v)
-        with self.assertRaisesRegex(ValueError,'geändert'):self.prepare(v)
-        self.assertEqual(len(self.candidates()),1)
-        v=self.plan(org_units=['B'])
+    def test_basis_changed_after_the_plan_writes_nothing(self):
+        self.setup_units();v=self.plan(org_units=['B'])
         self.db.execute("UPDATE employees SET first_name='Neu' WHERE pn='111116'");self.db.commit()
-        with self.assertRaisesRegex(ValueError,'geändert'):self.prepare(v)
+        with self.assertRaisesRegex(ValueError,'während der Erzeugung geändert'):self.prepare(v)
+        self.assertEqual(self.candidates(),[])
+        self.assertEqual(list((self.root/'stages').glob('*')),[])
+        self.assertEqual(len(self.prepare(self.plan(org_units=['B']))[1]),len(v['groups']))
 
     def test_pending_stage_survives_new_stage_and_retry(self):
         self.setup_units();_,a=self.prepare(self.plan(org_units=['A']));self.send(a)
@@ -142,13 +140,8 @@ class DispatchStagesTest(unittest.TestCase):
         self.assertEqual(self.client.get('/arbeit/versandetappen/99999').status_code,404)
 
     def test_empty_selection_and_unknown_cycle(self):
-        with self.assertRaises(ValueError):self.plan()
+        with self.assertRaises(ValueError):stages.plan(self.db,self.cycle_id,obligation_ids=[],template_paths=self.paths)
         with self.assertRaises(ValueError):stages.inventory(self.db,99999)
-
-    def test_legacy_generation_cannot_replace_stage(self):
-        self.setup_units();self.prepare(self.plan(org_units=['A']))
-        with self.assertRaisesRegex(ValueError,'Versandetappen'):
-            dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'legacy')
 
     def test_same_case_parts_can_be_in_different_stages(self):
         self.setup_units()

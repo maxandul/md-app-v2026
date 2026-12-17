@@ -6,7 +6,7 @@ from datetime import date
 import json
 import unittest
 
-from tests import test_goal_workflow as fixtures
+from tests import dispatch_packages, test_goal_workflow as fixtures
 from tests import test_part_changes as part_change_tests
 from tests.test_return_decisions import Fixture as ReturnFixture
 from tests.test_word_dispatch import FakeOutlook
@@ -64,7 +64,7 @@ class Fixture:
                     if p['case_id'] == self.case_id and p['kind'] == kind)
 
     def plan(self, *managers):
-        return stages.plan(self.db, self.cycle_id, manager_pns=list(managers), template_paths=self.paths)
+        return dispatch_packages.plan(self.db, self.cycle_id, manager_pns=list(managers), template_paths=self.paths)
 
     def offered(self, manager):
         """The (case, kind) the stage would send to ``manager`` now."""
@@ -73,9 +73,8 @@ class Fixture:
 
     def send_stage(self, manager, mode='send'):
         """Prepare a dispatch stage for ``manager`` and send it (``mode`` None: prepare only)."""
-        value = self.plan(manager)
-        _, ids = stages.prepare(self.db, self.cycle_id, expected=value['fingerprint'], template_paths=self.paths,
-                                output_dir=self.root / 'stages', manager_pns=[manager])
+        _, ids = dispatch_packages.prepare(self.db, self.cycle_id, template_paths=self.paths,
+                                           output_dir=self.root / 'stages', manager_pns=[manager])
         if mode:
             dispatch.dispatch_word_packages(self.db, cycle_id=self.cycle_id, package_ids=ids, template_paths=self.paths,
                                             sender_email='hr@example.invalid', adapter=FakeOutlook(), delivery_mode=mode)

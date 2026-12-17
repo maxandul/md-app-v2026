@@ -1,3 +1,4 @@
+import json
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -7,7 +8,8 @@ from tests.test_word_dispatch import FakeOutlook
 from webapp.adapters.outlook import InboundAttachment, InboundMessage
 from webapp.services.mail_intake import process_inbound_messages, mail_inbox_overview
 from webapp.services.word_packages import prior_goals
-from webapp.services.word_dispatch import prepare_word_batch, dispatch_word_packages, word_dispatch_candidates
+from webapp.services.word_dispatch import dispatch_word_packages, word_dispatch_candidates, source_fingerprint
+from tests import dispatch_packages
 
 
 class MailGoalsTest(unittest.TestCase):
@@ -20,7 +22,7 @@ class MailGoalsTest(unittest.TestCase):
         return process_inbound_messages(self.db, messages=[message], inbox_dir=self.root/'inbox', pdf_dir=self.root/'pdf', handoff_dir=self.root/'robot', target_folder='12 Mitarbeitenden-Dialog', move_message=lambda entry, folder: self.moves.append((entry, folder)) or 'moved-id')
 
     def test_import_moves_and_flags_sent_person_without_sending(self):
-        prepare_word_batch(self.db, cycle_id=self.cycle_id, manager_pns=['111116'], template_paths=self.paths, output_dir=self.root/'dispatch')
+        dispatch_packages.prepare(self.db, self.cycle_id, manager_pns=['111116'], template_paths=self.paths, output_dir=self.root/'dispatch')
         package = word_dispatch_candidates(self.db, cycle_id=self.cycle_id, template_paths=self.paths)[0]
         dispatch_word_packages(self.db, cycle_id=self.cycle_id, package_ids=[package['id']], template_paths=self.paths, sender_email='test@example.invalid', adapter=FakeOutlook(), delivery_mode='send')
         path = word(self.root/'Ausblick.docx')
@@ -30,7 +32,11 @@ class MailGoalsTest(unittest.TestCase):
         self.assertEqual(len(prior_goals(self.db, employee_pn='111113', assignment='1', year=2025)[0]), 1)
         self.assertFalse(list((self.root/'robot').iterdir()))
         changed = word_dispatch_candidates(self.db, cycle_id=self.cycle_id, template_paths=self.paths)[0]
-        self.assertTrue(any('Vorjahresziele' in change['details'] for change in changed['source_changes']))
+        # The imported goals change the basis of the sent package; it stays as it was sent.
+        self.assertNotEqual(source_fingerprint(self.db, cycle_id=self.cycle_id, manager_pn='111116', template_paths=self.paths,
+                                               selected_parts=json.loads(changed['manifest_json'])['selected_parts']),
+                            changed['source_fingerprint'])
+        self.assertEqual(changed['readiness_error'], '')
         self.assertEqual(changed['delivery_status'], 'sent_confirmed')
         attachment = mail_inbox_overview(self.db)['mail_messages'][0]['attachments'][0]
         self.assertIn('Ziele 2025', attachment['progress'])

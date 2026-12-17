@@ -229,13 +229,14 @@ class WordPackagesTest(unittest.TestCase):
         response = client.post(f'/cycles/{self.cycle_id}/managers/111116/word-package', data={'case_id': self.case_id})
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_log WHERE action='word_package_created'").fetchone()[0], 0)
-        from webapp.services.word_dispatch import prepare_word_batch
-        _batch, result = prepare_word_batch(self.db, cycle_id=self.cycle_id, manager_pns=['111116'],
-                                            template_paths=self.paths, output_dir=self.root/'dispatch')
-        response = client.get(f"/word-packages/{result['packages'][0]['id']}/download")
+        from tests import dispatch_packages
+        _batch, ids = dispatch_packages.prepare(self.db, self.cycle_id, manager_pns=['111116'],
+                                                template_paths=self.paths, output_dir=self.root/'dispatch')
+        manifest = json.loads(self.db.execute('SELECT manifest_json FROM word_dispatch_packages WHERE id=?', (ids[0],)).fetchone()[0])
+        response = client.get(f"/word-packages/{ids[0]}/download")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(ZipFile(io.BytesIO(response.data)).namelist()),
-                         len(result['packages'][0]['manifest']['documents'])+len(result['packages'][0]['manifest']['attachments']))
+                         len(manifest['documents'])+len(manifest['attachments']))
         response.close()
 
 

@@ -27,8 +27,8 @@ class WordWorkflowAuditTest(unittest.TestCase):
         self.assertEqual(client.get('/versand').status_code,302)
         # Packages are made by «Versand»; the manager page offers the stored package.
         self.assertEqual(client.post(manager+'/word-package').status_code,404)
-        from webapp.services.word_dispatch import prepare_word_batch
-        prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=Path(self.app.config['STORAGE_ROOT'])/'word_dispatch')
+        from tests import dispatch_packages
+        dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=Path(self.app.config['STORAGE_ROOT'])/'word_dispatch')
         package=self.db.execute('SELECT id FROM word_dispatch_packages').fetchone()[0]
         with client.get(f'/word-packages/{package}/download') as response:
             self.assertTrue(response.data.startswith(b'PK'))

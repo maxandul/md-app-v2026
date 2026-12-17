@@ -355,12 +355,13 @@ class GoalWorkflowTest(unittest.TestCase):
         finally:other.close()
 
     def test_existing_dispatch_routes_respect_new_open_draft(self):
-        from webapp.services.word_dispatch import prepare_word_batch,dispatch_word_packages
+        from webapp.services.word_dispatch import dispatch_word_packages
+        from tests import dispatch_packages
         source,rev,output,group=self.ready()
-        _,batch=prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'legacy-dispatch')
+        _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111116'],template_paths=self.paths,output_dir=self.root/'legacy-dispatch')
         self.act(group,adapter=FakeOutlook())
         with self.assertRaisesRegex(ValueError,'Zielnachreichungs-Versand'):
-            dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[batch['packages'][0]['id']],
+            dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[ids[0]],
                 template_paths=self.paths,sender_email='hr@example.invalid',adapter=FakeOutlook())
 
     def test_shared_lock_prevents_other_process_outlook_entry(self):

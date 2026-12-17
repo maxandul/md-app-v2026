@@ -79,8 +79,9 @@ class PartConsumersTest(unittest.TestCase):
 
     def test_regular_package_accepts_manager_without_original_case(self):
         self.assign('outlook')
-        _,result=word_dispatch.prepare_word_batch(self.db,cycle_id=self.cycle_id,manager_pns=['111114'],template_paths=self.paths,output_dir=self.root/'dispatch')
-        package=result['packages'][0]
+        from tests import dispatch_packages
+        _,ids=dispatch_packages.prepare(self.db,self.cycle_id,manager_pns=['111114'],template_paths=self.paths,output_dir=self.root/'dispatch')
+        package={'id':ids[0],'manifest':json.loads(self.db.execute('SELECT manifest_json FROM word_dispatch_packages WHERE id=?',(ids[0],)).fetchone()[0])}
         self.assertEqual([d['kind'] for d in package['manifest']['documents']],['outlook'])
         fake=FakeOutlook()
         result=word_dispatch.dispatch_word_packages(self.db,cycle_id=self.cycle_id,package_ids=[package['id']],template_paths=self.paths,sender_email='hr@example.invalid',adapter=fake)

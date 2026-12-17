@@ -20,10 +20,7 @@ from webapp.services.word_pdf import parse_word_pdf_text
 from webapp.services.word_feedback import is_feedback as is_word_feedback
 from .mail_content import attachment_role
 from . import mail_scans, mail_forwards
-from webapp.services.feedback import (
-    create_feedback_bundles_for_message,
-    import_feedback_pdf,
-)
+from webapp.services.feedback import import_feedback_pdf
 
 
 STATUS_LABELS = {

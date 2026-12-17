@@ -316,23 +316,3 @@ def resolve_reminder(connection,reminder_id,*,outcome,reason,checked,user_id=Non
             raise ValueError('Dieser Erinnerungsvorgang wurde bereits geklärt.')
         connection.execute('INSERT INTO hr_reminder_resolutions VALUES (?,?,?,?,?)',(reminder_id,outcome,reason.strip(),user_id,stamp()))
         if outcome=='sent_confirmed':connection.execute("UPDATE reminders SET status='sent_confirmed',updated_at=? WHERE id=?",(stamp(),reminder_id))
-
-
-def confirm_reminder_sent(
-    connection: sqlite3.Connection, *, reminder_id: int,
-    confirmed_at: datetime | None = None,
-) -> sqlite3.Row:
-    reminder = connection.execute(
-        "SELECT * FROM reminders WHERE id = ?", (reminder_id,)
-    ).fetchone()
-    if not reminder:
-        raise LookupError("Erinnerung nicht gefunden.")
-    if reminder["status"] != "draft_created" or not reminder["encryption_flag_verified"]:
-        raise ValueError("Nur ein geprüfter Outlook-Entwurf kann als versendet bestätigt werden.")
-    timestamp = (confirmed_at or datetime.now().astimezone()).isoformat(timespec="seconds")
-    connection.execute(
-        "UPDATE reminders SET status = 'sent_confirmed', updated_at = ? WHERE id = ?",
-        (timestamp, reminder_id),
-    )
-    connection.commit()
-    return connection.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()

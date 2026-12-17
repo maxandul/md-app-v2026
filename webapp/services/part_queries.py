@@ -46,38 +46,3 @@ def listing(connection,*,q='',manager='',kind='',state='open',year=None,org_unit
         decorate(connection, row)
     enrich(connection, rows)
     return {'rows':rows,'total':total,'page':page,'pages':pages,'page_size':page_size}
-
-
-def managers(connection,cycle_id):
-    rows = [dict(r) for r in connection.execute('''WITH cases AS (
-        SELECT manager_pn,case_id,COUNT(*) AS parts,
-          SUM(status NOT IN ('complete','waived')) AS open_parts,SUM(status='received') AS received
-        FROM hr_resolved_obligations WHERE cycle_id=? AND active=1 AND required=1
-          AND document_kind IN ('review','outlook') AND event_status<>'cancelled' GROUP BY manager_pn,case_id
-    ), summary AS (
-        SELECT manager_pn,COUNT(*) AS case_count,SUM(parts) AS part_count,SUM(open_parts=0) AS done_count,
-          SUM(received>0 AND open_parts>0) AS progress_count FROM cases GROUP BY manager_pn
-    ), scope AS (
-        SELECT manager_pn FROM summary UNION SELECT manager_pn FROM package_events WHERE cycle_id=?
-        UNION SELECT manager_pn FROM word_dispatch_packages WHERE cycle_id=?
-        UNION SELECT manager_pn FROM official_documents WHERE cycle_id=?
-    ) SELECT s.manager_pn,COALESCE(m.first_name||' '||m.last_name,'PN '||s.manager_pn) AS manager_name,
-      m.email AS manager_email,COALESCE(c.case_count,0) AS case_count,COALESCE(c.part_count,0) AS part_count,
-      COALESCE(c.done_count,0) AS done_count,COALESCE(c.progress_count,0) AS progress_count,
-      (SELECT MAX(created_at) FROM package_events WHERE cycle_id=? AND manager_pn=s.manager_pn AND direction='versand') AS sent_at,
-      (SELECT MAX(received_at) FROM official_documents WHERE cycle_id=? AND manager_pn=s.manager_pn) AS returned_at,
-      (SELECT COUNT(*) FROM official_documents WHERE cycle_id=? AND manager_pn=s.manager_pn AND is_current=1 AND variant='digital' AND signature_checked=0) AS signature_check_count,
-      (SELECT COUNT(*) FROM official_documents WHERE cycle_id=? AND manager_pn=s.manager_pn AND is_current=1 AND handoff_status='waiting_scan') AS scan_pending_count
-    FROM scope s LEFT JOIN summary c ON c.manager_pn=s.manager_pn LEFT JOIN employees m ON m.pn=s.manager_pn
-    ORDER BY manager_name,s.manager_pn''',(cycle_id,)*8)]
-    from .return_review import available
-    if available(connection):
-        counts={r['manager_pn']:r for r in connection.execute('''SELECT manager_pn,
-            0 AS signature_check_count,
-            SUM(scan_missing) AS scan_pending_count
-            FROM hr_return_status WHERE cycle_id=? AND is_current=1 GROUP BY manager_pn''',(cycle_id,))}
-        for row in rows:
-            counts_for_manager=counts.get(row['manager_pn'])
-            for key in ('signature_check_count','scan_pending_count'):
-                row[key]=counts_for_manager[key] if counts_for_manager else 0
-    return rows

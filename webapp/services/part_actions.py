@@ -197,15 +197,3 @@ def execute(connection, key, *, owner, sender_email='', user_id=None, today=None
     with connection:
         connection.execute("UPDATE hr_part_action_previews SET status='complete',result_json=? WHERE id=?", (packed(result), key))
     return result
-
-
-def select_exact(connection,*,owner,ids,filters):
-    """Freeze a server-reviewed selection independent of table pagination."""
-    with connection:
-        connection.execute('BEGIN IMMEDIATE')
-        selected=sorted(set(int(i) for i in ids))
-        allowed=set(part_queries.selection_ids(connection,**filters))
-        if not selected or not set(selected)<=allowed:raise ValueError('Die Gesprächsteile haben sich geändert. Übersicht erneut prüfen.')
-        key=secrets.token_urlsafe(24)
-        connection.execute('INSERT INTO hr_part_selections VALUES (?,?,?,?,?,?)',(key,owner,packed(filter_basis(filters)),packed(selected),1,int(time.time())))
-    return selection(connection,key,owner)

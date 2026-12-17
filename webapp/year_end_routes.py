@@ -103,16 +103,3 @@ def resolve(bundle_id):
         service.resolve(db,bundle_id,outcome=request.form.get('outcome',''),reason=request.form.get('reason',''),checked=request.form.get('checked')=='yes',user_id=actor())
     except (BadSignature,ValueError,KeyError,TypeError,OSError) as exc:flash(str(exc),'error')
     return redirect(url_for('year_end.action',action_id=row['action_id']))
-
-
-@bp.post('/<int:cycle_id>/erinnerung')
-def reminder(cycle_id):
-    from .services import part_actions
-    from .part_routes import selection_owner
-    try:
-        saved=proof('reminder',cycle_id)
-        chosen=part_actions.select_exact(get_db(),owner=selection_owner(),ids=saved['ids'],filters=dict(cycle_id=cycle_id,state='open'))
-        key=part_actions.preview(get_db(),owner=selection_owner(),selection_id=chosen['id'],revision=chosen['revision'],action='reminder',sender_email=current_app.config['HR_MAILBOX_EMAIL'])
-        return redirect(url_for('parts.action_preview',key=key,back=saved['back']))
-    except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc),'error')
-    return redirect(url_for('year_end.overview',cycle_id=cycle_id))

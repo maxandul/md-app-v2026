@@ -11,7 +11,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
@@ -159,105 +158,6 @@ def _cover_page(*, manager_name: str, manager_pn: str, review_year: int, count: 
     document.save()
     target.seek(0)
     return target
-
-
-def create_feedback_bundles_for_message(
-    connection: sqlite3.Connection,
-    *,
-    message_id: int,
-    handoff_dir: Path,
-    created_at: str,
-) -> list[dict[str, Any]]:
-    """Erstellt je Führungskraft ein Sammel-PDF aus einer eingegangenen Mail."""
-    groups = connection.execute(
-        """
-        SELECT fs.cycle_id, fs.manager_pn, c.review_year,
-               COALESCE(NULLIF(TRIM(m.first_name || ' ' || m.last_name), ''), fs.manager_pn) AS manager_name,
-               COALESCE(m.first_name, '') AS manager_first_name,
-               COALESCE(m.last_name, '') AS manager_last_name,
-               COUNT(*) AS submission_count
-        FROM feedback_submissions fs
-        JOIN cycles c ON c.id = fs.cycle_id
-        LEFT JOIN employees m ON m.pn = fs.manager_pn
-        WHERE fs.source_message_id = ? AND fs.bundle_id IS NULL
-        GROUP BY fs.cycle_id, fs.manager_pn, c.review_year, m.first_name, m.last_name
-        """,
-        (message_id,),
-    ).fetchall()
-    results: list[dict[str, Any]] = []
-    handoff_dir.mkdir(parents=True, exist_ok=True)
-    for group in groups:
-        submissions = connection.execute(
-            """
-            SELECT * FROM feedback_submissions
-            WHERE source_message_id = ? AND cycle_id = ? AND manager_pn = ?
-              AND bundle_id IS NULL
-            ORDER BY id
-            """,
-            (message_id, group["cycle_id"], group["manager_pn"]),
-        ).fetchall()
-        prior_count = connection.execute(
-            """
-            SELECT COUNT(*) AS count FROM feedback_bundles
-            WHERE cycle_id = ? AND manager_pn = ?
-            """,
-            (group["cycle_id"], group["manager_pn"]),
-        ).fetchone()["count"]
-        suffix = "" if prior_count == 0 else f"_Nachtrag_{prior_count + 1}"
-        filename = (
-            f"Feedback_{group['review_year']}_"
-            f"{_filename_part(group['manager_last_name'])}_"
-            f"{_filename_part(group['manager_first_name'])}_"
-            f"{suffix.lstrip('_') + '_' if suffix else ''}{_filename_part(group['manager_pn'])}.pdf"
-        )
-        destination = handoff_dir / filename
-        if destination.exists():
-            raise ValueError(f"Im Roboter-Input existiert bereits «{filename}».")
-
-        writer = PdfWriter()
-        cover = _cover_page(
-            manager_name=group["manager_name"], manager_pn=group["manager_pn"],
-            review_year=group["review_year"], count=len(submissions),
-        )
-        for page in PdfReader(cover).pages:
-            writer.add_page(page)
-        for submission in submissions:
-            for page in PdfReader(submission["stored_path"]).pages:
-                writer.add_page(page)
-        with destination.open("wb") as output:
-            writer.write(output)
-        digest = file_sha256(destination)
-        try:
-            cursor = connection.execute(
-                """
-                INSERT INTO feedback_bundles (
-                    cycle_id, manager_pn, source_message_id, filename, stored_path,
-                    sha256, submission_count, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    group["cycle_id"], group["manager_pn"], message_id, filename,
-                    str(destination), digest, len(submissions), created_at,
-                ),
-            )
-            bundle_id = int(cursor.lastrowid)
-            connection.executemany(
-                "UPDATE feedback_submissions SET bundle_id = ? WHERE id = ?",
-                [(bundle_id, row["id"]) for row in submissions],
-            )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            destination.unlink(missing_ok=True)
-            raise
-        results.append({
-            "bundle_id": bundle_id,
-            "cycle_id": group["cycle_id"],
-            "manager_pn": group["manager_pn"],
-            "filename": filename,
-            "submission_count": len(submissions),
-        })
-    return results
 
 
 def feedback_overview(

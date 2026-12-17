@@ -37,7 +37,6 @@ from webapp.services.mail_intake import (
 from webapp.services.legacy_forms import import_legacy_forms, scan_legacy_forms
 from webapp.services.deadlines import extend_deadlines
 from webapp.services.reminders import (
-    confirm_reminder_sent,
     create_reminder_drafts,
     reminder_candidates,
 )
@@ -863,8 +862,6 @@ class WebAppIntegrationTest(unittest.TestCase):
                     adapter=adapter,
                     today=date(2026, 3, 1),
                 )
-            confirmed = confirm_reminder_sent(connection, reminder_id=reminder["id"])
-            self.assertEqual(confirmed["status"], "sent_confirmed")
 
     def test_dialog_page_offers_deadlines_and_links_reminders(self) -> None:
         cycle_id = self._prepare_cycle()

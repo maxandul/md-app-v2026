@@ -230,22 +230,17 @@ class ReturnReviewTest(unittest.TestCase):
         self.assertFalse([t for t in tasks if 'Unterschrift' in t['title']])
 
     def test_existing_overviews_use_new_signature_and_delivery_status(self):
-        from webapp.services.part_queries import managers
         from webapp.services.hr_workflow import closure_summary
-        from webapp.services.documents import case_document_overview
         doc,_=self.imported()
         state=returns.view(self.db,doc);cycle_id=state['cycle_id'];manager=state['part']['manager_pn']
-        def counts():return next(r for r in managers(self.db,cycle_id) if r['manager_pn']==manager)
-        self.assertEqual(counts()['scan_pending_count'],1)
-        self.assertEqual(counts()['signature_check_count'],0)
+        def scans_pending():return self.db.execute('''SELECT COALESCE(SUM(scan_missing),0) FROM hr_return_status
+            WHERE cycle_id=? AND manager_pn=? AND is_current=1''',(cycle_id,manager)).fetchone()[0]
+        self.assertEqual(scans_pending(),1)
         self.attach(doc)
-        self.assertEqual(counts()['scan_pending_count'],0)
-        self.assertEqual(counts()['signature_check_count'],0)
+        self.assertEqual(scans_pending(),0)
         self.publish(doc)
         self.assertEqual(closure_summary(self.db,cycle_id)['Offene Dossierübergaben'],0)
-        case=next(c for c in case_document_overview(self.db,cycle_id=cycle_id,manager_pn=manager) if c['case_id']==self.case_id)
-        review=next(d for d in case['document_states'] if d['kind']=='review')
-        self.assertEqual(review['key'],'staged');self.assertEqual(review['return_document_id'],doc)
+        self.assertTrue(returns.view(self.db,doc,include_history=False)['complete'])
 
     def test_migration_preserves_existing_scan_and_does_not_invent_reviewer(self):
         import webapp.migrations as migrations

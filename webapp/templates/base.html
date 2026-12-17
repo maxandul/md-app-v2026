@@ -17,8 +17,12 @@
       </div>
       <div class="header-actions">
         <p class="environment">Geschützte HR-Arbeitsumgebung</p>
+        {% if config.HR_GOAL_WORKFLOW and (g.user or config.AUTH_DISABLED) %}
+          <form class="inline-form" action="{{ url_for('hr.search') }}" method="get" role="search"><label for="person-search">Person suchen</label><input id="person-search" type="search" name="q" placeholder="Name oder Personalnummer"><button class="button" type="submit">Suchen</button></form>
+        {% endif %}
         {% if g.user %}
           <span class="user-chip">{{ g.user.email }}</span>
+          <a href="{{ url_for('auth.change_password') }}">Passwort ändern</a>
           <form action="{{ url_for('auth.logout') }}" method="post"><button class="link-button" type="submit">Abmelden</button></form>
         {% endif %}
       </div>
@@ -51,7 +55,7 @@
   </header>
 
   <div class="app-shell page-layout">
-  <main id="main-content"{% if active_nav in ['start','data'] %} data-chapters="off"{% endif %}>
+  <main id="main-content"{% if active_nav in ['start','cycle','data'] %} data-chapters="off"{% endif %}>
     {% if (g.user or config.AUTH_DISABLED) and config.get('DOSSIER_HANDOFF_STARTUP_ERROR') %}
     <div class="message message--error" role="status"><strong>Roboterablage beim Start nicht erreichbar.</strong>
       Du kannst in der App weiterarbeiten. Prüfe die Verbindung zum Laufwerk und starte die App danach erneut.

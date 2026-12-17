@@ -96,6 +96,8 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     from .auth import bp as auth_bp, load_logged_in_user
     from .routes import bp
 
+    from . import navigation
+    app.jinja_env.globals.update(nav_areas=navigation.AREAS, nav_area=navigation.area)
     app.before_request(load_logged_in_user)
     app.register_blueprint(auth_bp)
     app.register_blueprint(bp)

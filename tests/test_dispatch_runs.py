@@ -134,8 +134,10 @@ class PageTest(RunFixture):
         response = self.client.get('/arbeit/versandetappen')
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.location.endswith(self.url))
+        # «Versand» is step 3 of the cycle page, one click from the menu.
         start = self.client.get('/start').get_data(as_text=True)
-        self.assertIn('href="/arbeit/versandetappen"', start)
+        self.assertIn('href="/durchlauf"', start)
+        self.assertIn(f'href="{self.url}"', self.client.get('/durchlauf').get_data(as_text=True))
         plan = self.client.get('/durchlauf', query_string={'cycle_id': self.cycle_id})
         self.assertIn(f'href="{self.url}"', plan.get_data(as_text=True))
         manager = self.client.get(f'/cycles/{self.cycle_id}/managers/111116').get_data(as_text=True)

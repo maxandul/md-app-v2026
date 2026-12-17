@@ -30,7 +30,7 @@ def token(kind,id,**values):
     return sign().dumps(dict(kind=kind,id=id,owner=session['feedback_owner'],nonce=secrets.token_urlsafe(24),**values))
 
 
-def render(name,**values):return render_template(name,csrf_token=session['goal_csrf'],date_label=date_label,active_nav='feedback',**values)
+def render(name,**values):return render_template(name,csrf_token=session['goal_csrf'],date_label=date_label,active_nav='year_end',**values)
 
 
 @bp.get('')

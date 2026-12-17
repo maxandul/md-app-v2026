@@ -40,7 +40,7 @@ class ConsolidationTest(unittest.TestCase):
         self.assertEqual(parse_qs(urlsplit(response.location).query)['state'],['waiting'])
         page=self.client.get('/arbeit?q=keine-passende-Person')
         self.assertIn('Keine passenden Aufgaben',page.text)
-        self.assertIn('Gespräche',page.text);self.assertIn('Daten &amp; Auswertung',page.text)
+        self.assertIn('>Durchlauf</a>',page.text);self.assertIn('>Auswertung und Export</a>',page.text)
 
     def test_part_views_use_separate_managers_and_keep_feedback_scope(self):
         self.assign('outlook')
@@ -203,7 +203,7 @@ class ConsolidationTest(unittest.TestCase):
     def test_task_start_links_and_name_based_manager_filter(self):
         page=self.client.get('/start')
         self.assertIn('<h1>Heute</h1>',page.text)
-        self.assertIn('Alte Ziele übernehmen',page.text)
+        self.assertNotIn('Weitere Aufgaben',page.text)
         self.assertIn('data-chapters="off"',page.text)
         self.assertNotIn('aria-label="Arbeitsbereiche"',page.text)
         manager=self.db.execute("SELECT first_name,last_name FROM employees WHERE pn='111116'").fetchone()

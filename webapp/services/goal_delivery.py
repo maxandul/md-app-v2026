@@ -52,6 +52,14 @@ def prepare(connection,output_ids,template_paths,*,user_id=None):
         raise
 
 
+# Updated reviews whose dispatch is not finished: the default view of the page «Aktualisierte Rückblicke».
+OPEN_WHERE="WHERE status NOT IN ('sent_confirmed','cancelled')"
+
+
+def open_count(connection):
+    return connection.execute('SELECT COUNT(*) FROM hr_goal_dispatches '+OPEN_WHERE).fetchone()[0]
+
+
 def get(connection,dispatch_id):
     row=connection.execute('SELECT * FROM hr_goal_dispatches WHERE id=?',(dispatch_id,)).fetchone()
     if not row:

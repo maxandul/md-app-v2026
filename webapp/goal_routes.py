@@ -418,7 +418,7 @@ def download_output(output_id):
 @bp.get('/versand')
 def dispatches():
     page=max(1,request.args.get('page',1,type=int));state=request.args.get('state','open')
-    where="WHERE status NOT IN ('sent_confirmed','cancelled')" if state=='open' else ''
+    where=delivery.OPEN_WHERE if state=='open' else ''
     total=get_db().execute('SELECT COUNT(*) FROM hr_goal_dispatches '+where).fetchone()[0]
     rows=get_db().execute("SELECT d.*,m.first_name||' '||m.last_name AS manager_name FROM hr_goal_dispatches d LEFT JOIN employees m ON m.pn=d.manager_pn "+where+' ORDER BY d.id DESC LIMIT 25 OFFSET ?',((page-1)*25,)).fetchall()
     return render('goal_work/dispatches.html',rows=rows,total=total,page=page,state=state)

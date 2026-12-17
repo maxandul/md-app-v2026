@@ -229,10 +229,14 @@ def logout():
 @bp.route("/password-change", methods=("GET", "POST"))
 @login_required
 def change_password():
+    # A temporary password was just used to sign in; a change of one's own accord asks for the current one.
+    forced = bool(g.user is None or g.user["password_temporary"])
     if request.method == "POST":
         password = request.form.get("password", "")
         confirmation = request.form.get("confirmation", "")
-        if len(password) < 12:
+        if not forced and not verify_password(request.form.get("current", ""), g.user["password_hash"]):
+            flash("Das bisherige Passwort stimmt nicht.", "error")
+        elif len(password) < 12:
             flash("Das neue Passwort muss mindestens 12 Zeichen lang sein.", "error")
         elif password != confirmation:
             flash("Die beiden Passwörter stimmen nicht überein.", "error")
@@ -246,7 +250,7 @@ def change_password():
             audit("password_changed", "app_user", str(g.user["id"]))
             flash("Das Passwort wurde geändert.", "success")
             return redirect(url_for("main.dashboard"))
-    return render_template("auth/password_change.html")
+    return render_template("auth/password_change.html", forced=forced)
 
 
 @bp.route("/users", methods=("GET", "POST"))

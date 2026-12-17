@@ -20,11 +20,11 @@ Tests, die auch automatisch auf GitHub laufen.
 4. Ein Administrationskonto anlegen. Die App erstellt Datenbank und lokale Ablage unter `instance`.
 5. Die Beispiele aus `config` als `instance/organisation.json` und `instance/word_config.json` einrichten.
 6. In der Word-Konfiguration die eigenen Vorlagen für Rückblick, Ausblick und Probezeit hinterlegen. Reflexion und Feedback werden mitgeliefert und können ebenfalls konfiguriert werden.
-7. Unter **Stammdaten** den SAP-Export hochladen, Vorschau und Konflikte prüfen, die ausgewählten Daten übernehmen und den Durchlauf eröffnen.
+7. Unter **Durchlauf** im Schritt «Stammdaten» den SAP-Export hochladen und danach den Durchlauf eröffnen.
 
 Konfiguration der HR-Absenderadresse, Outlook-Postfach und Dossierpfad mit der
 bestehenden Umgebung abstimmen. Relative Vorlagenpfade beziehen sich auf die
-Word-Konfigurationsdatei. Unter **Hilfe → Einrichtung** zeigt die App fehlende
+Word-Konfigurationsdatei. Unter **Einrichtung** zeigt die App fehlende
 Voraussetzungen. Fehlermeldungen bei der Installation im Konsolenfenster lesen;
 bei Bedarf den vorgesehenen Proxy über `MD_PIP_PROXY` setzen.
 

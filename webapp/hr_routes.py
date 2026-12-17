@@ -90,12 +90,21 @@ def work():
 @bp.get('/mitarbeitende')
 def people():
     args=filters('q','org_unit');args['state']=request.args.get('state','open')
-    return render('hr/directory.html',views.people(get_db(),**args),active_nav='people',filters=args,mode='people',title='Mitarbeitende')
+    return render('hr/directory.html',views.people(get_db(),**args),active_nav='people',filters=args,mode='people',title='Personen')
+
+@bp.get('/suche')
+def search():
+    """The search in the header: one person opens directly, several or none show the list."""
+    args=filters('q','org_unit');args['state']=request.args.get('state','all')
+    if not args['q']:return redirect(url_for('hr.people'))
+    data=views.people(get_db(),**args)
+    if data['total']==1:return redirect(url_for('hr.person',pn=data['rows'][0]['person_number']))
+    return render('hr/directory.html',data,active_nav='people',filters=args,mode='people',title='Personen',searched=True)
 
 @bp.get('/fuehrungskraefte')
 def managers():
     args=filters('q');args['state']=request.args.get('state','open')
-    return render('hr/directory.html',views.managers(get_db(),**args),active_nav='managers',filters=args,mode='managers',title='Führungskräfte')
+    return render('hr/directory.html',views.managers(get_db(),**args),active_nav='managers',filters=args,mode='managers',title='Personen')
 
 def part_list(person='',manager=''):
     args=year_filter(filters('kind','org_unit'));args['state']=request.args.get('state','open')
@@ -131,7 +140,7 @@ def handoffs():
 @bp.route('/durchlauf',methods=['GET','POST'])
 def cycle_plan():
     from datetime import date
-    from .services import planning_views, sap_overview
+    from .services import planning_views
     from .services.cycles import create_cycle
     from .services.intake_views import date_label
     from .auth import audit
@@ -158,12 +167,22 @@ def cycle_plan():
     cycle=next((c for c in cycles if c['id']==requested),None) if requested else next((c for c in cycles if c['status']!='abgeschlossen'),cycles[0] if cycles else None)
     if requested and not cycle:abort(404)
     if request.args.get('new')=='yes':cycle=None
-    from .services import cycle_additions as proposals, dispatch_summary
-    dispatch=dispatch_summary.for_cycle(db,cycle)
+    from .services import cycle_additions as proposals, dispatch_summary, today
+    # The numbers of «Heute», computed once: the cycle page shows the same, never its own.
+    state=today.overview(db,template_paths=current_app.config['WORD_TEMPLATE_PATHS'])
+    current=state['facts']['dispatch']
+    dispatch=current if cycle and current and current['cycle_id']==cycle['id'] else dispatch_summary.for_cycle(db,cycle)
     additions=proposals.proposal(db,cycle['id']) if dispatch and dispatch['after_first'] else []
-    return render_template('hr/cycle_plan.html',active_nav='start',cycle=cycle,cycles=cycles,latest_import=imports,
-        counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=sap_overview.counts(db),
-        dispatch=dispatch,additions=additions,
+    shown={item['key']:item['count'] for block in state['blocks'] for item in block['lines']}
+    def count(*keys):return sum(shown.get(key,0) for key in keys)
+    key=cycle['id'] if cycle else None
+    returns=dict(decide=count('exceptions','pdf','unevaluated'),waiting=count('parts'),requested=count('requested'),
+        ready=count('accepted','clarified'),remind=count(f'reminders:{key}'))
+    sap=dict(ready=count(f'sap_ready:{key}'),attention=count(f'sap_attention:{key}'))
+    return render_template('hr/cycle_plan.html',active_nav='cycle',cycle=cycle,cycles=cycles,latest_import=imports,
+        counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=state['facts']['master_data'],
+        dispatch=dispatch,additions=additions,returns=returns,sap=sap,
+        ready_text=dispatch_summary.ready_text,held_text=dispatch_summary.held_text,
         now_year=request.args.get('year',date.today().year,type=int),date_label=date_label)
 
 @bp.post('/durchlauf/<int:cycle_id>/neue-personen')

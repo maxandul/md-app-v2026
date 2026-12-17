@@ -4,7 +4,8 @@ Every number is taken from the function or query of the page its line links to
 (``hr_views.task_counts`` for /arbeit, ``return_overview.group_of`` for the
 intake page, ``sap_overview.counts`` for the comparison page, ``inspect_sap_upload``
 for the SAP export page, the reminder query for the reminder page,
-``dispatch_summary`` for the page «Versand» and the cycle page). Nothing is
+``dispatch_summary`` for the page «Versand» and the cycle page, ``goal_delivery.open_count``
+for the updated reviews). The cycle page takes its numbers from here. Nothing is
 stored; the facts live for one request.
 """
 from datetime import date
@@ -20,7 +21,7 @@ DECIDE_KINDS = (
     ('Rücklauf', ('Rücklauf: Ablage im Personaldossier oder Nachweis klären',
                   'Rückläufe: Ablage im Personaldossier oder Nachweis klären')),
     ('Postfach', ('Mailanliegen im Postfach prüfen', 'Mailanliegen im Postfach prüfen')),
-    ('Ziele', ('Ziel-Aufgabe bearbeiten', 'Ziel-Aufgaben bearbeiten')),
+    ('Ziele', ('Ausblick mit Vorjahreszielen bearbeiten', 'Ausblicke mit Vorjahreszielen bearbeiten')),
     ('Versand', None),
     ('Gesprächsteil', ('Ausblick nach der Probezeit entscheiden', 'Ausblicke nach der Probezeit entscheiden')),
     ('Feedback', ('Feedbacksammlung bündeln oder Übergabe fortsetzen',
@@ -167,7 +168,10 @@ def overview(db, *, template_paths=None, today=None) -> dict:
             decide += dispatch['decide']
         else:
             decide.append(line('open:' + kind, task(kind, 'open'), texts, 'hr.work', state='open', kind=kind))
-    from . import reminder_batches
+    from . import goal_delivery, reminder_batches
+    decide.append(line('goal_dispatches', goal_delivery.open_count(db),
+                       ('Mail mit aktualisierten Rückblicken versenden', 'Mails mit aktualisierten Rückblicken versenden'),
+                       'goal_work.dispatches'))
     decide.append(line('reminders_unclear', len(reminder_batches.unclear(db)),
                        ('Erinnerung mit unklarem Sendestand klären', 'Erinnerungen mit unklarem Sendestand klären'),
                        'reminder_batches.index', _anchor='unklar'))

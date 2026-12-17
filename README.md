@@ -29,14 +29,15 @@ Die PDF-Automatik bleibt standardmässig aus; HR bestätigt die ausgelesenen Dat
 
 ## Arbeitsablauf
 
-- SAP-Export unter **Stammdaten** zunächst in der Vorschau prüfen und ausgewählte Änderungen übernehmen.
+- Menü: **Heute**, **Durchlauf**, **Eingänge**, **Personen**, **Auswertung und Export**; die Suche in der Kopfzeile findet Personen nach Name oder Personalnummer.
+- SAP-Export unter **Durchlauf → Stammdaten** hochladen; Eindeutiges wird übernommen.
 - Im SAP-Abgleich lassen sich alle passenden Einträge eines Exports über sämtliche Seiten auswählen. Die gemeinsame Prüfung erlaubt danach einzelne Ausschlüsse oder «Alles abwählen»; bereits übernommene Einträge und Konflikte bleiben ausgenommen.
 - Durchläufe und unterjährige Dialoge planen; Verantwortung, Zeitraum und Formular-OE je Gesprächsteil festlegen.
 - Vorjahresziele direkt prüfen und versionieren; passende Rückblicke erzeugen und den Versand nachhalten.
 - Personalisierte Word-Dateien als Pakete bereitstellen; Outlook-Entwurf und tatsächlichen Versand getrennt dokumentieren.
 - Eingehende PDFs am Original prüfen, zuordnen und übernehmen. Beim regulären Rückblick sind Zeitraum (innerhalb Jahr und Anstellung) und Gesamtbeurteilung Pflichtinhalte; leere Zusatzfelder und kurze oder leere Prüfnotizen sind zulässig. Ein fehlendes Gesprächsdatum wird mit dem Tagesdatum ergänzt. Erforderliche Unterschriften getrennt bestätigen.
 - Feedback je Führungskraft und Jahr sammeln; Dossierbereitstellung und SAP-Export getrennt nachhalten.
-- Offene Aufgaben über alle Jahre in **Arbeit**, **Mitarbeitende** und **Führungskräfte** bearbeiten.
+- Offene Aufgaben über alle Jahre unter **Heute** und **Personen** bearbeiten.
 
 Die bisherige HTML-Arbeitsmappe mit START-/Update-Dateien, Demo und Generator ist
 entfernt. Erhalten bleiben benötigte Word-/PDF-Importformate, Vorjahresziele,

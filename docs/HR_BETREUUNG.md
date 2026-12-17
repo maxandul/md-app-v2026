@@ -37,12 +37,9 @@ Dateiablage `instance`, nicht auf einen Ordner im Projektverzeichnis.
 
 ## Welche Arbeit ist als Nächstes nötig?
 
-**Arbeitsliste** zeigt alle ermittelten Aufgaben des gewählten Durchlaufs. PDF-Eingang,
-Postfachprüfung und Ereignisse ohne Durchlauf gelten durchlaufübergreifend.
-Aufgaben lassen sich nach Art und Text filtern. Das Cockpit zeigt zusätzlich
-ungeprüfte PDFs und offene Unterschriftenprüfungen. Menüwechsel behalten den
-gewählten Durchlauf bei; dessen Jahreszahlen immer mit dem bearbeiteten Dokument
-vergleichen.
+**Heute** zeigt, was zu entscheiden ist, worauf wir warten und was bereit ist.
+**Durchlauf** zeigt fünf Schritte mit Stand und Hauptaktion: Stammdaten, Gespräche
+planen, Versenden, Rückläufe, SAP und Abschluss.
 
 Unter Stammdaten einen vollständigen freigegebenen SAP-Export importieren. Eine
 Teilliste kann fehlende Zuordnungen in offenen Durchläufen deaktivieren. Konflikte
@@ -52,7 +49,7 @@ Führungslinien und Fristen prüfen. Phasenwechsel lösen keinen Versand aus.
 
 ## Rückblick Probezeit ergänzen
 
-Öffne unter **Mitarbeitende** die Person und wähle beim offenen Ausblick
+Öffne unter **Personen** (oder über die Suche in der Kopfzeile) die Person und wähle beim offenen Ausblick
 **Rückblick Probezeit ergänzen**. Die App schlägt Eintritt und Probezeitende der
 gewählten Anstellung als Zeitraum vor. Prüfe die Daten, die zuständige Führungskraft
 und die Rücklauffrist. Der bisherige Ausblick bleibt als eigener Auftrag bestehen.

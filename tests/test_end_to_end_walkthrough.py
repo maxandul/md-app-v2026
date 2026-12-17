@@ -286,6 +286,15 @@ class WalkthroughBrowser:
     def open(self, url):
         return self._load(self._request('GET', url))
 
+    def click(self, link_text):
+        """Follow the first link whose visible text is exactly the given text, as a person would."""
+        for attributes, inner in re.findall(r'<a\b([^>]*)>(.*?)</a>', self.page.html, re.S):
+            label = ' '.join(html.unescape(re.sub(r'<[^>]+>', ' ', inner)).split())
+            href = re.search(r'href="([^"]*)"', attributes)
+            if label == link_text and href:
+                return self.open(urljoin(self.page.url, html.unescape(href.group(1))))
+        self.fail(f'no link labelled "{link_text}" on the page')
+
     def find_form(self, button_text):
         """Return the form and button whose visible label contains the text."""
         for form in self.page.forms:
@@ -459,7 +468,8 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         browser.expect(page.path == '/start', 'after the setup the signed-in start page must open')
 
         browser.step = '2 upload SAP export and apply master data'
-        browser.open('/stammdaten/abgleich')
+        browser.click('Durchlauf')
+        browser.click('Stammdaten-Abgleich')
         # The first import of a clear export is taken over by the upload itself.
         page = browser.submit('Hochladen und Eindeutiges übernehmen', files={
             'sap_file': [('SAP-Testexport.xlsx', sap_export_bytes())],
@@ -471,8 +481,8 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         browser.expect(employee_count == 7, f'expected 7 people after the import, found {employee_count}')
 
         browser.step = '3 create the cycle for the review year'
-        browser.open('/durchlauf')
-        page = browser.submit('Gesprächsaufträge für den Durchlauf anlegen',
+        browser.click('Durchlauf')
+        page = browser.submit('Durchlauf eröffnen',
                               fill={'review_year': str(REVIEW_YEAR)})
         browser.expect(page.path == '/durchlauf', 'creating the cycle must return to the cycle page')
         cycles = self.query('SELECT id FROM cycles WHERE review_year=?', (REVIEW_YEAR,))
@@ -480,11 +490,12 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         cycle_id = cycles[0]['id']
         case_count = self.scalar('SELECT COUNT(*) FROM dialog_cases WHERE cycle_id=?', (cycle_id,))
         browser.expect(case_count == 5, f'expected 5 cases in the cycle, found {case_count}')
-        browser.expect('5 aktive Gesprächsaufträge · 10 erforderliche Gesprächsteile' in browser.text(),
-                       'the cycle page must report 5 cases with 10 required parts')
+        browser.expect('5 Gespräche · 10 Rückblicke und Ausblicke, davon 10 offen' in browser.text(),
+                       'the cycle page must report 5 conversations with 10 required reviews and outlooks')
 
         browser.step = '4 send everything ready of the cycle as Outlook drafts («Versand»)'
-        browser.open(f'/arbeit/versandetappen/{cycle_id}')
+        page = browser.click('Versand')
+        browser.expect(page.path == f'/arbeit/versandetappen/{cycle_id}', 'step 3 of the cycle page must open «Versand»')
         browser.expect('Bereit: 2 Führungskräfte, 10 Unterlagen' in browser.text(),
                        'the dispatch page must offer both managers with all 10 documents')
         browser.submit('Als Outlook-Entwürfe anlegen')
@@ -510,7 +521,7 @@ class EndToEndWalkthroughTest(unittest.TestCase):
         browser.expect(status == 'sent_confirmed', f'the dispatch must be confirmed, status is "{status}"')
 
         browser.step = '6 upload a returned review PDF and confirm it'
-        browser.open('/ruecklaeufe')
+        browser.click('Eingänge')
         pdf_path = self.root / 'rueckblick.pdf'
         form_pdf(pdf_path, kind='review', rating='Gut', pn=EMPLOYEE_PN, manager=MANAGER_PN,
                  year=REVIEW_YEAR, employee_name='Lena Meier')
@@ -544,7 +555,9 @@ class EndToEndWalkthroughTest(unittest.TestCase):
                        f'the handoff file name must end with the personnel number: {handed_over[0].name}')
 
         browser.step = '8 create the SAP batch'
-        browser.open(f'/abschluss-export/{cycle_id}/sap')
+        browser.click('Durchlauf')
+        page = browser.click('SAP-Datei')
+        browser.expect(page.path == f'/abschluss-export/{cycle_id}/sap', 'step 5 of the cycle page must open the SAP file')
         browser.submit('SAP-Datei mit 1 Rückblick erstellen')
         batches = self.query('SELECT * FROM sap_export_batches WHERE cycle_id=?', (cycle_id,))
         browser.expect(len(batches) == 1, f'expected one SAP batch, found {len(batches)}')

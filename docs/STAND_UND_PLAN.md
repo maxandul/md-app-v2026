@@ -625,7 +625,13 @@ verschiedene Personen, ist die Person nicht eindeutig.
 
 ### Phase 5 – Oberfläche ordnen
 
-- [ ] Navigation nach 3.1, Suche in der Kopfzeile, eine Akte je Person.
+- [x] Scheibe 1: Menü Heute · Durchlauf · Eingänge · Personen · Auswertung und Export, Hilfe und
+      Einrichtung rechts; keine Unternavigation. «Durchlauf» zeigt fünf Schritte mit Stand aus den
+      Zahlen von «Heute» und je einer Hauptaktion. «Heute» ohne «Weitere Aufgaben», dafür eine Zeile
+      für aktualisierte Rückblicke. Suche nach Name oder Personalnummer in der Kopfzeile; ein Treffer
+      öffnet die Person. «Passwort ändern» in der Kopfzeile; wer es von sich aus ändert, gibt das
+      bisherige Passwort ein.
+- [ ] Eine Akte je Person und eine Personenliste.
 - [ ] Abgelöste Seiten entfernen (alte Adressen leiten um), Begriffe und Datumsformat vereinheitlichen.
 - [ ] Einrichtung in der Oberfläche statt in JSON-Dateien.
 
@@ -666,6 +672,17 @@ Entschieden am 13.12.:
    «Scan erforderlich» und die Nachforderung nach der Frist.
 3. Bei einem nicht lesbaren Scan ohne PDF liest HR die Beurteilung am Original ab.
 4. Direktversand je Etappe mit einer Bestätigung.
+
+Entschieden am 17.12.:
+
+1. Hauptmenü: Heute · Durchlauf · Eingänge · Personen · Auswertung und Export. «Versand» ist ein
+   Schritt im Durchlauf; «Gespräche» geht in «Durchlauf» und «Personen» auf.
+2. Vorjahresziele, Feedbacks, aktualisierte Rückblicke und Ablage im Personaldossier sind keine
+   Menüpunkte: eine Zeile auf «Heute», sobald etwas zu tun ist, und ein Link beim Schritt im
+   Durchlauf bzw. unter «Auswertung und Export».
+3. Suche in der Kopfzeile nach Name oder Personalnummer; ein eindeutiger Treffer öffnet die Person.
+4. Einrichtung: Absender, Ordner und Vorlagen ändert nur das Administrationskonto; Stufen der
+   Automatik jedes HR-Konto.
 
 Annahmen, bis sie korrigiert werden:
 

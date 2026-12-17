@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% from 'hr/_filters.html' import search with context %}
 {% block title %}Ablage im Personaldossier · MD{% endblock %}{% block content %}
 <section class="page-head"><h1>Ablage im Personaldossier</h1><p>Ablage im Personaldossier und SAP-Export sind getrennte Schritte. Eine lokale Datei bestätigt keine externe Verarbeitung.</p></section>
-<p><a class="button" href="{{ url_for('main.sap_exports') }}">SAP-Export und Exportverlauf</a> · <a href="{{ url_for('main.dialogs') }}">Durchläufe und Abschlusskontrollen</a></p>
+<p><a class="button" href="{{ url_for('main.sap_exports') }}">SAP-Export und Exportverlauf</a> · <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a></p>
 {{ search(filters,years=true,states={'open':'Ablage offen','done':'Im Personaldossier-Ausgang abgelegt','all':'Alle'}) }}
 {% include 'hr/_pager.html' %}
 <div class="table-wrap"><table><thead><tr><th>Person / Art</th><th>Fassung</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>

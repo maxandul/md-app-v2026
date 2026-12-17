@@ -52,8 +52,8 @@ def task_link(row):
         part=get_db().execute('SELECT case_id,document_kind FROM hr_resolved_obligations WHERE id=?',(key,)).fetchone()
         return url_for('parts.detail',case_id=part['case_id'],kind=part['document_kind'],back=request.full_path)
     if target=='feedback_action':return url_for('year_end.action',action_id=row['record_id'])
-    if target=='feedback':return url_for('main.feedback_collection',cycle_id=row['cycle_id'],manager_pn=row['manager_pn'])
-    if target=='sap_export':return url_for('main.sap_exports',cycle_id=row['cycle_id'])
+    if target=='feedback':return url_for('year_end.feedback',cycle_id=row['cycle_id'],mode='individual',manager_pn=row['manager_pn'])
+    if target=='sap_export':return url_for('export_work.export',cycle_id=row['cycle_id'])
     if target in ('dispatch_ready','dispatch_held'):return url_for('dispatch_stages.index',cycle_id=row['cycle_id'])
     if target=='cycle_additions':return url_for('hr.cycle_plan',cycle_id=row['cycle_id'],_anchor='neue-personen')
     if target=='dispatch':
@@ -154,8 +154,10 @@ def manager(pn):
 
 @bp.get('/arbeit/feedback')
 def feedback():
-    args=year_filter(filters('q','manager'));args['state']=request.args.get('state','all')
-    return render('hr/feedback.html',views.feedback(get_db(),**args),active_nav='feedback',filters=args)
+    """Former list of all feedback collections: the feedbacks of the cycle of ``year`` or the default cycle."""
+    from .year_end_routes import default_cycle
+    cycle_id=default_cycle(get_db(),request.args.get('year',type=int))
+    return redirect(url_for('year_end.feedback',cycle_id=cycle_id) if cycle_id else url_for('hr.cycle_plan'))
 
 @bp.get('/arbeit/uebergaben')
 def handoffs():

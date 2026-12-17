@@ -36,7 +36,7 @@ Die PDF-Automatik bleibt standardmässig aus; HR bestätigt die ausgelesenen Dat
 - Vorjahresziele direkt prüfen und versionieren; passende Rückblicke erzeugen und den Versand nachhalten.
 - Personalisierte Word-Dateien als Pakete bereitstellen; Outlook-Entwurf und tatsächlichen Versand getrennt dokumentieren.
 - Eingehende PDFs am Original prüfen, zuordnen und übernehmen. Beim regulären Rückblick sind Zeitraum (innerhalb Jahr und Anstellung) und Gesamtbeurteilung Pflichtinhalte; leere Zusatzfelder und kurze oder leere Prüfnotizen sind zulässig. Ein fehlendes Gesprächsdatum wird mit dem Tagesdatum ergänzt. Ein Rückblick mit D/E trägt den Vermerk «Scan erforderlich», bis der unterschriebene Scan vorliegt.
-- Feedback je Führungskraft und Jahr sammeln; Dossierbereitstellung und SAP-Export getrennt nachhalten.
+- Feedback je Führungskraft und Jahr sammeln; Ablage im Personaldossier und SAP-Export getrennt nachhalten.
 - Offene Aufgaben über alle Jahre unter **Heute** und **Personen** bearbeiten.
 
 Die bisherige HTML-Arbeitsmappe mit START-/Update-Dateien, Demo und Generator ist

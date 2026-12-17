@@ -65,7 +65,7 @@ class CyclePhaseTest(unittest.TestCase):
                 with self.db:
                     self.db.execute('UPDATE cycles SET status=? WHERE id=?', (stored, self.cycle_id))
                 self.assertEqual(self.head(), ('vorbereitung', 'Vorbereitung'))
-                self.assertIn('Vorbereitung', self.client.get('/sap-export').get_data(as_text=True))
+                self.assertIn('Vorbereitung', self.client.get('/sap-export', follow_redirects=True).get_data(as_text=True))
         send_everything(self.db, self.cycle_id)
         with self.db:
             self.db.execute("UPDATE cycles SET status='vorbereitung' WHERE id=?", (self.cycle_id,))

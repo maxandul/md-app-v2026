@@ -318,9 +318,11 @@ class SapStagingTest(unittest.TestCase):
     def test_years_and_manual_submission_are_visible_without_reopening(self):
         with self.db:self.db.execute("UPDATE cycles SET status='abgeschlossen' WHERE id=?",(self.cycle_id,))
         response=self.client.get('/dialoge')
-        self.assertEqual(response.status_code,200);self.assertIn('Alle Jahre und offenen Altfälle',response.text)
+        self.assertEqual(response.status_code,200);self.assertIn('Alle Durchläufe',response.text)
         self.assertIn('csrf_token',response.text)
-        self.assertEqual(self.client.get('/stammdaten?history=yes').status_code,200)
+        # The former list of imported files is part of the comparison.
+        self.assertTrue(self.client.get('/stammdaten?history=yes').location.endswith('/stammdaten/abgleich'))
+        self.assertEqual(self.client.get('/stammdaten?history=yes',follow_redirects=True).status_code,200)
         self.assertEqual(self.client.post('/dialog-events',data={}).status_code,400)
 
     def test_new_migration_preserves_case_references_and_foreign_keys(self):

@@ -258,8 +258,10 @@ def team(db, pn):
     """The parts a person is responsible for: how many, for how many people, how many open."""
     row=db.execute("""SELECT COUNT(*) AS total,COUNT(DISTINCT o.employee_pn) AS people,COALESCE(SUM("""+OPEN_PART+"""),0) AS open
         FROM hr_resolved_obligations o WHERE o.manager_pn=? AND o.document_kind IN ('review','outlook')""",(pn,)).fetchone()
-    feedback=db.execute('SELECT EXISTS(SELECT 1 FROM word_feedback_submissions WHERE manager_pn=?) OR EXISTS(SELECT 1 FROM feedback_bundles WHERE manager_pn=?)',(pn,pn)).fetchone()[0]
-    return {**dict(row),'feedback':bool(feedback)}
+    # The newest cycle with feedbacks to this person, for the link to the collection.
+    feedback=db.execute('''SELECT c.id FROM cycles c WHERE c.id IN (SELECT cycle_id FROM word_feedback_submissions WHERE manager_pn=?
+        UNION SELECT cycle_id FROM feedback_bundles WHERE manager_pn=?) ORDER BY c.review_year DESC,c.id DESC LIMIT 1''',(pn,pn)).fetchone()
+    return {**dict(row),'feedback':feedback[0] if feedback else None}
 
 def person_actions(db, pn):
     """The open parts of a person the further actions of the file start from, newest first."""
@@ -288,25 +290,6 @@ def parts(db, *, person='', manager='', year=None, state='open', kind='', org_un
         decorate(db, row)
     person_display.enrich(db,result['rows'])
     return result
-
-def feedback(db, *, q='', manager='', year=None, state='all', page_number=1, page_size=25):
-    sql="""WITH scope AS (
-        SELECT cycle_id,manager_pn FROM dialog_cases
-        UNION SELECT cycle_id,manager_pn FROM word_feedback_submissions
-        UNION SELECT cycle_id,manager_pn FROM feedback_bundles
-    ), rows AS (
-        SELECT s.*,c.review_year,COALESCE(e.first_name,'') AS first_name,COALESCE(e.last_name,s.manager_pn) AS last_name,
-        (SELECT COUNT(*) FROM word_feedback_submissions f WHERE f.cycle_id=s.cycle_id AND f.manager_pn=s.manager_pn AND f.bundle_id IS NULL) AS pending,
-        (SELECT COUNT(*) FROM word_feedback_submissions f WHERE f.cycle_id=s.cycle_id AND f.manager_pn=s.manager_pn AND f.bundle_id IS NOT NULL) AS bundled,
-        (SELECT COUNT(*) FROM feedback_bundles b WHERE b.cycle_id=s.cycle_id AND b.manager_pn=s.manager_pn) AS bundles
-        FROM scope s JOIN cycles c ON c.id=s.cycle_id LEFT JOIN employees e ON e.pn=s.manager_pn
-    ) SELECT * FROM rows WHERE 1=1"""
-    params=[]
-    if q:sql+=" AND first_name||' '||last_name||' '||manager_pn LIKE ?";params.append('%'+q+'%')
-    if manager:sql+=' AND manager_pn=?';params.append(manager)
-    if year:sql+=' AND review_year=?';params.append(year)
-    if state=='open':sql+=' AND pending>0'
-    return page(db,sql,params,number=page_number,size=page_size,order='pending=0,review_year DESC,last_name,first_name,cycle_id,manager_pn')
 
 def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
     sql="""WITH rows AS (

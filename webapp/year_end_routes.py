@@ -7,6 +7,7 @@ from flask import Blueprint,current_app,request,session,render_template,redirect
 from .db import get_db
 from .goal_routes import protect,actor
 from .services import year_end,feedback_workflow as service
+from .services.cycles import default_cycle
 
 bp=Blueprint('year_end',__name__,url_prefix='/arbeit/jahresabschluss')
 bp.before_request(protect)
@@ -34,8 +35,9 @@ def render(name,**values):return render_template(name,csrf_token=session['goal_c
 
 @bp.get('')
 def index():
-    cycles=get_db().execute('SELECT * FROM cycles ORDER BY review_year DESC,id DESC').fetchall()
-    return render('year_end/index.html',cycles=cycles)
+    """Former choice of the cycle: the feedbacks of the default cycle."""
+    cycle_id=default_cycle(get_db())
+    return redirect(url_for('year_end.feedback',cycle_id=cycle_id) if cycle_id else url_for('hr.cycle_plan'))
 
 
 @bp.get('/<int:cycle_id>')
@@ -46,9 +48,13 @@ def overview(cycle_id):
     return render('year_end/overview.html',filters=filters,page_url=lambda p:url_for('year_end.overview',cycle_id=cycle_id,page=p,**filters),**value)
 
 
+@bp.get('/feedback',defaults={'cycle_id':None})
 @bp.route('/<int:cycle_id>/feedback',methods=['GET','POST'])
 def feedback(cycle_id):
     db=get_db()
+    if cycle_id is None:
+        cycle_id=default_cycle(db)
+        if not cycle_id:return redirect(url_for('hr.cycle_plan'))
     if not db.execute('SELECT 1 FROM cycles WHERE id=?',(cycle_id,)).fetchone():abort(404)
     mode=request.values.get('mode','complete');manager=request.values.get('manager_pn','');reason=request.form.get('reason','');preview=None;review_token=''
     if request.method=='POST':
@@ -70,12 +76,10 @@ def feedback(cycle_id):
         except ValueError as exc:flash(str(exc),'error')
     groups=service.collections(db,cycle_id)
     closure=db.execute('SELECT * FROM hr_feedback_closures WHERE cycle_id=?',(cycle_id,)).fetchone()
-    jobs=db.execute('''SELECT h.*,b.manager_pn,b.filename,a.mode,e.first_name,e.last_name FROM hr_feedback_handoffs h
-        JOIN hr_feedback_actions a ON a.id=h.action_id JOIN feedback_bundles b ON b.id=h.bundle_id
-        LEFT JOIN employees e ON e.pn=b.manager_pn WHERE a.cycle_id=? ORDER BY h.bundle_id DESC''',(cycle_id,)).fetchall()
     actions=db.execute('SELECT * FROM hr_feedback_actions WHERE cycle_id=? ORDER BY id DESC',(cycle_id,)).fetchall()
-    return render('year_end/feedback.html',cycle=db.execute('SELECT * FROM cycles WHERE id=?',(cycle_id,)).fetchone(),groups=groups,closure=closure,jobs=jobs,actions=actions,
-        pending_feedback=db.execute("SELECT COUNT(*) FROM word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0 AND json_extract(w.parsed_json,'$.data.document_kind')='feedback'").fetchone()[0],preview=preview,mode=mode,reason=reason,review_token=review_token,labels=service.LABELS,target_directory=str(paths()['handoff_dir'].resolve()))
+    return render('year_end/feedback.html',cycle=db.execute('SELECT * FROM cycles WHERE id=?',(cycle_id,)).fetchone(),groups=groups,closure=closure,actions=actions,
+        cycles=db.execute('SELECT id,review_year,outlook_year FROM cycles ORDER BY review_year DESC,id DESC').fetchall(),
+        pending_feedback=db.execute("SELECT COUNT(*) FROM word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0 AND json_extract(w.parsed_json,'$.data.document_kind')='feedback'").fetchone()[0],preview=preview,reason=reason,review_token=review_token,target_directory=str(paths()['handoff_dir'].resolve()))
 
 
 @bp.route('/feedback-vorgaenge/<int:action_id>',methods=['GET','POST'])

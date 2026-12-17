@@ -75,7 +75,7 @@ def create_review_app(directory: Path):
         sap_endpoint=(request.endpoint or '').startswith('sap_work.')
         workspace_endpoint=(request.endpoint or '').startswith('hr.')
         return_endpoint=(request.endpoint or '').startswith('return_work.')
-        allowed_prepare={'main.dispatch_package_preview','main.dispatch_package','main.person_word_correction','main.change_deadlines','main.add_dialog_event','main.attach_dialog_event','main.cancel_dialog_event','main.add_cycle','main.word_pdf_review','main.upload_word_pdfs'}
+        allowed_prepare={'main.dispatch_package_preview','main.dispatch_package','main.person_word_correction','main.change_deadlines','main.add_dialog_event','main.attach_dialog_event','main.cancel_dialog_event','main.word_pdf_review','main.upload_word_pdfs'}
         if request.method=='POST':
             if not (redelivery_endpoint or goal_endpoint or part_endpoint or sap_endpoint or return_endpoint or request.endpoint in allowed_prepare) or (request.endpoint=='goal_work.dispatch' and request.form.get('action')=='draft'):
                 abort(403,'HR-Test: Outlook, Postfachzugriff und externe Übergaben sind gesperrt.')

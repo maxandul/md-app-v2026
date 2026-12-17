@@ -7,7 +7,7 @@ from tests import test_return_review as return_fixtures
 from tests import test_part_consumers as part_fixtures
 from tests import test_word_feedback as feedback_fixtures
 from tests.test_reminder_batches import send_everything
-from webapp.services import hr_views as views, return_review, word_feedback
+from webapp.services import hr_views as views, return_review, word_feedback, feedback_workflow
 
 class ConsolidationTest(unittest.TestCase):
     setUp=fixtures.GoalWorkflowTest.setUp
@@ -94,12 +94,12 @@ class ConsolidationTest(unittest.TestCase):
         word_feedback.confirm_feedback(self.db,item,cycle_id=self.cycle_id,manager_pn='111116',fields={'keep':'Mehr Austausch'})
         self.db.commit()
         self.assign('review')
-        rows=views.feedback(self.db,manager='111116',state='open')['rows']
-        self.assertEqual(rows[0]['pending'],1)
+        group=lambda:next(g for g in feedback_workflow.collections(self.db,self.cycle_id) if g['manager_pn']=='111116')
+        self.assertEqual(group()['count'],1)
         bundle=word_feedback.bundle_feedback(self.db,cycle_id=self.cycle_id,manager_pn='111116',expected_ids=[item],
             handoff_dir=self.root/'handoff',archive_dir=self.root/'archive')
-        self.assertEqual(views.feedback(self.db,manager='111116',state='open')['total'],0)
-        self.assertEqual(views.feedback(self.db,manager='111116')['rows'][0]['bundles'],1)
+        self.assertEqual(group()['count'],0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM feedback_bundles WHERE manager_pn='111116'").fetchone()[0],1)
         page=self.client.get(f'/feedback-collections/{self.cycle_id}/111116')
         self.assertEqual(page.status_code,200);self.assertIn('Gespeicherte Bündel',page.text);self.assertNotIn('Erwartet:',page.text)
         self.assertIn(f'/feedback-bundles/{bundle}/download',page.text)
@@ -107,7 +107,7 @@ class ConsolidationTest(unittest.TestCase):
         next_item=feedback_fixtures.WordFeedbackTest.stage(self,name='Zweite Person',filename='Nachtrag.pdf')
         word_feedback.confirm_feedback(self.db,next_item,cycle_id=self.cycle_id,manager_pn='111116',fields={'keep':'Nachtrag'})
         self.db.commit()
-        self.assertEqual(views.feedback(self.db,manager='111116',state='open')['rows'][0]['pending'],1)
+        self.assertEqual(group()['count'],1)
 
     def test_collection_action_still_requires_csrf_and_review(self):
         self.assertEqual(self.client.post(f'/feedback-collections/{self.cycle_id}/111116',data={'checked':'yes'}).status_code,400)

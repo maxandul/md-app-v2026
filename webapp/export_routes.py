@@ -30,6 +30,26 @@ def proof(kind,cycle_id):
 def render(template,**values):return render_template(template,active_nav='sap_export',csrf_token=session['goal_csrf'],**values)
 
 
+def page(plan=None,**values):
+    """«SAP-Export»: the chosen cycle on top, the files already made below."""
+    from .services.cycles import phase_labels
+    db=get_db();cycles=db.execute('SELECT * FROM cycles ORDER BY review_year DESC,id DESC').fetchall()
+    return render('export_work/preview.html',plan=plan,cycles=cycles,phases=phase_labels(db,cycles),
+        export_batches=sap_export.sap_export_batches(db),**values)
+
+
+def entry(cycle_id=None):
+    """The address «SAP-Export»: the chosen cycle, else the current one; without a cycle the empty page."""
+    db=get_db()
+    from .services.cycles import default_cycle
+    known=cycle_id and db.execute('SELECT 1 FROM cycles WHERE id=?',(cycle_id,)).fetchone()
+    cycle_id=cycle_id if known else default_cycle(db)
+    if not cycle_id:
+        session.setdefault('goal_csrf',secrets.token_urlsafe(32))
+        return page()
+    return redirect(url_for('export_work.export',cycle_id=cycle_id))
+
+
 @bp.route('/<int:cycle_id>/sap',methods=['GET','POST'])
 def export(cycle_id):
     db=get_db()
@@ -46,8 +66,8 @@ def export(cycle_id):
     try:plan=views.export_plan(db,cycle_id)
     except LookupError:abort(404)
     filtered=[r for r in plan['rows'] if (not request.args.get('state') or r['state']==request.args['state']) and request.args.get('q','').casefold() in (r['first_name']+' '+r['last_name']+' '+str(r.get('manager_name',''))+' '+str(r['part']['employee_org_unit'] if r['part'] else '')).casefold()]
-    pages=max(1,(len(filtered)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
-    return render('export_work/preview.html',plan=plan,rows=filtered[(page-1)*25:page*25],page=page,pages=pages,total=len(filtered),labels=views.LABELS,
+    pages=max(1,(len(filtered)+24)//25);number=min(max(request.args.get('page',1,type=int),1),pages)
+    return page(plan,rows=filtered[(number-1)*25:number*25],page=number,pages=pages,total=len(filtered),labels=views.LABELS,
         review_token=token('sap',cycle_id,plan['fingerprint']))
 
 

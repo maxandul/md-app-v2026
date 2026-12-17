@@ -33,7 +33,7 @@
 </section>
 
 {% if team_rows %}<section class="content-section" aria-labelledby="team"><h2 id="team">Team</h2>
-<p>{{ team.people }} {{ 'Person' if team.people==1 else 'Personen' }} · {{ team.open }} offene Rückblicke und Ausblicke{% if team.feedback %} · <a href="{{ url_for('hr.feedback',manager=pn) }}">Feedbacks</a>{% endif %}</p>
+<p>{{ team.people }} {{ 'Person' if team.people==1 else 'Personen' }} · {{ team.open }} offene Rückblicke und Ausblicke{% if team.feedback %} · <a href="{{ url_for('main.feedback_collection',cycle_id=team.feedback,manager_pn=pn) }}">Feedbacks</a>{% endif %}</p>
 <div class="table-wrap"><table><thead><tr><th>Person</th><th>Jahr</th><th>Rückblick oder Ausblick</th><th>Zeitraum</th><th>Stand</th><th>Frist</th><th>Aktion</th></tr></thead><tbody>
 {% for row in team_rows.rows %}<tr><td><a href="{{ url_for('hr.person',pn=row.employee_pn) }}">{{ row.first_name }} {{ row.last_name }}</a></td><td>{{ year(row) }}</td><td>{{ part_label(row) }}</td><td>{{ period(row) }}</td>
 <td>{{ state(row) }}</td><td>{{ date_label(row.due_date) if row.due_date }}</td><td>{{ open_link(row,'team') }}</td></tr>{% endfor %}

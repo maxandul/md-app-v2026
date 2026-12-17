@@ -223,9 +223,19 @@ class ReminderTest(Fixture, unittest.TestCase):
                 self.assertEqual(excluded.get(outlook), 'not_delivered')
                 self.assertNotIn(outlook, groups.get(NEW, set()))
 
-    def test_never_sent_part_is_reminded_as_before(self):
+    def test_never_sent_part_is_not_reminded_but_counted_and_reminded_once_sent(self):
+        # Reminded is only what was sent: a part never sent goes with the dispatch, before and after the move.
         outlook = self.listed()['obligation_id']
+        groups, excluded = self.reminded()
+        self.assertEqual((groups, excluded.get(outlook)), ({}, 'not_delivered'))
         self.move()
+        value = reminder_batches.plan(self.db, self.cycle_id, today=LATER)
+        groups, excluded = self.reminded()
+        self.assertEqual(excluded.get(outlook), 'not_delivered')
+        self.assertNotIn(outlook, groups.get(NEW, set()))
+        self.assertEqual(value['not_sent'], len(value['excluded']))
+        self.assertNotIn('not_delivered', {reason['reason'] for reason in value['reasons']})
+        self.send_stage(NEW)
         groups, excluded = self.reminded()
         self.assertIn(outlook, groups[NEW])
         self.assertNotIn(outlook, excluded)

@@ -147,6 +147,8 @@ class PartTest(TodayHelpers, unittest.TestCase):
     publish = return_fixtures.ReturnReviewTest.publish
 
     def test_parts_wait_and_overdue_managers_can_be_reminded(self):
+        from tests.test_reminder_batches import send_everything
+        send_everything(self.db, self.cycle_id)  # reminded is only what was sent
         waiting, ready = self.lines('waiting'), self.lines('ready')
         parts = views.work(self.db, kind='Gesprächsteil', state='waiting')['total']
         overdue = views.work(self.db, kind='Gesprächsteil', state='waiting', due='overdue')['total']

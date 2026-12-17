@@ -5,7 +5,7 @@ from . import goal_queries, part_responsibilities, person_display
 STATES = {'open':'Zu bearbeiten','waiting':'Warten auf Rückmeldung','done':'Verlauf','all':'Alle'}
 # A return that only lacks the signed scan: nothing is due for HR, the manager has to send it.
 RETURN_WAITING = "(s.scan_missing AND s.due_file='' AND NOT s.handoff_unclear AND NOT s.external_open)"
-KINDS = ('Ziele','Rücklauf','PDF-Prüfung','Postfach','Gesprächsteil','Versand','Feedback','Stammdaten','Zuordnung','SAP-Export')
+KINDS = ('Ziele','Rücklauf','PDF-Prüfung','Postfach','Gesprächsteil','Versand','Feedback','Stammdaten','Zuordnung','Durchlauf','SAP-Export')
 PART_LABELS = {'review':'Rückblick','outlook':'Ausblick','no_md':'Kein MD'}
 
 def page(db, sql, params=(), *, number=1, size=25, order='1'):
@@ -48,11 +48,30 @@ def intake_state(intakes, import_id):
 
 def task_facts(db, template_paths=None):
     """What the task list needs beside SQL, computed once per request and never kept longer."""
+    from .dispatch_summary import summary
     from .sap_export import inspect_sap_upload
     from .sap_overview import counts
     return {'template_paths':template_paths,'goal_states':{},'intakes':intake_groups(db),
             'sap':{c['id']:inspect_sap_upload(db,c['id']) for c in db.execute('SELECT id FROM cycles')},
-            'master_data':counts(db)}
+            'master_data':counts(db),'dispatch':summary(db)}
+
+def dispatch_tasks(facts):
+    """At most three tasks of the current cycle (``dispatch_summary``): ready, held back, new people.
+
+    Numbers and texts come from ``dispatch_summary``; nothing of the request enters the SQL.
+    """
+    from . import dispatch_summary as summary
+    if not facts:return []
+    cycle=str(int(facts['cycle_id']));subject=quoted('Durchlauf '+facts['label'])
+    rows=(('Versand','dispatch_ready',facts['documents'],summary.ready_text),
+          ('Versand','dispatch_held',facts['held'],summary.held_text),
+          ('Durchlauf','cycle_additions',facts['new_people'],summary.people_text))
+    return [task_select(kind,target,cycle,text(facts),subject,'(SELECT 1)',cycle_id=cycle)
+            for kind,target,count,text in rows if count]
+
+def dispatch_task_count(facts):
+    """How many of the tasks of ``dispatch_tasks`` are of the kind «Versand»."""
+    return bool(facts and facts['documents'])+bool(facts and facts['held'])
 
 def master_data_tasks(counts):
     """Tasks of the SAP comparison page: one per group with rows to decide, one for a file awaiting confirmation.
@@ -119,6 +138,7 @@ def task_query(db, template_paths=None, facts=None):
             '(SELECT cycle_id,manager_pn,COUNT(*) AS n FROM word_feedback_submissions WHERE bundle_id IS NULL GROUP BY cycle_id,manager_pn) s JOIN employees e ON e.pn=s.manager_pn JOIN cycles c ON c.id=s.cycle_id',
             context="s.n||' geprüfte Eingänge'",cycle_id='s.cycle_id',manager_pn='s.manager_pn',year='c.review_year'),
         *master_data_tasks(facts['master_data']),
+        *dispatch_tasks(facts.get('dispatch')),
         task_select('Zuordnung','unassigned','d.id','Ereignis einem Durchlauf zuordnen',"p.first_name||' '||p.last_name",
             'dialog_events d JOIN employment_assignments e ON e.id=d.employment_id JOIN persons p ON p.person_number=e.person_number',
             "d.cycle_id IS NULL AND d.status<>'cancelled'",stamp='d.created_at',person_number='e.person_number',org_unit='e.org_unit',year='d.review_year'),

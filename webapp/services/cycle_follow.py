@@ -142,6 +142,37 @@ def following_cycles(db) -> list:
     return db.execute(FOLLOWING_CYCLES, (*DISPATCHED, *DISPATCHED, *LEGACY_DISPATCHED)).fetchall()
 
 
+def follows(db, cycle_id) -> bool:
+    """Whether the cycle follows the master data by itself (not closed, nothing dispatched)."""
+    return any(cycle['id'] == cycle_id for cycle in following_cycles(db))
+
+
+def take_up(db, cycle, keys, *, now: str = '') -> list[str]:
+    """Conversations for planned employments of a cycle that has none, in the open transaction.
+
+    The cases are added exactly as following adds a new person (``follow_employment``
+    on the current stock, then the events and the SAP lead); nothing else of the
+    cycle changes. ``keys``: ``(person number, employment)``; a key no longer
+    planned is left out. Returns the new case ids.
+    """
+    import_id = db.execute('SELECT MAX(id) FROM sap_imports').fetchone()[0]
+    if import_id is None:
+        return []
+    now = now or datetime.now().astimezone().isoformat(timespec='seconds')
+    lines = cycles.planned_lines(db, import_id)
+    wanted = planned(lines, cycle['review_year'])
+    line_counts = cycles.count_lines(lines)
+    audits: list = []
+    added = sorted(key for key in set(keys) if key in wanted)
+    for key in added:
+        follow_employment(db, cycle, [], wanted[key], ('', ''), line_counts, now, audits)
+    if audits:
+        sync_cycle_events(db, cycle['id'], commit=False)
+        for key in added:
+            settle_leading(db, cycle, key)
+    return [case_id for case_id, _change in audits]
+
+
 def touched_cases(db, cycle) -> set:
     """Case ids of the cycle with any trace of hand work, return or dispatch."""
     present = tables(db)

@@ -3,7 +3,8 @@
 Every number is taken from the function or query of the page its line links to
 (``hr_views.task_counts`` for /arbeit, ``return_overview.group_of`` for the
 intake page, ``sap_overview.counts`` for the comparison page, ``inspect_sap_upload``
-for the SAP export page, the reminder query for the reminder page). Nothing is
+for the SAP export page, the reminder query for the reminder page,
+``dispatch_summary`` for the page «Versand» and the cycle page). Nothing is
 stored; the facts live for one request.
 """
 from datetime import date
@@ -20,22 +21,55 @@ DECIDE_KINDS = (
                   'Rückläufe: Ablage im Personaldossier oder Nachweis klären')),
     ('Postfach', ('Mailanliegen im Postfach prüfen', 'Mailanliegen im Postfach prüfen')),
     ('Ziele', ('Ziel-Aufgabe bearbeiten', 'Ziel-Aufgaben bearbeiten')),
-    ('Versand', ('Angefangener Versand fortsetzen', 'Angefangene Versände fortsetzen')),
+    ('Versand', None),
     ('Gesprächsteil', ('Ausblick nach der Probezeit entscheiden', 'Ausblicke nach der Probezeit entscheiden')),
     ('Feedback', ('Feedbacksammlung bündeln oder Übergabe fortsetzen',
                   'Feedbacksammlungen bündeln oder Übergabe fortsetzen')),
     (MASTER_DATA, None),
     ('Zuordnung', ('Gespräch einem Durchlauf zuordnen', 'Gespräche einem Durchlauf zuordnen')),
 )
+DISPATCH_CONTINUE = ('Angefangener Versand fortsetzen', 'Angefangene Versände fortsetzen')
 EMPTY = {'decide': 'Nichts zu entscheiden.', 'waiting': 'Keine ausstehenden Rückmeldungen.',
          'ready': 'Nichts bereit für einen Sammelschritt.'}
 
 
-def line(key, count, texts, endpoint, sub=False, note='', **args):
-    """One line: number, what (``texts``: one text or singular and plural), page where HR settles it."""
+def line(key, count, texts, endpoint, sub=False, note='', prefix='', **args):
+    """One line: number, what (``texts``: one text or singular and plural), page where HR settles it.
+
+    ``prefix``: a word before the number («Versand:»).
+    """
     text = texts if isinstance(texts, str) else texts[0] if count == 1 else texts[1]
     return {'key': key, 'count': count, 'count_text': number(count), 'text': text, 'endpoint': endpoint,
-            'args': args, 'sub': sub, 'note': note}
+            'args': args, 'sub': sub, 'note': note, 'prefix': prefix}
+
+
+def dispatch_lines(db, facts, continued: int) -> dict:
+    """Lines of the page «Versand» and the cycle page for the current cycle (``dispatch_summary``).
+
+    ``continued``: open dispatch tasks of the task list besides the lines of the current
+    cycle (packages in Outlook, failed or prepared); a run still going on or held counts
+    once when nothing else is open.
+    """
+    from . import dispatch_runs
+    if not continued and dispatch_runs.active(db):
+        continued = 1
+    result = {'decide': [line('open:Versand', continued, DISPATCH_CONTINUE, 'dispatch_stages.entry')],
+              'ready': []}
+    if not facts:
+        return result
+    cycle = facts['cycle_id']
+    prefix = 'Nachversand:' if facts['after_first'] else 'Versand:'
+    documents = number(facts['documents'])
+    unit = 'Unterlage' if facts['documents'] == 1 else 'Unterlagen'
+    result['ready'].append(line('dispatch_ready', facts['managers'],
+                                (f'Führungskraft, {documents} {unit} bereit', f'Führungskräfte, {documents} {unit} bereit'),
+                                'dispatch_stages.index', prefix=prefix, cycle_id=cycle))
+    result['decide'] += [
+        line('dispatch_held', facts['held'], ('Unterlage angehalten', 'Unterlagen angehalten'), 'dispatch_stages.index',
+             prefix=prefix, cycle_id=cycle),
+        line('cycle_additions', facts['new_people'], ('neue Person für den Durchlauf', 'neue Personen für den Durchlauf'),
+             'hr.cycle_plan', cycle_id=cycle, _anchor='neue-personen')]
+    return result
 
 
 def master_data_lines(counts) -> list:
@@ -123,10 +157,14 @@ def overview(db, *, template_paths=None, today=None) -> dict:
     sap = {cycle_id: {state: sum(r['state'] == state for r in facts['sap'].get(cycle_id, []))
                       for state in ('ready', 'attention')} for cycle_id in order}
 
+    dispatch = dispatch_lines(db, facts['dispatch'],
+                              task('Versand', 'open') - hr_views.dispatch_task_count(facts['dispatch']))
     decide = list(intakes['decide'])
     for kind, texts in DECIDE_KINDS:
         if kind == MASTER_DATA:
             decide += master_data_lines(facts['master_data'])
+        elif kind == 'Versand':
+            decide += dispatch['decide']
         else:
             decide.append(line('open:' + kind, task(kind, 'open'), texts, 'hr.work', state='open', kind=kind))
     from . import reminder_batches
@@ -153,7 +191,7 @@ def overview(db, *, template_paths=None, today=None) -> dict:
              state='waiting', kind='Ziele'),
     ]
 
-    ready = list(intakes['ready'])
+    ready = dispatch['ready'] + list(intakes['ready'])
     ready.append(line('unfiled', decisions.pending_count(db, by_hand=True),
                       ('Übernommenes Dokument noch nicht im Personaldossier-Ausgang',
                        'Übernommene Dokumente noch nicht im Personaldossier-Ausgang'), 'main.returns_overview',

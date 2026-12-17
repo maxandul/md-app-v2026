@@ -59,11 +59,13 @@ def source_snapshot(connection, *, cycle_id, manager_pn, template_paths, selecte
             scope='full' if len(kinds)==2 else ('outlook_only' if kinds==['outlook'] else 'review_only' if any(k in ('review','probation') for k in kinds) else 'none')
             item['official_scope']=scope if row['official_scope'] else ''
             item['suggested_scope']=scope
-            item['parts']=[{key:p[key] for key in ('kind','manager_pn','recipient_email','form_org_unit','form_org_source','period_start','period_end','responsibility_revision')}
-                           for p in case_parts(connection,row['case_id']) if p['manager_pn']==manager_pn and p['required'] and (selected_parts is None or ('probation' if p['kind']=='review' and row['event_type']=='probation_review' else p['kind']) in selected_parts[row['case_id']])]
+            # A sibling nobody is responsible for (its manager is missing) never belongs to this package.
+            own=[p for p in case_parts(connection,row['case_id'],resolvable_only=True) if p['manager_pn']==manager_pn and p['required']
+                 and (selected_parts is None or ('probation' if p['kind']=='review' and row['event_type']=='probation_review' else p['kind']) in selected_parts[row['case_id']])]
+            item['parts']=[{key:p[key] for key in ('kind','manager_pn','recipient_email','form_org_unit','form_org_source','period_start','period_end','responsibility_revision')} for p in own]
             if selected_parts is not None:
-                for saved in item['parts']:
-                    saved['due_date']=next(p['due_date'] for p in case_parts(connection,row['case_id']) if p['kind']==saved['kind'])
+                for saved,p in zip(item['parts'],own):
+                    saved['due_date']=p['due_date']
             if selected_parts is not None and item['parts']:
                 item['period_start']=item['parts'][0]['period_start']
                 item['period_end']=item['parts'][0]['period_end']

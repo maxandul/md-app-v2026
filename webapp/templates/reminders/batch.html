@@ -36,6 +36,7 @@
 {% for g in p.groups %}<details><summary>{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</summary><ul>{% for part in g.parts %}<li>{{ part.person }} · {{ part.document }}</li>{% endfor %}</ul></details>{% endfor %}
 {% if p.messages>10 %}</details>{% endif %}
 {% else %}<p>Zurzeit gibt es niemanden zu erinnern.</p>{% endif %}
+{% if p.not_sent %}<p data-not-sent>{{ p.not_sent }} überfällige {{ 'Unterlage wurde' if p.not_sent==1 else 'Unterlagen wurden' }} noch nie versendet. <a href="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}">Zum Versand</a></p>{% endif %}
 {% if p.reasons %}<h3>Ausgelassen</h3>{% for reason in p.reasons %}<details><summary>{{ reason.text }}: {{ reason.rows|length }} {{ 'Unterlage' if reason.rows|length==1 else 'Unterlagen' }}</summary><ul>{% for row in reason.rows %}<li>{{ row.manager_name }} · {{ row.person }} · {{ row.document }}</li>{% endfor %}</ul></details>{% endfor %}{% endif %}
 {% if c.sender_error %}<p class="message message--error" role="alert">{{ c.sender_error }}</p>
 {% elif p.messages %}<form action="{{ url_for('reminder_batches.start') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><input type="hidden" name="request_key" value="{{ c.request_key }}"><input type="hidden" name="preview_manager_pn" value="{{ p.groups[0].manager_pn }}"><input type="hidden" name="gap_days" value="{{ p.gap_days }}">

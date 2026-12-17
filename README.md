@@ -19,8 +19,8 @@ im Repository und sind im ZIP bereits enthalten. Es gibt keinen zusätzlichen
 Build-Schritt und keinen Download von Oberflächen-Dateien beim Start.
 
 [START_HIER.txt](START_HIER.txt) enthält die kurze Anleitung;
-[Einrichtung und Betrieb](docs/START_NEUE_HR_VERSION.md) erklärt Konfiguration,
-Word-Vorlagen, SAP-Import, Sicherung und Updates. Das Konsolenfenster muss während
+[Einrichtung und Betrieb](docs/START_NEUE_HR_VERSION.md) erklärt Installation,
+Einrichtung, SAP-Import, Sicherung und Updates. Das Konsolenfenster muss während
 der Arbeit geöffnet bleiben. Zum Beenden Strg+C drücken.
 
 Beide Windows-Dateien verwenden eine vorhandene `.venv`, andernfalls das
@@ -50,8 +50,10 @@ Die Anwendung bindet an `127.0.0.1:5050` und verlangt ein persönliches Konto.
 Netzwerkbetrieb auf mehreren HR-Geräten braucht eine passende Authentisierung,
 TLS und geklärte Betriebsverantwortung. Keine Personaldaten ungeschützt freigeben.
 
-Lokale Daten und Konfiguration liegen unter `instance`; externe Word-Vorlagen und
-Dossierpfade werden dort konfiguriert. Diese Dateien gehören nicht ins öffentliche
+Lokale Daten und Einstellungen liegen unter `instance`. Absender, Postfach,
+Übergabeordner und Word-Vorlagen richtet das Administrationskonto unter
+**Einrichtung** ein; die App speichert sie dort (`organisation.json`,
+`word_config.json`, Ordner `vorlagen`). Diese Dateien gehören nicht ins öffentliche
 Repository. Backups enthalten Personaldaten und sind entsprechend zu schützen.
 
 Word, klassisches Outlook/S-MIME und die externe Dossier-/SAP-Verarbeitung beim

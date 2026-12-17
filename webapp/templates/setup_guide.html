@@ -1,10 +1,42 @@
-{% extends 'base.html' %}{% block title %}Einrichtung · MD{% endblock %}{% block content %}
+{% extends 'base.html' %}{% block title %}Einrichtung · MD{% endblock %}
+{% macro settings_form(section, rows) %}
+{% if setup.can_edit %}<form method="post" action="{{ url_for('setup.save_section', section=section) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{% for row in rows %}<label for="setup-{{ row.name }}">{{ row.label }}</label>
+<input id="setup-{{ row.name }}" name="{{ row.name }}" value="{{ row.value }}"{% if row.locked %} disabled{% endif %}>
+<p class="muted">{{ setup.locked_text if row.locked else row.help }}</p>{% endfor %}
+{{ caller() if caller }}
+<p><button class="button button--primary">Speichern</button></p></form>
+{% else %}<dl>{% for row in rows %}<dt>{{ row.label }}</dt><dd>{{ row.value or 'Nicht hinterlegt' }}{% if row.locked %} · {{ setup.locked_text }}{% endif %}</dd>{% endfor %}</dl>
+{{ caller() if caller }}
+<p class="muted">Ändern kann das Administrationskonto.</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<section class="page-head"><h1>Einrichtung</h1><p>Was die App braucht, um Unterlagen zu versenden und Rückläufe abzulegen. Änderungen gelten sofort.</p></section>
 
-<section class="page-head"><h1>Einrichtung und Betriebsbereitschaft</h1><p>Beginne hier, wenn das Cockpit erstmals eingerichtet wird. HR prüft die fachlichen Daten; die Systemadministration richtet Konten, Dateien, Outlook und Ablage ein.</p></section>
-{% include '_configuration_status.html' %}
+<section class="content-card" id="stand"><h2>Stand</h2>
+{% if setup.missing %}<ul>{% for name, hint in setup.missing %}<li><strong>{{ name }}:</strong> {{ hint }}</li>{% endfor %}</ul>{% else %}<p>Alles eingerichtet.</p>{% endif %}
+<details><summary>Alle Voraussetzungen anzeigen</summary>
+<table><thead><tr><th>Voraussetzung</th><th>Stand</th><th>Was tun</th></tr></thead><tbody>{% for name, ready, hint in setup.checks %}<tr><td>{{ name }}</td><td>{{ 'Vorhanden' if ready else 'Fehlt' }}</td><td>{{ '' if ready else hint }}</td></tr>{% endfor %}</tbody></table>
+<p class="muted">Die Prüfung bestätigt weder das Layout der Vorlagen noch Outlook-Zertifikate oder die Weiterverarbeitung im Personaldossier.</p></details></section>
 
-<section class="content-card"><h2>Automatisch prüfbare Voraussetzungen</h2><p>Die Prüfung zeigt vorhandene Dateien und Einstellungen. Sie bestätigt weder Word-Layout noch Outlook-Zertifikate, Schreibrechte oder externe Verarbeitung.</p>
-<table><thead><tr><th>Voraussetzung</th><th>Stand</th><th>Bei fehlender Einrichtung</th></tr></thead><tbody>{% for name,ready,hint in checks %}<tr><td>{{ name }}</td><td>{{ 'Vorhanden' if ready else 'Noch einzurichten' }}</td><td>{{ hint }}</td></tr>{% endfor %}</tbody></table></section>
+<section class="content-card" id="absender"><h2>Absender und Outlook</h2>
+{{ settings_form('sender', setup.sender) }}</section>
+
+<section class="content-card" id="ordner"><h2>Ordner und Adresse</h2>
+{% if setup.folder_unreachable %}<p class="message message--error" role="status">Der Übergabeordner ist im Moment nicht erreichbar. Übergaben bleiben offen, bis er wieder erreichbar ist.</p>{% endif %}
+{% call settings_form('folders', setup.folders) %}<p class="muted">Ohne eigenen Übergabeordner verwendet die App ihren Standardordner: <code>{{ setup.default_folder }}</code></p>{% endcall %}</section>
+
+<section class="content-card" id="vorlagen"><h2>Vorlagen</h2>
+{% for notice in setup.word_notices %}<p{% if notice.error %} class="message message--error"{% endif %}>{{ notice.text }}</p>{% endfor %}
+<div class="table-wrap"><table><thead><tr><th>Vorlage</th><th>Stand</th>{% if setup.can_edit %}<th>Ändern</th>{% endif %}</tr></thead><tbody>
+{% for row in setup.templates %}<tr><td>{{ row.label }}{% if row.optional %}<br><span class="muted">Freiwillig</span>{% endif %}</td><td>{{ row.state }}</td>
+{% if setup.can_edit %}<td><form method="post" enctype="multipart/form-data" action="{{ url_for('setup.upload_template', kind=row.kind) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label for="vorlage-{{ row.kind }}">Neue Datei (.docx)</label><input id="vorlage-{{ row.kind }}" name="template" type="file" accept=".docx" required> <button class="button">Vorlage hochladen</button></form>
+{% if row.optional and row.own %}<form method="post" action="{{ url_for('setup.bundled_template', kind=row.kind) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button">Mitgelieferte Vorlage verwenden</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">Nach einer neuen Vorlage gelten schon erzeugte, noch nicht versendete Unterlagen als veraltet: Der nächste Versand erstellt sie neu, andere vorbereitete Ausgaben bitte neu prüfen.</p>
+{% if not setup.can_edit %}<p class="muted">Ändern kann das Administrationskonto.</p>{% endif %}</section>
+
 {% include '_return_rules_setup.html' %}
-<section class="content-card"><h2>Einmal mit der Systemadministration prüfen</h2><ol><li>Alle drei freigegebenen Word-Vorlagen hinterlegen; ein Testpaket öffnen und Inhalte prüfen.</li><li>In klassischem Outlook einen Testentwurf an ein Testkonto erstellen, Empfänger, Anhang und S/MIME prüfen.</li><li>Test-PDF bis zum vereinbarten Dossierordner übergeben; anschliessende RPA-Verarbeitung separat bestätigen.</li><li>Konten und Stellvertretung einrichten. Bei vergessenem Passwort setzt die Systemadministration ein temporäres Passwort.</li><li>Prozessbackup, Konfiguration und Vorlagen sichern; Wiederherstellung in isolierter Umgebung testen.</li><li>Serverlink auf einem zweiten HR-PC testen, falls Netzwerkbetrieb eingerichtet ist.</li></ol><p>Diese Prüfschritte werden nicht automatisch als bestanden angenommen.</p></section>
+
+<section class="content-card"><h2>Einmal mit der Systemadministration prüfen</h2><ol><li>Ein Testpaket mit den drei Vorlagen öffnen und die Inhalte prüfen.</li><li>In Outlook einen Testentwurf an ein Testkonto erstellen; Empfänger, Anhang und Verschlüsselung prüfen.</li><li>Ein Test-PDF in den Übergabeordner geben und die Weiterverarbeitung ins Personaldossier bestätigen lassen.</li><li>Konten und Stellvertretung einrichten. Bei vergessenem Passwort setzt das Administrationskonto ein temporäres Passwort.</li><li>Eine Datensicherung erstellen; Vorlagen und Einrichtung zusätzlich sichern und die Wiederherstellung getrennt testen.</li><li>Die Adresse der App auf einem zweiten HR-Arbeitsplatz öffnen, falls dort gearbeitet wird.</li></ol><p class="muted">Diese Schritte gelten nicht automatisch als erledigt.</p></section>
 <p><a class="button button--primary" href="{{ url_for('main.master_data') }}">Weiter: SAP-Stammdaten</a> <a class="button" href="{{ url_for('main.help_page') }}">Anleitung und Fehlerhilfe</a></p>{% endblock %}

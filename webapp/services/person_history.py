@@ -1,7 +1,8 @@
 """What happened to the reviews and outlooks of one person, newest first; reading only.
 
 Sources: changes to a case (``hr_goal_events``), deadlines, decisions on returns,
-justified corrections and the confirmed delivery of the documents. Each entry is
+justified corrections and the confirmed delivery of the documents, including
+updated reviews with last year's goals (``hr_goal_dispatches``). Each entry is
 one sentence in HR terms; no raw codes, no JSON and no names of third parties
 except the responsible manager.
 """
@@ -163,6 +164,14 @@ def entries(db, pn, *, page=1):
         name = names.get(output['manager_pn'], '')
         text = 'Einzeln neu erstellte Unterlagen' if key[0] == 'correction_id' else 'Unterlagen'
         add(stamps.get(key, ''), f'{text} für den {_part(cases, case_id, kind)} versendet' + (f' an {name}.' if name else '.'))
+
+    # Updated reviews with last year's goals go out on their own way; the confirmation carries no case.
+    for row in db.execute(f'''SELECT DISTINCT d.id,d.manager_pn,d.updated_at,o.case_id,u.email FROM hr_goal_dispatches d
+            JOIN hr_goal_dispatch_outputs m ON m.dispatch_id=d.id JOIN hr_goal_outputs o ON o.id=m.output_id
+            LEFT JOIN app_users u ON u.id=d.user_id WHERE d.status='sent_confirmed' AND o.case_id IN ({marks})
+            ORDER BY d.updated_at DESC,d.id DESC LIMIT ?''', [*ids, limit]):
+        name = names.get(row['manager_pn'], '')
+        add(row['updated_at'], f"{_part(cases, row['case_id'], 'review')} mit Vorjahreszielen versendet" + (f' an {name}.' if name else '.'), row['email'])
 
     found.sort(key=lambda entry: _sort_key(entry['at']), reverse=True)
     start = (page - 1) * PAGE

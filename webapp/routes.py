@@ -1664,8 +1664,12 @@ def worklist():
 
 @bp.get('/einrichtung')
 def setup_guide():
-    from .services import return_decisions, return_overview
-    return render_template('setup_guide.html',active_nav='help',checks=workflow.setup_checks(current_app.config,get_db()),
+    from .services import return_decisions, return_overview, setup_settings
+    from .setup_routes import may_edit
+    checks=workflow.setup_checks(current_app.config,get_db())
+    session.setdefault('goal_csrf',secrets.token_urlsafe(32))
+    return render_template('setup_guide.html',active_nav='help',csrf_token=session['goal_csrf'],
+        setup=setup_settings.page(current_app.config,checks,can_edit=may_edit()),
         return_rules=return_overview.setup_state(get_db(),return_decisions.ocr_reader()))
 
 

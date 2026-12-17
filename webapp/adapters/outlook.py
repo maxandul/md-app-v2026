@@ -387,7 +387,7 @@ class OutlookInboxAdapter:
                                subject, body_text, attachment_indices, attachment_manifest, token):
         """Forward selected original attachments; distinguish pre-Send failures."""
         if not recipient_email:
-            raise ForwardNotSubmittedError('HR-Absenderadresse fehlt. Bitte HR_MAILBOX_EMAIL konfigurieren.')
+            raise ForwardNotSubmittedError('HR-Absenderadresse fehlt. Bitte unter «Einrichtung» eintragen.')
         try:
             import pythoncom
             import win32com.client as win32

@@ -112,14 +112,12 @@ echte historische Rücklauf-PDFs stehen für einen Layouttest noch aus.
 
 ## Lokale Word-Vorlagen einrichten
 
-1. `config/word.example.json` nach `instance/word_config.json` kopieren.
-2. Die drei freigegebenen DOCX-Vorlagen unter `instance/templates/` ablegen
-   und die Dateinamen in der Konfiguration anpassen. Relative Pfade beziehen
-   sich auf den Ordner der Konfigurationsdatei; absolute Pfade sind möglich.
-3. App neu starten. Die Führungslinie zeigt an, welche Vorlagen noch fehlen.
+Das Administrationskonto lädt die drei freigegebenen DOCX-Vorlagen unter
+**Einrichtung → Vorlagen** hoch. Die App prüft jede Datei wie bei der Erzeugung
+(Feldkennungen), legt sie unter `instance/vorlagen/<art>.docx` ab und trägt sie in
+`instance/word_config.json` ein; sie gilt sofort. Eine abgelehnte Datei ändert nichts.
 
-Alternativ verweist die Umgebungsvariable `MD_WORD_CONFIG` auf eine andere
-lokale JSON-Datei. `instance/` sowie DOCX/PDF-Dateien sind bereits vom Commit
+Die Umgebungsvariable `MD_WORD_CONFIG` kann den Ort dieser Liste vorgeben. `instance/` sowie DOCX/PDF-Dateien sind bereits vom Commit
 ausgeschlossen. Die Beispieldatei enthält keine internen Links oder Pfade.
 Die Originalvorlagen müssen die freigegebenen Feldkennungen enthalten; eine
 falsche oder veraltete Vorlage führt zu einem verständlichen Fehler.
@@ -155,10 +153,10 @@ wiederholt werden. Der Standardtext beschreibt Word und PDF-Rücklauf, verwendet
 die Du-Form und kann vor der Zustellung angepasst werden. Ein Sammelpaket wird
 niemals als Anhang an alle Führungskräfte verwendet.
 
-Organisationswerte stehen in `instance/organisation.json`; eine neutrale Vorlage
-liegt unter `config/organisation.example.json`. Absender, Outlook-Postfach,
-Zielordner, Dossierpfad und Spezialfälle-Link sind konfigurierbar. Die vorhandenen
-Umgebungsvariablen bleiben als Overrides unterstützt. Die HTML-Alternative nutzt
+Absender, Outlook-Postfach, Outlook-Ordner für erledigte Mails und Übergabeordner
+richtet das Administrationskonto unter **Einrichtung** ein; die App speichert sie in
+`instance/organisation.json`. Die vorhandenen Umgebungsvariablen bleiben als
+Vorgaben des Betriebs unterstützt; solche Felder sind auf der Seite gesperrt. Die HTML-Alternative nutzt
 dieselben konfigurierten Kontaktdaten. Die öffentliche Demo verwendet ausdrücklich
 neutrale Werte und übernimmt keine lokalen Organisationsdaten.
 
@@ -223,32 +221,25 @@ offen. `NameMA` ist der Platzhalter, den Mitarbeitende beim Speichern ersetzen.
 Die Führungskraft kann beide Vorlagen zur Vorbereitung weiterleiten.
 
 Die bereitgestellten leeren Vorlagen werden unter `templates/preparation/`
-mitgeliefert. Für eigene Varianten können unter `templates` in
-`instance/word_config.json` zusätzlich die Schlüssel `reflection` und `feedback`
-mit lokalen Dateipfaden gesetzt werden. Beim Feedback werden die Inhaltssteuerelemente
+mitgeliefert. Eigene Varianten lädt das Administrationskonto unter **Einrichtung → Vorlagen**
+hoch; «Mitgelieferte Vorlage verwenden» kehrt zurück. Beim Feedback werden die Inhaltssteuerelemente
 `fb_name_vg` und `fb_pn_vg` benötigt. Die anderen Felder bleiben erhalten.
 Fehlende/defekte Beilagen brechen die gesamte Paketerzeugung ab. Änderungen an den
 Beilagen machen bereits vorbereitete Versandpakete veraltet; diese neu erzeugen.
 
-Unter «Geladene Konfiguration und Ablageorte» auf Versand, Rückläufe, Einrichtung
-und Administration stehen der tatsächlich gelesene Pfad und die wirksamen Werte.
-Standarddatei ist `instance/organisation.json`; ersatzweise werden
-`organisation_config.json` und `organisatio_config.json` erkannt. Bei mehreren
-Dateien wird der Start mit einer Klärungsaufforderung abgebrochen. `MD_ORG_CONFIG`
-legt bei Bedarf ausdrücklich eine Datei fest. Änderungen erst nach Serverneustart
-wirksam; mögliche Umgebungsvariablen-Übersteuerungen werden angezeigt. UTF-8 mit
-Windows-BOM wird unterstützt. Keine zusätzliche `.txt`-Endung verwenden.
-
-`SPECIAL_CASES_URL` ist ein optionaler HTTP(S)-Link zu den internen Spezialfallregeln.
-Ein leerer Wert verhindert weder Paketerzeugung noch Outlook-Nutzung.
+Die wirksamen Werte stehen auf **Einrichtung**; Änderungen dort gelten sofort.
+Gespeichert wird in `instance/organisation.json` (ersatzweise in einer bereits
+vorhandenen `organisation_config.json` oder `organisatio_config.json`; bei mehreren
+Dateien bricht der Start mit einer Klärungsaufforderung ab). `MD_ORG_CONFIG` legt bei
+Bedarf ausdrücklich eine Datei fest.
 
 Word-Versandpakete liegen automatisch unter `instance/data/word_dispatch/`
 (bzw. unter dem konfigurierten Prozessspeicher); einzelne Fallausgaben unter
 `word_packages/`. Outlook verwendet die serverseitigen Dateien. Downloads sind
 zusätzliche Kopien und müssen nicht zurückkopiert werden.
-`DOSSIER_HANDOFF_ROOT` nimmt ausschliesslich freigegebene Rücklauf-PDFs auf.
-Die Einstellung `data/dossier_ready` in `instance/organisation.json` bedeutet
-`instance/data/dossier_ready`, da relative Pfade zur Konfigurationsdatei gehören.
+Der Übergabeordner nimmt ausschliesslich freigegebene Rücklauf-PDFs auf. Ohne
+eigenen Ordner gilt `instance/data/dossier_ready`; ein eigener Ordner wird als
+vollständiger Pfad eingetragen.
 Dort keine Versand-ZIPs ablegen. Die App stellt die PDFs nach der entsprechenden
 Unterschriften-/Scanfreigabe selbst bereit.
 

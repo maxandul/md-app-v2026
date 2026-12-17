@@ -7,10 +7,10 @@ für diesen Ablauf. Mit isolierten Testdaten und einem Testempfänger arbeiten.
 ## 1. Einrichtung und Zugriff
 
 1. Branch als ZIP herunterladen und entpacken. Bestehende Datenbank, lokale Konfiguration und Vorlagen bei Updates erhalten; vorher sichern.
-2. Abhängigkeiten gemäss Projektinstallation einrichten. Word-Konfiguration unter `instance/word_config.json` und Organisationskonfiguration unter `instance/organisation.json` prüfen.
+2. Abhängigkeiten gemäss Projektinstallation einrichten. Unter **Einrichtung** Absender, Postfach, Übergabeordner und Word-Vorlagen prüfen (Administrationskonto).
 3. App starten und persönliches Konto verwenden. Unter Administration Rechnername, Bindung und Port kontrollieren.
 4. Für bereits eingerichteten Netzwerkbetrieb den vollständigen Rechner-/DNS-Namen von einem zweiten HR-PC testen, z. B. mit `Resolve-DnsName RECHNERNAME` und anschliessend im Browser mit dem richtigen Port. DNS-Aktualisierung mit der IT klären.
-5. Den geprüften Link als `PUBLIC_BASE_URL` hinterlegen, neu starten und unter Administration prüfen. Die Einstellung ändert keine Bindung und keine Firewall.
+5. Den geprüften Link unter **Einrichtung → Ordner und Adresse** als «Adresse der App» hinterlegen und unter Administration prüfen. Die Einstellung ändert keine Bindung und keine Firewall.
 6. Prozessbackup sowie Vorlagen und Konfiguration separat sichern. Wiederherstellung nur in isolierter Testumgebung prüfen.
 
 ## 2. Stammdaten und Durchlauf
@@ -86,6 +86,6 @@ Aktuelle Anleitung und verbleibende Grenzen: [HR_BETREUUNG.md](HR_BETREUUNG.md).
 
 - Zwei Führungskräfte vorbereiten: jedes Paket enthält Reflexion unverändert und genau eine Feedbackvorlage mit den Stammdaten der jeweils richtigen Führungskraft. Mitarbeitendenname und Antworten bleiben offen. Dateiname beginnt mit `NameMA_Feedback_an_` und endet mit der Personalnummer der Führungskraft.
 - Feedback in Word öffnen: Formularlayout, Befüllung und Bearbeitbarkeit der übrigen Felder prüfen.
-- Unter «Geladene Konfiguration und Ablageorte» tatsächliche JSON-Datei, HR-Absender, Outlook-Postfach und vollständigen Dossierpfad vergleichen. Änderungen erfordern einen Neustart.
+- Unter **Einrichtung** HR-Absender, Outlook-Postfach und vollständigen Übergabeordner vergleichen. Änderungen gelten sofort.
 - Pakete ohne Download in Outlook bereitstellen. ZIP liegt bereits im serverseitigen Versandordner; im Dossierordner darf dadurch kein ZIP erscheinen.
 - Nach PDF-Freigabe automatische Bereitstellung im angezeigten Dossierordner prüfen.

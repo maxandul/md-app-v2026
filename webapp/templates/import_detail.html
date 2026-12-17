@@ -4,7 +4,7 @@
 <nav class="breadcrumb"><a href="{{ url_for('hr.start') }}">Heute</a><span>›</span><a href="{{ url_for('main.master_data') }}">Stammdaten</a><span>›</span><span>SAP-Import {{ imported.id }}</span></nav>
 <section class="page-head page-head--compact">
   <p class="kicker">SAP-Prüfliste</p><h1>{{ imported.original_filename }}</h1>
-  <p class="lead">{{ imported.employee_count }} Personen · {{ imported.reporting_line_count }} Führungslinien · importiert {{ imported.imported_at }}</p>
+  <p class="lead">{{ imported.employee_count }} Personen · {{ imported.reporting_line_count }} Führungslinien · importiert {{ imported.imported_at|zeitpunkt }}</p>
 </section>
 <section class="content-section"><h2>Auffälligkeiten</h2><p>Blockierende Widersprüche müssen im SAP-Export an der Quelle geklärt und mit einem korrigierten vollständigen Export neu eingelesen werden. Alte Importstände bleiben als Historie erhalten. Prüfe danach die neue Prüfliste und die betroffenen Führungslinien.</p><a class="button" href="{{ url_for('main.master_data') }}">Korrigierten SAP-Stand importieren</a>
 {% set labels={'conflicting_duplicate':'Widersprüchliche Datensätze','multiple_employment':'Mehrere Anstellungen','multiple_permissions':'Mehrere Bewilligungen','exact_duplicate':'Identische doppelte Zeile','missing_person_number':'Personalnummer fehlt','missing_manager':'Führungskraft fehlt'} %}

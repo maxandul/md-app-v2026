@@ -7,7 +7,6 @@ from flask import Blueprint,current_app,request,session,render_template,redirect
 from .db import get_db
 from .goal_routes import protect,actor
 from .services import year_end,feedback_workflow as service
-from .services.intake_views import date_label
 
 bp=Blueprint('year_end',__name__,url_prefix='/arbeit/jahresabschluss')
 bp.before_request(protect)
@@ -30,7 +29,7 @@ def token(kind,id,**values):
     return sign().dumps(dict(kind=kind,id=id,owner=session['feedback_owner'],nonce=secrets.token_urlsafe(24),**values))
 
 
-def render(name,**values):return render_template(name,csrf_token=session['goal_csrf'],date_label=date_label,active_nav='year_end',**values)
+def render(name,**values):return render_template(name,csrf_token=session['goal_csrf'],active_nav='year_end',**values)
 
 
 @bp.get('')

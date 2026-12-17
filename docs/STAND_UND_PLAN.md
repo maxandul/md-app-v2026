@@ -650,7 +650,12 @@ verschiedene Personen, ist die Person nicht eindeutig.
       aus Versandübersicht, Auswirkungen einer Änderung und Wiederzustellung direkt erreichbar.
       Nach der Übernahme eines Rücklaufs werden Gesamtbeurteilung und Einigkeit nur noch über eine
       neue Fassung des PDFs geändert.
-- [ ] Begriffe und Datumsformat vereinheitlichen; verwaiste Routen und tote Reste entfernen.
+- [x] Scheibe 4: Datum und Uhrzeit einheitlich. Ein Datum steht als TT.MM.JJJJ, ein Zeitpunkt als
+      TT.MM.JJJJ HH:MM (Ortszeit Zürich), ein Zeitraum als «TT.MM.JJJJ – TT.MM.JJJJ»
+      (`webapp/formatting.py`, Jinja-Filter `datum`, `zeitpunkt`, `zeitraum`). Formularwerte, Adressen,
+      Exporte und gespeicherte Daten bleiben ISO. Ein Test geht über alle verlinkten Seiten und lässt
+      kein ISO-Datum im sichtbaren Text zu.
+- [ ] Begriffe vereinheitlichen; verwaiste Routen und tote Reste entfernen.
 - [x] Scheibe «Einrichtung in der Oberfläche»: Absender, Outlook-Postfach, Outlook-Ordner für erledigte
       Mails, Übergabeordner, Adresse der App und Word-Vorlagen (Hochladen mit derselben Prüfung wie bei
       der Erzeugung; «Mitgelieferte Vorlage verwenden» für Reflexion und Feedback) ändert das

@@ -277,7 +277,7 @@ class FeedbackWorkflowTest(unittest.TestCase):
         with self.db:self.db.execute("UPDATE document_obligations SET due_date='2099-12-31' WHERE id=?",(p['obligation_id'],))
         plan=part_actions.plan(self.db,ids=[p['obligation_id']],action='reminder',sender_email='hr@example.invalid')
         self.assertEqual(plan['eligible'],[p['obligation_id']]);self.assertNotIn('überfällig',plan['groups'][0]['body_html'])
-        self.assertIn('2099-12-31',plan['groups'][0]['body_html'])
+        self.assertIn('Frist 31.12.2099',plan['groups'][0]['body_html'])
 
     def test_selected_reminder_still_blocks_a_pending_matching_return(self):
         from webapp.services import part_actions

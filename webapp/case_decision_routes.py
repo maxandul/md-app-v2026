@@ -8,14 +8,13 @@ from .db import get_db
 from .goal_routes import protect, actor
 from .part_routes import back_link
 from .services import case_requirements as service, part_change_links
-from .services.intake_views import date_label
 
 bp=Blueprint('case_work',__name__,url_prefix='/arbeit/fallentscheide')
 bp.before_request(protect)
 
 
 def render(name,**values):
-    return render_template(name,active_nav='parts',back=back_link(),csrf_token=session['goal_csrf'],date_label=date_label,**values)
+    return render_template(name,active_nav='parts',back=back_link(),csrf_token=session['goal_csrf'],**values)
 
 
 @bp.get('')

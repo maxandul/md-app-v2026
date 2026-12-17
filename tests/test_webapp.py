@@ -872,8 +872,8 @@ class WebAppIntegrationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         self.assertIn("Fristen des regulären Durchlaufs", page)
-        self.assertIn("Rückblick:</strong> 2026-01-31", page)
-        self.assertIn("Ausblick:</strong> 2026-02-28", page)
+        self.assertIn("Rückblick:</strong> 31.01.2026", page)
+        self.assertIn("Ausblick:</strong> 28.02.2026", page)
         self.assertIn("maximal 50 pro Seite", page)
         # Reminders are made on the page «Erinnern»; the dialog page links to it for the cycle.
         self.assertIn(f'href="/arbeit/erinnern?cycle_id={cycle_id}">Zur Seite «Erinnern»', page)

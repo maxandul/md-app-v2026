@@ -27,6 +27,7 @@ from werkzeug.utils import secure_filename
 
 from .auth import audit, login_required, system_admin_required
 from .case_links import person_file
+from .formatting import datum
 from .db import close_db, connect_database, get_db
 from .services import hr_workflow as workflow
 from .services.mail_schedule import run_scan, schedule_state
@@ -370,7 +371,6 @@ def dispatch():
         cycle_id=request.args.get('cycle_id',type=int)
         return redirect(url_for('dispatch_stages.entry',**({'cycle_id':cycle_id} if cycle_id else {})))
     from .services import dispatch_views
-    from .services.intake_views import date_label
     filters=dict(q=request.args.get('q',''),state=request.args.get('state','open'),kind=request.args.get('kind',''),year=request.args.get('year',type=int))
     try:data=dispatch_views.listing(get_db(),page_number=request.args.get('page',1,type=int),**filters)
     except ValueError as exc:abort(400,str(exc))
@@ -383,7 +383,7 @@ def dispatch():
         # An existing single output is opened where it is; a new one starts in the file of the person.
         elif row['kind']=='person':row['href']=url_for('main.person_word_correction',cycle_id=row['cycle_id'],case_id=row['case_id'],back=request.full_path,_anchor='correction-'+str(row['id']))
         else:row['href']=url_for('goal_work.dispatch',dispatch_id=row['id'],back=request.full_path)
-    return render_template('shipping/index.html',active_nav='dispatch',filters=filters,date_label=date_label,labels=dispatch_views.LABELS,kinds=dispatch_views.KINDS,
+    return render_template('shipping/index.html',active_nav='dispatch',filters=filters,labels=dispatch_views.LABELS,kinds=dispatch_views.KINDS,
         page_url=lambda page:url_for('main.dispatch',view='overview',cycle_id='',page=page,**filters),**data)
 
 
@@ -450,12 +450,10 @@ def dispatch_package(package_id):
     sent=db.execute("""SELECT p.id,d.updated_at,d.recipient_email FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
         WHERE p.cycle_id=? AND p.manager_pn=? AND d.status='sent_confirmed' AND COALESCE(json_extract(p.manifest_json,'$.stage_key'),'')=? ORDER BY d.updated_at DESC,p.id DESC LIMIT 1""",(package['cycle_id'],package['manager_pn'],manifest.get('stage_key',''))).fetchone()
     from .services.dispatch_views import LABELS
-    from .services.intake_views import date_label
     return render_template('shipping/package.html',active_nav='dispatch',package=package,candidate=candidate,latest_id=latest,
         manifest=manifest,documents=manifest['documents'][(doc_page-1)*50:doc_page*50],doc_page=doc_page,doc_pages=doc_pages,
         doc_page_url=lambda page:url_for('main.dispatch_package',package_id=package_id,back=_dispatch_back(),doc_page=page),delivery=delivery,status=delivery['status'] if delivery else ('cancelled' if package['discarded_at'] else 'prepared'),labels=LABELS,last_sent=sent,
-        back=_dispatch_back(),default_word_subject=('Erneut: MD-Unterlagen Durchlauf {years}' if manifest.get('redelivery') else DEFAULT_WORD_SUBJECT),default_word_body=('{greeting}\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du die erste Fassung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR' if manifest.get('redelivery') else DEFAULT_WORD_BODY),
-        date_label=date_label,hr_sender=current_app.config['HR_MAILBOX_EMAIL'])
+        back=_dispatch_back(),default_word_subject=('Erneut: MD-Unterlagen Durchlauf {years}' if manifest.get('redelivery') else DEFAULT_WORD_SUBJECT),default_word_body=('{greeting}\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du die erste Fassung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR' if manifest.get('redelivery') else DEFAULT_WORD_BODY),hr_sender=current_app.config['HR_MAILBOX_EMAIL'])
 
 
 @bp.post('/versand/pakete/<int:package_id>/vorschau')
@@ -499,7 +497,7 @@ def returns_overview():
             from .return_rule_routes import page_state
             data.update(page_state(get_db()))
         return render_template('intake/index.html',active_nav='returns',tab=tab,counts=intake_views.counts(get_db()),
-            pdf_states=intake_views.PDF_STATES,date_label=intake_views.date_label,mail_schedule=schedule_state(get_db()),**data)
+            pdf_states=intake_views.PDF_STATES,mail_schedule=schedule_state(get_db()),**data)
     connection = get_db()
     cockpit = cockpit_overview(
         connection, selected_cycle_id=request.args.get("cycle_id", type=int)
@@ -1319,7 +1317,7 @@ def word_pdf_review(import_id):
             confirm_import(connection,import_id,reviewed=confirmed_review,assignment=form.get('assignment','').strip(),case_id=request.form.get('case_id','').strip(),historical=request.form.get('destination')=='historical',reason=request.form.get('reason','').strip(),user_id=g.user['id'] if g.user else None)
             reviewed=confirmed_review
             if reviewed.get('filled_fields',{}).get('dialog_date'):
-                flash('Fehlendes Gesprächsdatum mit '+reviewed['data']['dialog_date']+' ergänzt.','success')
+                flash('Fehlendes Gesprächsdatum mit '+datum(reviewed['data']['dialog_date'])+' ergänzt.','success')
             audit('word_pdf_imported','word_pdf_import',str(import_id))
             status = connection.execute('SELECT status FROM word_pdf_imports WHERE id=?',(import_id,)).fetchone()['status']
             if status == 'historical':

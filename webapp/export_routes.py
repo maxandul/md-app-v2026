@@ -8,7 +8,6 @@ from itsdangerous import URLSafeTimedSerializer,BadSignature
 from .db import get_db
 from .goal_routes import protect,actor
 from .services import export_closure_views as views,sap_export,reviewed_closure
-from .services.intake_views import date_label
 
 bp=Blueprint('export_work',__name__,url_prefix='/abschluss-export')
 bp.before_request(protect)
@@ -28,7 +27,7 @@ def proof(kind,cycle_id):
     return value
 
 
-def render(template,**values):return render_template(template,active_nav='sap_export',csrf_token=session['goal_csrf'],date_label=date_label,**values)
+def render(template,**values):return render_template(template,active_nav='sap_export',csrf_token=session['goal_csrf'],**values)
 
 
 @bp.route('/<int:cycle_id>/sap',methods=['GET','POST'])

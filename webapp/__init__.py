@@ -93,7 +93,8 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     from .auth import bp as auth_bp, load_logged_in_user
     from .routes import bp
 
-    from . import case_links, navigation
+    from . import case_links, formatting, navigation
+    formatting.register(app)
     app.jinja_env.globals.update(nav_areas=navigation.AREAS, nav_area=navigation.area, person_file_url=case_links.person_file)
     app.before_request(load_logged_in_user)
     app.register_blueprint(auth_bp)

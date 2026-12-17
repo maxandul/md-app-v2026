@@ -9,7 +9,6 @@ from .db import get_db
 from .goal_routes import protect,actor
 from .part_routes import back_link
 from .services import probation_requests as service
-from .services.intake_views import date_label
 
 bp=Blueprint('probation_requests',__name__,url_prefix='/arbeit/probezeitanfragen')
 bp.before_request(protect)
@@ -43,7 +42,7 @@ def index(case_id):
         db.rollback();flash(str(exc) or 'Vorschau abgelaufen. Bitte erneut prüfen.','error')
     manager=db.execute('SELECT first_name,last_name,org_unit FROM employees WHERE pn=?',(proposal['manager_pn'],)).fetchone()
     return render_template('probation_requests/request.html',active_nav='parts',context=value,proposal=proposal,preview=preview,request_token=token,
-        csrf_token=session['goal_csrf'],back=back_link(),date_label=date_label,manager_label=(manager['first_name']+' '+manager['last_name']+' · '+manager['org_unit']) if manager else 'Auswahl prüfen')
+        csrf_token=session['goal_csrf'],back=back_link(),manager_label=(manager['first_name']+' '+manager['last_name']+' · '+manager['org_unit']) if manager else 'Auswahl prüfen')
 
 
 @bp.route('/vorgaenge/<int:request_id>',methods=['GET','POST'])
@@ -74,4 +73,4 @@ def result(request_id):
     outlook=resolve(db,record['outlook_case_id'],'outlook') if record['outlook_case_id'] else None
     delivery=db.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?',(record['package_id'],)).fetchone()
     return render_template('probation_requests/result.html',active_nav='dispatch',record=record,review=review,outlook=outlook,
-        proposal=json.loads(record['proposal_json']),delivery=delivery,recovery=recovery,request_token=token,csrf_token=session['goal_csrf'],back=back_link(),date_label=date_label)
+        proposal=json.loads(record['proposal_json']),delivery=delivery,recovery=recovery,request_token=token,csrf_token=session['goal_csrf'],back=back_link())

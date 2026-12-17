@@ -5,6 +5,7 @@ import sqlite3
 import unicodedata
 from datetime import date
 from typing import Any
+from ..formatting import zeitraum
 
 
 def _filename_part(value: Any) -> str:
@@ -86,4 +87,4 @@ def validate_review_period(start: str, end: str, review_year: int,
     earliest, latest = bounded_review_period(review_year, entry_date, exit_date)
     if first.isoformat() < earliest or last.isoformat() > latest:
         raise ValueError(f"Der Rückblickzeitraum muss innerhalb des Jahres {review_year} und der "
-                         f"gewählten Anstellung liegen: {earliest} bis {latest}.")
+                         f"gewählten Anstellung liegen: {zeitraum(earliest, latest)}.")

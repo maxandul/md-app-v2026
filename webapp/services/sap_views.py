@@ -1,5 +1,5 @@
 """Display actual SAP field changes without treating absent rows as deletions."""
-from .intake_views import date_label
+from ..formatting import date_label, datum
 
 LABELS={'first_name':'Vorname','last_name':'Nachname','email':'E-Mail','salutation':'Anrede',
         'active':'Bestand','position':'Funktion','org_unit':'OE','employment_degree':'BG',
@@ -19,7 +19,7 @@ def display(key,value,employment=None):
         names=(employment or {}).get('manager_names',value)
         return ', '.join(str(name)+' (PN '+str(pn)+')' for name,pn in zip(names,value))
     if key=='permissions':
-        return '; '.join(' · '.join(str(p.get(k,'')) for k in ('permission','permission_for','valid_from','valid_to') if p.get(k)) for p in value)
+        return '; '.join(' · '.join(datum(p[k]) if k.startswith('valid_') else str(p[k]) for k in ('permission','permission_for','valid_from','valid_to') if p.get(k)) for p in value)
     return str(value)
 
 

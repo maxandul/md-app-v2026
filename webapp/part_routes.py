@@ -8,7 +8,6 @@ from flask import Blueprint,abort,current_app,flash,redirect,render_template,req
 from .db import get_db
 from .goal_routes import protect,actor
 from .services import part_responsibilities as parts,part_queries,reminders,part_actions,part_changes,part_change_links
-from .services.intake_views import date_label
 
 bp=Blueprint('parts',__name__,url_prefix='/arbeit/dialogteile')
 bp.before_request(protect)
@@ -141,7 +140,7 @@ def detail(case_id,kind):
         token=change_signer().dumps({'owner':session['part_change_owner'],'case_id':case_id,'kind':kind,
             'revision':part['responsibility_revision'],'proposal':proposal,'fingerprint':preview['fingerprint'],'nonce':secrets.token_urlsafe(24)})
         part_change_links.enrich(db,preview,url_for('parts.detail',case_id=case_id,kind=kind,back=back_link()))
-        return render('parts/change_preview.html',plan=preview,token=token,date_label=date_label)
+        return render('parts/change_preview.html',plan=preview,token=token)
     if request.method=='POST':
         action=request.form.get('action','preview')
         try:
@@ -178,7 +177,7 @@ def detail(case_id,kind):
     probation_option=db.execute('SELECT case_id,decision FROM hr_probation_outlook_options WHERE case_id=?',(case_id,)).fetchone() if case_requirements.available(db) else None
     from .services import part_documents
     return render('parts/detail.html',documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
-        history=history,pending_reminders=pending,date_label=date_label,changed_event=changed_event,
+        history=history,pending_reminders=pending,changed_event=changed_event,
         additions=[json.loads(r[0]) for r in db.execute("SELECT details_json FROM hr_goal_events WHERE action='additional_conversation_created' AND case_id=? ORDER BY id DESC",(case_id,))])
 
 
@@ -214,7 +213,7 @@ def additional(case_id):
         token=signer.dumps({'owner':session['additional_owner'],'case_id':case_id,'proposal':values,
             'fingerprint':plan['fingerprint'],'nonce':secrets.token_urlsafe(24)})
         for c in plan['parts']:part_change_links.enrich(db,c,back_link())
-        return render('parts/additional_preview.html',plan=plan,token=token,types=additions.TYPES,scopes=additions.SCOPES,date_label=date_label)
+        return render('parts/additional_preview.html',plan=plan,token=token,types=additions.TYPES,scopes=additions.SCOPES)
     if request.method=='POST':
         action=request.form.get('action','preview')
         try:
@@ -236,7 +235,7 @@ def additional(case_id):
     for c in context['parts']:part_change_links.enrich(db,c,back_link())
     manager=db.execute('SELECT first_name,last_name,org_unit FROM employees WHERE pn=?',(values['manager_pn'],)).fetchone()
     return render('parts/additional.html',context=context,values=values,types=additions.TYPES,scopes=additions.SCOPES,
-        manager_label=(manager['first_name']+' '+manager['last_name']+' · '+manager['org_unit']) if manager else 'Auswahl erneut prüfen',date_label=date_label)
+        manager_label=(manager['first_name']+' '+manager['last_name']+' · '+manager['org_unit']) if manager else 'Auswahl erneut prüfen')
 
 
 @bp.get('/<case_id>/zusaetzlich/<new_case_id>')
@@ -244,4 +243,4 @@ def additional_result(case_id,new_case_id):
     row=get_db().execute("SELECT details_json FROM hr_goal_events WHERE case_id=? AND action='additional_conversation_created' AND json_extract(details_json,'$.new_case_id')=?",(case_id,new_case_id)).fetchone()
     if not row:abort(404)
     details=json.loads(row[0])
-    return render('parts/additional_result.html',details=details,new_parts=parts.case_parts(get_db(),new_case_id),date_label=date_label)
+    return render('parts/additional_result.html',details=details,new_parts=parts.case_parts(get_db(),new_case_id))

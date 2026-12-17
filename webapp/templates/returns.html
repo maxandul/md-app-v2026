@@ -21,7 +21,7 @@
 
   <section class="content-card"><h2>Word-PDF-Prüfungen</h2><p>Gesamter Eingang über alle Durchläufe. Unzugeordnete Dateien sind noch keinem Jahr zugeordnet. {{ pdf_total }} Treffer.</p>
   <form method="get"><label>Dateiname oder Personalnummer<input name="pdf_q" value="{{ pdf_query }}"></label><label>Status<select name="pdf_status">{% for k,l in [('pending','Prüfung offen'),('dismissed','Zurückgestellt'),('not_md','Kein MD-Dokument'),('imported','Übernommen'),('historical','Zielquelle'),('duplicate','Dublette'),('all','Alle')] %}<option value="{{ k }}" {% if pdf_status==k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label><button class="button">Suchen</button></form>
-  <ul>{% for item in word_pdf_queue %}<li><a href="{{ url_for('main.word_pdf_review',import_id=item.id) }}">{{ item.original_filename }}</a> · {{ 'Kein MD-Dokument' if item.classification=='not_md' else 'Zurückgestellt' if item.dismissed else {'pending':'Prüfung offen','imported':'Übernommen','historical':'Zielquelle','duplicate':'Dublette'}.get(item.status) }} · {{ item.created_at }}</li>{% else %}<li>Keine passenden Eingänge.</li>{% endfor %}</ul>
+  <ul>{% for item in word_pdf_queue %}<li><a href="{{ url_for('main.word_pdf_review',import_id=item.id) }}">{{ item.original_filename }}</a> · {{ 'Kein MD-Dokument' if item.classification=='not_md' else 'Zurückgestellt' if item.dismissed else {'pending':'Prüfung offen','imported':'Übernommen','historical':'Zielquelle','duplicate':'Dublette'}.get(item.status) }} · {{ item.created_at|zeitpunkt }}</li>{% else %}<li>Keine passenden Eingänge.</li>{% endfor %}</ul>
   <nav>Seite {{ pdf_page }} von {{ pdf_pages }} {% if pdf_page>1 %}<a href="{{ url_for('main.returns_overview',pdf_page=pdf_page-1,pdf_q=pdf_query,pdf_status=pdf_status) }}">Zurück</a>{% endif %} {% if pdf_page<pdf_pages %}<a href="{{ url_for('main.returns_overview',pdf_page=pdf_page+1,pdf_q=pdf_query,pdf_status=pdf_status) }}">Weiter</a>{% endif %}</nav></section>
   <section class="split-layout">
     <aside class="info-box">
@@ -30,7 +30,7 @@
       <h3>Automatische Postfachprüfung: {{ 'Ein' if mail_schedule.enabled else 'Aus' }}</h3>
       <p>Montag bis Freitag um 07:30, 08:30 bis einschliesslich 17:30 Uhr (Ortszeit des Server-PCs). Während des regulären Durchlaufs einschalten, danach ausschalten. Einstellung bleibt nach einem Neustart erhalten. Der Windows-PC muss wach, die MD-App gestartet und klassisches Outlook für denselben Windows-Benutzer verfügbar sein. Der Browser darf geschlossen sein. Verpasste Termine werden nicht nachgeholt.</p>
       <form action="{{ url_for('main.configure_mail_schedule') }}" method="post"><input type="hidden" name="enabled" value="{{ '0' if mail_schedule.enabled else '1' }}"><button class="button" type="submit">Automatik {{ 'ausschalten' if mail_schedule.enabled else 'einschalten' }}</button></form>
-      {% if mail_schedule.last_started %}<p>Letzter Scanstart: {{ mail_schedule.last_started }}<br>Abgeschlossen: {{ mail_schedule.last_finished or 'Noch kein Abschluss protokolliert (läuft oder wurde unterbrochen)' }}</p>{% endif %}
+      {% if mail_schedule.last_started %}<p>Letzter Scanstart: {{ mail_schedule.last_started|zeitpunkt }}<br>Abgeschlossen: {{ mail_schedule.last_finished|zeitpunkt or 'Noch kein Abschluss protokolliert (läuft oder wurde unterbrochen)' }}</p>{% endif %}
       {% if mail_schedule.last_error %}<p class="issue-text">{{ mail_schedule.last_error }}</p>{% endif %}
       <form action="{{ url_for('main.scan_mail_inbox') }}" method="post"><button class="button" type="submit">Outlook-Postfach jetzt prüfen</button></form>
     </aside>
@@ -45,7 +45,7 @@
     <p>Noch ungeprüfte Feedbacks stehen oben in der PDF-Prüfwarteschlange.</p>
     {% if feedback_bundles %}
       <div class="table-wrap"><table><thead><tr><th>Erstellt</th><th>Vorgesetzte Person</th><th>Feedbacks</th><th>RPA-Datei</th></tr></thead><tbody>
-      {% for bundle in feedback_bundles %}<tr><td>{{ bundle.created_at }}</td><td><strong>{{ bundle.manager_name }}</strong><br><span class="muted">PN {{ bundle.manager_pn }} · Rückblick {{ bundle.review_year }}</span></td><td>{{ bundle.submission_count }}</td><td><span class="status status--staged">Bereitgestellt</span><br><span class="muted">{{ bundle.filename }}</span><br><a href="{{ url_for('main.feedback_bundle_download',bundle_id=bundle.id) }}">Sammel-PDF herunterladen</a></td></tr>{% endfor %}
+      {% for bundle in feedback_bundles %}<tr><td>{{ bundle.created_at|zeitpunkt }}</td><td><strong>{{ bundle.manager_name }}</strong><br><span class="muted">PN {{ bundle.manager_pn }} · Rückblick {{ bundle.review_year }}</span></td><td>{{ bundle.submission_count }}</td><td><span class="status status--staged">Bereitgestellt</span><br><span class="muted">{{ bundle.filename }}</span><br><a href="{{ url_for('main.feedback_bundle_download',bundle_id=bundle.id) }}">Sammel-PDF herunterladen</a></td></tr>{% endfor %}
       </tbody></table></div>
     {% else %}<div class="empty-state">Noch keine Feedback-Sammel-PDFs erstellt. Es entstehen keine offenen Aufgaben, solange keine Feedbacks eingehen.</div>{% endif %}
   </section>
@@ -62,7 +62,7 @@
       <div class="table-wrap"><table><thead><tr><th>Eingang</th><th>Absender und Betreff</th><th>Anhänge</th><th>Status</th></tr></thead><tbody>
       {% for message in mail_messages %}
         <tr>
-          <td>{{ message.received_at }}</td>
+          <td>{{ message.received_at|zeitpunkt }}</td>
           <td><strong>{{ message.sender_email }}</strong><br>{{ message.subject or 'Ohne Betreff' }}</td>
           <td>
             {% if message.attachments %}
@@ -91,7 +91,7 @@
     {% set return_tasks = tasks|selectattr('kind', 'equalto', 'Rücklauf')|list %}
     {% if return_tasks %}
       <div class="task-list">
-        {% for task in return_tasks %}<article class="task-row"><div><span class="priority priority--{{ task.priority }}">{{ task.priority|capitalize }}</span></div><div class="task-row__main"><span class="task-row__kind">{{ task.kind }}</span><h3>{{ task.title }}</h3><p>{{ task.subject }} · {{ task.context }}</p></div><div class="task-row__date"><span class="context-label">Eingang</span>{{ task.date }}</div><div><a class="button button--small" href="{{ url_for('return_work.detail',document_id=task.document_id,back=request.full_path) if task.target=='return_review' else person_file_url(task.case_id) }}">Rücklauf öffnen</a><br><a class="compact-action" href="{{ url_for('hr.person',pn=task.manager_pn,_anchor='team') }}">Team der Führungskraft</a></div></article>{% endfor %}
+        {% for task in return_tasks %}<article class="task-row"><div><span class="priority priority--{{ task.priority }}">{{ task.priority|capitalize }}</span></div><div class="task-row__main"><span class="task-row__kind">{{ task.kind }}</span><h3>{{ task.title }}</h3><p>{{ task.subject }} · {{ task.context }}</p></div><div class="task-row__date"><span class="context-label">Eingang</span>{{ task.date|zeitpunkt }}</div><div><a class="button button--small" href="{{ url_for('return_work.detail',document_id=task.document_id,back=request.full_path) if task.target=='return_review' else person_file_url(task.case_id) }}">Rücklauf öffnen</a><br><a class="compact-action" href="{{ url_for('hr.person',pn=task.manager_pn,_anchor='team') }}">Team der Führungskraft</a></div></article>{% endfor %}
       </div>
     {% else %}<div class="empty-state empty-state--success">Keine weiteren Fallaufgaben vorhanden. Offene Word-PDF-Prüfungen stehen in der Warteschlange oben.</div>{% endif %}
   </section>

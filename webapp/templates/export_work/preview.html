@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% from 'hr/_person.html' import person %}
 {% block title %}SAP-Datei erstellen{% endblock %}
-{% macro clarify_link(row) %}{% if row.hint_target=='leading' %}<a href="{{ url_for('main.dialogs',cycle_id=plan.cycle.id,q=row.last_name) }}">Massgebenden Rückblick auswählen</a>{% elif row.hint_target=='person' %}<a href="{{ url_for('hr.person',pn=row.employee_pn) }}">Stammdaten der Person öffnen</a>{% else %}<a href="{{ url_for('main.case_detail',cycle_id=plan.cycle.id,case_id=row.case_id) }}">Rückblick öffnen</a>{% endif %}{% endmacro %}
+{% macro clarify_link(row) %}{% if row.hint_target=='leading' %}<a href="{{ url_for('main.dialogs',cycle_id=plan.cycle.id,q=row.last_name) }}">Massgebenden Rückblick auswählen</a>{% elif row.hint_target=='person' %}<a href="{{ url_for('hr.person',pn=row.employee_pn) }}">Akte öffnen</a>{% else %}<a href="{{ url_for('main.case_detail',cycle_id=plan.cycle.id,case_id=row.case_id) }}">Rückblick öffnen</a>{% endif %}{% endmacro %}
 {% block content %}
 {% set n=plan.ready|length %}{% set k=plan.corrections|length %}{% set a=plan.counts.attention %}{% set w=plan.counts.waiting %}
 <section class="page-head"><p class="kicker">Daten & Auswertung · SAP-Export</p><h1>SAP-Datei {{ plan.cycle.review_year }}/{{ plan.cycle.outlook_year }} erstellen</h1><p>Die SAP-Datei enthält alle Rückblicke, die bereit sind; sie wird hier nur erstellt und nicht nach SAP übertragen.</p></section>

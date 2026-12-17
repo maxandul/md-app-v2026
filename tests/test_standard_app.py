@@ -27,7 +27,7 @@ class StandardAppTest(unittest.TestCase):
                 self.assertEqual(client.get('/').location, '/start')
                 for path in ('/arbeit', '/mitarbeitende', '/fuehrungskraefte',
                              '/stammdaten/abgleich', '/versand?view=overview'):
-                    response = client.get(path)
+                    response = client.get(path, follow_redirects=True)  # /fuehrungskraefte leads to the list of people
                     self.assertEqual(response.status_code, 200, path)
                     self.assertNotIn('HTML-Arbeitsmappe', response.text)
                 with app.app_context():

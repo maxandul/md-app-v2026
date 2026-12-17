@@ -27,7 +27,7 @@ class HRReviewSandboxTest(unittest.TestCase):
             self.assertEqual(response.status_code,200)
             self.assertIn('HR-TEST',response.text);self.assertIn('Lena',response.text)
             for path in ('/arbeit','/mitarbeitende','/fuehrungskraefte','/arbeit/feedback','/arbeit/uebergaben','/?view=cycles'):
-                page=client.get(path)
+                page=client.get(path,follow_redirects=True)  # /fuehrungskraefte leads to the list of people
                 self.assertEqual(page.status_code,200,path);self.assertIn('HR-TEST',page.text)
             with client.session_transaction() as session:csrf=session['goal_csrf']
             with app.app_context():

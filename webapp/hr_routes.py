@@ -87,39 +87,68 @@ def work():
     for row in data['rows']:row['href']=task_link(row)
     return render('hr/work.html',data,active_nav='work',filters=args,kinds=views.KINDS)
 
+def person_filters():
+    args=filters('q','org_unit','role');args['state']=request.args.get('state','open')
+    if args['role']!='manager':args['role']=''
+    return args
+
 @bp.get('/mitarbeitende')
 def people():
-    args=filters('q','org_unit');args['state']=request.args.get('state','open')
-    return render('hr/directory.html',views.people(get_db(),**args),active_nav='people',filters=args,mode='people',title='Personen')
+    args=person_filters()
+    return render('hr/directory.html',views.people(get_db(),**args),active_nav='people',filters=args)
 
 @bp.get('/suche')
 def search():
     """The search in the header: one person opens directly, several or none show the list."""
-    args=filters('q','org_unit');args['state']=request.args.get('state','all')
+    args=person_filters();args['state']=request.args.get('state','all')
     if not args['q']:return redirect(url_for('hr.people'))
     data=views.people(get_db(),**args)
     if data['total']==1:return redirect(url_for('hr.person',pn=data['rows'][0]['person_number']))
-    return render('hr/directory.html',data,active_nav='people',filters=args,mode='people',title='Personen',searched=True)
+    return render('hr/directory.html',data,active_nav='people',filters=args,searched=True)
 
 @bp.get('/fuehrungskraefte')
 def managers():
-    args=filters('q');args['state']=request.args.get('state','open')
-    return render('hr/directory.html',views.managers(get_db(),**args),active_nav='managers',filters=args,mode='managers',title='Personen')
-
-def part_list(person='',manager=''):
-    args=year_filter(filters('kind','org_unit'));args['state']=request.args.get('state','open')
-    data=views.parts(get_db(),person=person,manager=manager,**args)
-    subject=get_db().execute('SELECT first_name,last_name FROM persons WHERE person_number=?',(person or manager,)).fetchone()
-    if not subject:abort(404)
-    assignments=get_db().execute('SELECT * FROM employment_assignments WHERE person_number=? ORDER BY assignment_number',(person,)).fetchall() if person else []
-    return render('hr/parts.html',data,active_nav='people' if person else 'managers',filters=args,subject=subject,person=person,manager=manager,assignments=assignments,event_labels=EVENT_TYPE_LABELS,
-        back=back_link(url_for('hr.people' if person else 'hr.managers')))
+    """Former list of managers: the list of people, managers only."""
+    kept={key:request.args[key] for key in ('q','state','page') if request.args.get(key)}
+    return redirect(url_for('hr.people',role='manager',**kept))
 
 @bp.get('/mitarbeitende/<pn>')
-def person(pn):return part_list(person=pn)
+def person(pn):
+    """The file of a person: reviews and outlooks, the team if responsible for any, returns and, on request, the history."""
+    from .services import intake_views, person_display, person_history
+    db=get_db()
+    subject=(db.execute('SELECT person_number,first_name,last_name FROM persons WHERE person_number=?',(pn,)).fetchone()
+             or db.execute('SELECT pn AS person_number,first_name,last_name FROM employees WHERE pn=?',(pn,)).fetchone())
+    if not subject:abort(404)
+    args=request.args.to_dict()
+    def here(**updates):
+        values={**args,**updates};values.pop('back',None)
+        anchor=values.pop('_anchor',None)
+        return url_for('hr.person',pn=pn,_anchor=anchor,**{k:v for k,v in values.items() if v not in (None,'')})
+    size=request.args.get('page_size',25,type=int)
+    state=request.args.get('state','all');state=state if state in ('open','all') else 'all'
+    own_filters=dict(year=request.args.get('year',type=int),state=state)
+    own=views.parts(db,person=pn,page_number=request.args.get('page',1,type=int),page_size=size,newest=True,**own_filters)
+    team=views.team(db,pn)
+    team_rows=views.parts(db,manager=pn,state='all',page_number=request.args.get('team_page',1,type=int),page_size=size) if team['total'] else None
+    assignments=db.execute('SELECT * FROM employment_assignments WHERE person_number=? ORDER BY assignment_number',(pn,)).fetchall()
+    contexts={}
+    for context in person_display.enrich(db,[{'person_number':pn}])[0]['current_contexts']:
+        contexts.setdefault(context['id'],[]).append(context)
+    open_parts=views.person_actions(db,pn)
+    history=request.args.get('verlauf',type=int)
+    return render_template('hr/person.html',active_nav='people',subject=subject,pn=pn,own=own,own_filters=own_filters,team=team,team_rows=team_rows,
+        assignments=assignments,contexts=contexts,newest=open_parts[0] if open_parts else None,
+        outlook=next((r for r in open_parts if r['document_kind']=='outlook'),None),
+        returns=intake_views.returns(db,person=pn,state='all',newest=True)['rows'][:10],
+        history=person_history.entries(db,pn,page=history) if history else None,
+        event_labels=EVENT_TYPE_LABELS,date_label=intake_views.date_label,here=here,back=back_link(url_for('hr.people')))
 
 @bp.get('/fuehrungskraefte/<pn>')
-def manager(pn):return part_list(manager=pn)
+def manager(pn):
+    """Former page of a manager: the file of the person, at the team."""
+    kept={'back':request.args['back']} if request.args.get('back') else {}
+    return redirect(url_for('hr.person',pn=pn,_anchor='team',**kept))
 
 @bp.get('/arbeit/feedback')
 def feedback():

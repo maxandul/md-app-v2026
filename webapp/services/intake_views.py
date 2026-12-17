@@ -47,7 +47,8 @@ def documents(db, **filters):
     return value
 
 
-def returns(db, *, q='',state='open',page=1):
+def returns(db, *, q='',state='open',page=1,person='',newest=False):
+    """Current returns; ``person``: exactly this personnel number; ``newest``: latest first."""
     where=['s.is_current=1'];params=[]
     if state=='open':where.append('NOT s.complete AND NOT '+hr_views.RETURN_WAITING)
     elif state=='waiting':where.append('NOT s.complete AND '+hr_views.RETURN_WAITING)
@@ -56,15 +57,18 @@ def returns(db, *, q='',state='open',page=1):
     if q:
         where.append("p.first_name||' '||p.last_name||' '||d.original_filename||' '||d.employee_pn LIKE ?")
         params.append('%'+q+'%')
+    if person:where.append('d.employee_pn=?');params.append(person)
     sql='''SELECT d.id,p.first_name,p.last_name,d.employee_pn,d.original_filename,d.document_kind,
-        c.employment_assignment,s.manager_pn,o.form_org_unit AS org_unit,d.received_at,s.complete
+        c.employment_assignment,s.manager_pn,o.form_org_unit AS org_unit,d.received_at,s.complete,
+        s.external_open,s.handoff_unclear,s.due_file,s.scan_missing
         FROM hr_return_status s JOIN official_documents d ON d.id=s.document_id
         JOIN persons p ON p.person_number=d.employee_pn JOIN dialog_cases c ON c.case_id=d.case_id
         LEFT JOIN hr_resolved_obligations o ON o.id=d.document_obligation_id WHERE '''+' AND '.join(where)
-    value=hr_views.page(db,sql,params,number=page,order='s.complete,d.received_at,d.id')
+    value=hr_views.page(db,sql,params,number=page,order='d.received_at DESC,d.id DESC' if newest else 's.complete,d.received_at,d.id')
     person_display.enrich(db,value['rows'])
     for row in value['rows']:
-        row['next_action']=return_review.next_action(return_review.view(db,row['id'],include_history=False))
+        # The state columns of ``hr_return_status`` are what ``return_review.view`` reads them from.
+        row['next_action']=return_review.next_action(row)
     return value
 
 

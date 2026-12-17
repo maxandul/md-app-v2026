@@ -15,7 +15,7 @@ NAV_AREAS = {
     'cycle': 'cycle', 'overview': 'cycle', 'master_data': 'cycle', 'parts': 'cycle', 'dialogs': 'cycle',
     'dispatch': 'cycle', 'goal_work': 'cycle', 'year_end': 'cycle',
     'returns': 'inbox', 'feedback': 'inbox',
-    'people': 'people', 'managers': 'people',
+    'people': 'people',
     'data': 'data', 'analytics': 'data', 'sap_export': 'data', 'handoffs': 'data', 'clarifications': 'data',
     'help': None, 'administration': None,
 }

@@ -109,6 +109,22 @@ class EventsPageTest(unittest.TestCase):
         self.assertNotIn(f'action="/dialog-events/{orphan}/attach"', html)
         self.assertIn('href="/durchlauf?new=yes&amp;year=2024">Zuerst Durchlauf 2024 anlegen</a>', html)
 
+    def test_single_review_without_a_choice_for_sap_needs_a_decision(self):
+        """The SAP file holds such a review back, so it is not hidden behind «Alle»."""
+        with self.db:
+            # 111115 has one review in the cycle; without a choice it waits for HR.
+            self.db.execute("""UPDATE dialog_events SET sap_leading=0 WHERE employment_id IN
+                (SELECT id FROM employment_assignments WHERE person_number='111115')""")
+        self.assertIn('111115', self.events(self.page('/dialoge')))
+        event = self.db.execute("""SELECT de.id FROM dialog_events de JOIN employment_assignments ea ON ea.id=de.employment_id
+            WHERE ea.person_number='111115'""").fetchone()[0]
+        set_leading_sap_event(self.db, event)
+        self.assertNotIn('111115', self.events(self.page('/dialoge')))
+        # A probation review never goes to SAP: no decision, also without any choice.
+        with self.db:
+            self.db.execute("UPDATE dialog_events SET sap_leading=0,event_type='probation_review',required_scope='review_only' WHERE id=?", (event,))
+        self.assertNotIn('111115', self.events(self.page('/dialoge')))
+
     def test_event_page_offers_neither_opening_a_cycle_nor_its_deadlines(self):
         html = self.page('/dialoge', cycle_id=self.cycle_id, show='all')
         for removed in ('Durchlauf eröffnen', 'name="sap_import_id"', 'action="/cycles"', '/deadlines',

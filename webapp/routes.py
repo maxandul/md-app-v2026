@@ -144,16 +144,18 @@ def _planning_back():
 
 
 def _decisions(events):
-    """Marks what needs HR: an event without a cycle, or several reviews of one employment and year none chosen for SAP."""
+    """Marks what needs HR: an event without a cycle, or reviews of one employment and year none chosen for SAP."""
+    from .services.dialog_events import NO_SAP_TYPES
     groups = {}
     for item in events:
         item["decision"] = ""
         if item["status"] != "cancelled" and item["required_scope"] in ("full", "review_only"):
             groups.setdefault((item["employment_id"], item["review_year"]), []).append(item)
     for group in groups.values():
-        if len(group) > 1 and not any(item["sap_leading"] for item in group):
+        # The SAP file holds such a review back until one is chosen, also when only one is left.
+        if not any(item["sap_leading"] for item in group):
             for item in group:
-                if item["legacy_case_id"]:
+                if item["legacy_case_id"] and item["event_type"] not in NO_SAP_TYPES:
                     item["decision"] = "sap"
     for item in events:
         if item["cycle_id"] is None and item["status"] != "cancelled":

@@ -541,6 +541,10 @@ def dialog_event_rows(connection: sqlite3.Connection) -> list[dict]:
     return result
 
 
+# Probation documents never go to SAP.
+NO_SAP_TYPES = ("probation_review", "probation_outlook")
+
+
 def set_leading_sap_event(connection: sqlite3.Connection, event_db_id: int) -> None:
     event = connection.execute(
         """

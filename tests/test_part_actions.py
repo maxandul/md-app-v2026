@@ -97,6 +97,21 @@ class PartActionsTest(unittest.TestCase):
         self.assertEqual(audit['reason'],'Abgesprochene Verlängerung')
         with self.assertRaisesRegex(ValueError,'bereits gestartet'):self.execute(key)
 
+    def test_deadline_of_all_parts_of_one_manager_in_the_overview(self):
+        # Replaces «Frist anpassen» of the former reporting-line page.
+        filters=dict(self.filters(),q='',manager='111116',state='open')
+        chosen=actions.select(self.db,owner=self.owner,filters=filters,mode='all')
+        own={r[0] for r in self.db.execute('''SELECT id FROM hr_resolved_obligations WHERE manager_pn='111116'
+            AND document_kind IN ('review','outlook') AND status NOT IN ('complete','cancelled')''')}
+        self.assertTrue(own);self.assertEqual(set(chosen['ids']),own)
+        before={r['id']:r['due_date'] for r in self.db.execute('SELECT id,due_date FROM document_obligations')}
+        result=self.execute(self.preview(chosen))
+        changed={r['obligation_id'] for r in self.db.execute('SELECT obligation_id FROM deadline_changes')}
+        self.assertEqual(result['changed'],len(changed));self.assertTrue(changed);self.assertTrue(changed<=own)
+        after={r['id']:r['due_date'] for r in self.db.execute('SELECT id,due_date FROM document_obligations')}
+        self.assertEqual({i for i in before if before[i]!=after[i]},changed)
+        self.assertEqual({r[0] for r in self.db.execute('SELECT scope FROM deadline_changes')},{'case'})
+
     def test_changed_responsibility_return_or_date_prevents_execution(self):
         for column,value in [('due_date','2029-01-01'),('status','received')]:
             with self.subTest(column=column):

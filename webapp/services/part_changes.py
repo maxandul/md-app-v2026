@@ -64,13 +64,13 @@ def context(db,case_id,kind):
     return {'part':part,'other_parts':[p for p in parts.case_parts(db,case_id) if p['kind']!=kind], 'effects':effects(db,part)}
 
 
-def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,expected_revision,reason):
+def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,expected_revision,reason=''):
+    """The preview of a change of responsibility or period of one part; the reason is optional."""
     value=context(db,case_id,kind);part=value['part']
     if expected_revision!=part['responsibility_revision']:raise ValueError('Die Zuständigkeit wurde inzwischen geändert. Bitte die aktuelle Grundlage neu prüfen.')
     manager=db.execute('SELECT pn,first_name,last_name,org_unit,email FROM employees WHERE pn=? AND active=1',(manager_pn,)).fetchone()
     if not manager:raise ValueError('Bitte eine aktive Führungskraft aus der Namensauswahl wählen.')
     if form_org_source not in ('employee','manager'):raise ValueError('Bitte die Herkunft der Formular-OE wählen.')
-    if not reason.strip():raise ValueError('Bitte den Grund der Änderung festhalten.')
     try:
         start,end=date.fromisoformat(period_start),date.fromisoformat(period_end)
         if start>end:raise ValueError()
@@ -83,7 +83,7 @@ def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,ex
         raise ValueError('Der reguläre Ausblick muss innerhalb des Ausblickjahres liegen.')
     proposed={'manager_pn':manager_pn,'manager_name':manager['first_name']+' '+manager['last_name'],'recipient_email':manager['email'],
         'form_org_source':form_org_source,'form_org_unit':part['employee_org_unit'] if form_org_source=='employee' else manager['org_unit'],
-        'period_start':period_start,'period_end':period_end,'reason':reason.strip()}
+        'period_start':period_start,'period_end':period_end,'reason':(reason or '').strip()}
     changed=[k for k in ('manager_pn','form_org_source','form_org_unit','period_start','period_end') if proposed[k]!=part[k]]
     if not changed:raise ValueError('Die Auswahl entspricht bereits der bestehenden Zuordnung. Es wird keine Änderung gespeichert.')
     blockers=[];codes=[];impact=value['effects']

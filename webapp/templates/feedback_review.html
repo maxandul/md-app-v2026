@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Feedback prüfen · MD-Verwaltung{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('main.dashboard') }}">Übersicht</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Rückläufe</a><span aria-hidden="true">/</span><span>Feedback-Prüfung</span></nav>
+<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Rückläufe</a><span aria-hidden="true">/</span><span>Feedback-Prüfung</span></nav>
 <section class="page-head"><div><p class="kicker">Feedback an Führungskräfte</p><h1>{{ item.original_filename }}</h1><p>Führungskraft und Rückblickjahr bestätigen. Es entsteht keine Rückblick-/Ausblickpflicht und keine Mahnung für fehlende Feedbacks.</p></div></section>
 <p><a href="{{ url_for('main.word_pdf_original',import_id=item.id) }}" target="_blank" rel="noopener">Original-PDF öffnen</a> · <a href="{{ url_for('main.returns_overview') }}#feedbacks">Zur Sammlung</a></p>
 {% if parsed.issues %}<section class="content-card"><h2>Zu prüfen</h2><ul>{% for issue in parsed.issues %}<li>{{ issue }}</li>{% endfor %}</ul></section>{% endif %}
@@ -10,7 +10,7 @@
 <p>Prüfe Führungskraft, Rückblickjahr und die erfassten Angaben am Original. Keine Unterschriftenprüfung. Bei korrekten Angaben «Feedback übernehmen»: nur Projektsammlung, noch keine Roboterübergabe. Bei Unklarheit Entwurf speichern und Rückfrage halten; falschen Eingang zurückstellen. Die Zusammenführung wird unter Rückläufe → Feedbacks manuell ausgelöst.</p><form method="post"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><fieldset {% if item.status!='pending' %}disabled{% endif %}>
 <section class="content-card"><h2>Zuordnung</h2>
 <label>Führungskraft<select name="manager_pn" required><option value="">Bitte wählen</option>{% for manager in managers %}<option value="{{ manager.pn }}" {% if reviewed.manager_pn==manager.pn %}selected{% endif %}>{{ manager.first_name }} {{ manager.last_name }} · PN {{ manager.pn }}</option>{% endfor %}</select></label>
-<label>Rückblickjahr<select name="cycle_id" required><option value="">Bitte wählen</option>{% for cycle in cycles %}<option value="{{ cycle.id }}" {% if reviewed.cycle_id|string==cycle.id|string %}selected{% endif %}>{{ cycle.review_year }} ({{ cycle.status }})</option>{% endfor %}</select></label>
+<label>Rückblickjahr<select name="cycle_id" required><option value="">Bitte wählen</option>{% for cycle in cycles %}<option value="{{ cycle.id }}" {% if reviewed.cycle_id|string==cycle.id|string %}selected{% endif %}>{{ cycle.review_year }} ({{ phases[cycle.id] }})</option>{% endfor %}</select></label>
 <p>Ein Gespräch im Januar kann zum Rückblick des Vorjahres gehören. Die Zuordnung wird nicht aus dem Gesprächsdatum abgeleitet.</p></section>
 <section class="content-card"><h2>Kompetenzen und Textfelder</h2><p>Automatisch erkannte Texte mit dem Original vergleichen und ergänzen. Nur geprüfte Felder werden für Kompetenzen und Zeichenanzahlen erfasst; ungeprüft bleibt unbekannt.</p>
 {% for key,label in fields.items() %}<details {% if reviewed.feedback_fields.get(key) %}open{% endif %}><summary>{{ label }}{% if key in reviewed.feedback_fields %} · {{ reviewed.feedback_fields[key]|length }} Zeichen{% endif %}</summary>

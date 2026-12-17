@@ -6,52 +6,108 @@ import sqlite3
 from datetime import date, datetime
 
 
-CYCLE_STATUS_LABELS = {
-    "vorbereitung": "Vorbereitung",
-    "versand": "Versand",
-    "ruecklauf": "Rücklauf und Verarbeitung",
-    "abgeschlossen": "Abgeschlossen",
+# Stored in ``cycles.status``: only open or closed steers anything. A new or reopened
+# cycle stores ``OPEN``; values of the former manual phases may remain in older data.
+OPEN = "vorbereitung"
+CLOSED = "abgeschlossen"
+PREPARATION, DISPATCH, RETURNS = "vorbereitung", "versand", "ruecklauf"
+PHASE_LABELS = {
+    PREPARATION: "Vorbereitung",
+    DISPATCH: "Versand",
+    RETURNS: "Rücklauf",
+    CLOSED: "Abgeschlossen",
 }
 
-_CYCLE_STATUS_TRANSITIONS = {
-    "vorbereitung": {"versand"},
-    "versand": {"vorbereitung", "ruecklauf"},
-    "ruecklauf": {"versand", "abgeschlossen"},
-    "abgeschlossen": {"ruecklauf"},
-}
+
+def _sent(connection: sqlite3.Connection, cycle_id: int) -> bool:
+    """Something of the cycle was confirmed sent (``part_delivery.SENT``): a package, an individual output or a former package."""
+    from .part_delivery import SENT
+    return bool(connection.execute(
+        """
+        SELECT EXISTS(SELECT 1 FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id = p.id
+                      WHERE p.cycle_id = :cycle AND d.status = :sent)
+            OR EXISTS(SELECT 1 FROM word_person_corrections w JOIN dialog_cases c ON c.case_id = w.case_id
+                      WHERE c.cycle_id = :cycle AND w.status = :sent)
+            OR EXISTS(SELECT 1 FROM package_events e JOIN mail_deliveries m ON m.package_event_id = e.id
+                      WHERE e.cycle_id = :cycle AND m.status = :sent)
+        """,
+        {"cycle": cycle_id, "sent": SENT},
+    ).fetchone()[0])
 
 
-def change_cycle_status(
-    connection: sqlite3.Connection, *, cycle_id: int, new_status: str, closure_reason: str = "", closure_owner: str = "", external_checked: bool = False
-) -> tuple[str, str]:
-    """Ändert die steuernde Prozessphase kontrolliert um genau einen Schritt."""
+def _returned(connection: sqlite3.Connection, cycle_id: int) -> bool:
+    """A review or outlook of the cycle came back (``part_delivery.RETURNED``)."""
+    from .part_delivery import RETURNED
+    marks = ",".join("?" for _ in RETURNED)
+    return bool(connection.execute(
+        f"""
+        SELECT EXISTS(SELECT 1 FROM document_obligations o JOIN dialog_events e ON e.id = o.dialog_event_id
+                      WHERE e.cycle_id = ? AND o.status IN ({marks}))
+        """,
+        (cycle_id, *RETURNED),
+    ).fetchone()[0])
+
+
+def cycle_phase(connection: sqlite3.Connection, cycle) -> str:
+    """The phase of a cycle, derived from its data and never stored.
+
+    «abgeschlossen» once closed; otherwise «ruecklauf» from the first return,
+    «versand» from the first confirmed dispatch, else «vorbereitung». Which open
+    value ``cycles.status`` holds steers nothing.
+    """
+    if cycle["status"] == CLOSED:
+        return CLOSED
+    if _returned(connection, cycle["id"]):
+        return RETURNS
+    if _sent(connection, cycle["id"]):
+        return DISPATCH
+    return PREPARATION
+
+
+def phase_labels(connection: sqlite3.Connection, cycles) -> dict[int, str]:
+    """Cycle id -> label of its phase («Vorbereitung», «Versand», «Rücklauf», «Abgeschlossen»)."""
+    return {cycle["id"]: PHASE_LABELS[cycle_phase(connection, cycle)] for cycle in cycles}
+
+
+def close_cycle(
+    connection: sqlite3.Connection, *, cycle_id: int, closure_reason: str = "", closure_owner: str = "", external_checked: bool = False
+) -> None:
+    """Closes an open cycle, from any phase, and records the closure (``workflow_cycle_closures``).
+
+    Requires the external processing checked and, while tasks are open, a
+    person responsible for the remaining cases.
+    """
     cycle = connection.execute(
         "SELECT status FROM cycles WHERE id = ?", (cycle_id,)
     ).fetchone()
     if not cycle:
         raise LookupError("Jahresprozess nicht gefunden.")
-    old_status = cycle["status"]
-    if new_status == old_status:
-        return old_status, new_status
-    if new_status not in _CYCLE_STATUS_TRANSITIONS.get(old_status, set()):
-        raise ValueError(
-            "Die Prozessphase kann nur um einen Schritt vor- oder zurückgesetzt werden."
-        )
-    if new_status == 'abgeschlossen':
-        from .hr_workflow import closure_summary, stamp
-        import json
-        summary = closure_summary(connection,cycle_id)
-        if not external_checked:
-            raise ValueError('Bitte zuerst die Abschlussprüfung öffnen und die externe Dossier-/SAP-Verarbeitung prüfen.')
-        if any(summary.values()) and not closure_owner.strip():
-            raise ValueError('Es bestehen offene Aufgaben. Bitte zuerst erledigen oder eine verantwortliche Person für Restfälle angeben.')
-        connection.execute("""INSERT INTO workflow_cycle_closures(cycle_id,reason,owner,summary_json,created_at) VALUES (?,?,?,?,?)
-            ON CONFLICT(cycle_id) DO UPDATE SET reason=excluded.reason,owner=excluded.owner,summary_json=excluded.summary_json,created_at=excluded.created_at""",(cycle_id,closure_reason.strip(),closure_owner.strip(),json.dumps(summary,ensure_ascii=False),stamp()))
-    connection.execute(
-        "UPDATE cycles SET status = ? WHERE id = ?", (new_status, cycle_id)
-    )
+    if cycle["status"] == CLOSED:
+        raise ValueError("Der Durchlauf ist bereits abgeschlossen.")
+    from .hr_workflow import closure_summary, stamp
+    import json
+    summary = closure_summary(connection, cycle_id)
+    if not external_checked:
+        raise ValueError('Bitte zuerst die Abschlussprüfung öffnen und die externe Dossier-/SAP-Verarbeitung prüfen.')
+    if any(summary.values()) and not closure_owner.strip():
+        raise ValueError('Es bestehen offene Aufgaben. Bitte zuerst erledigen oder eine verantwortliche Person für Restfälle angeben.')
+    connection.execute("""INSERT INTO workflow_cycle_closures(cycle_id,reason,owner,summary_json,created_at) VALUES (?,?,?,?,?)
+        ON CONFLICT(cycle_id) DO UPDATE SET reason=excluded.reason,owner=excluded.owner,summary_json=excluded.summary_json,created_at=excluded.created_at""",(cycle_id,closure_reason.strip(),closure_owner.strip(),json.dumps(summary,ensure_ascii=False),stamp()))
+    connection.execute("UPDATE cycles SET status = ? WHERE id = ?", (CLOSED, cycle_id))
     connection.commit()
-    return old_status, new_status
+
+
+def reopen_cycle(connection: sqlite3.Connection, *, cycle_id: int) -> None:
+    """Opens a closed cycle again; its phase is derived from its data again. The closure record stays."""
+    cycle = connection.execute(
+        "SELECT status FROM cycles WHERE id = ?", (cycle_id,)
+    ).fetchone()
+    if not cycle:
+        raise LookupError("Jahresprozess nicht gefunden.")
+    if cycle["status"] != CLOSED:
+        raise ValueError("Der Durchlauf ist nicht abgeschlossen.")
+    connection.execute("UPDATE cycles SET status = ? WHERE id = ?", (OPEN, cycle_id))
+    connection.commit()
 
 
 def _suggest_scope(exit_date: str, probation_end: str, review_year: int) -> tuple[str, str]:
@@ -392,107 +448,3 @@ def dashboard_data(connection: sqlite3.Connection) -> dict:
         selections={r['applied_import_id']:r['batch_id'] for r in connection.execute('SELECT applied_import_id,batch_id FROM hr_sap_changes WHERE applied_import_id IS NOT NULL')}
         imports=[{**dict(r),'selection_batch_id':selections.get(r['id'])} for r in imports]
     return {"imports": imports, "cycles": cycles}
-
-
-def cycle_overview(connection: sqlite3.Connection, cycle_id: int) -> tuple[sqlite3.Row, list]:
-    cycle = connection.execute(
-        """
-        SELECT c.*, si.original_filename, si.imported_at
-        FROM cycles c JOIN sap_imports si ON si.id = c.sap_import_id
-        WHERE c.id = ?
-        """,
-        (cycle_id,),
-    ).fetchone()
-    if not cycle:
-        raise LookupError("Jahresprozess nicht gefunden.")
-    from webapp.migrations import available
-    if available(connection):
-        from .part_queries import managers
-        return cycle,managers(connection,cycle_id)
-    managers = connection.execute(
-        """
-        WITH case_summary AS (
-            SELECT manager_pn,
-                   COUNT(*) AS case_count,
-                   SUM(CASE WHEN status IN ('vollstaendig', 'kein_md') THEN 1 ELSE 0 END) AS done_count,
-                   SUM(CASE WHEN status = 'in_bearbeitung' THEN 1 ELSE 0 END) AS progress_count
-            FROM dialog_cases
-            WHERE cycle_id = ? AND active = 1
-            GROUP BY manager_pn
-        ), manager_scope AS (
-            SELECT manager_pn FROM case_summary
-            UNION
-            SELECT DISTINCT manager_pn FROM package_events
-            WHERE cycle_id = ? AND direction = 'versand'
-        ), event_summary AS (
-            SELECT manager_pn,
-                   MAX(CASE WHEN direction = 'versand' THEN created_at END) AS sent_at,
-                   MAX(CASE WHEN direction = 'ruecklauf' THEN created_at END) AS returned_at
-            FROM package_events
-            WHERE cycle_id = ?
-            GROUP BY manager_pn
-        ), document_summary AS (
-            SELECT od.manager_pn,
-                   MAX(od.received_at) AS pdf_received_at,
-                   SUM(CASE
-                       WHEN od.variant = 'digital' AND od.is_current = 1
-                        AND od.signature_checked = 0 THEN 1 ELSE 0 END
-                   ) AS signature_check_count,
-                   SUM(CASE
-                       WHEN od.variant = 'digital' AND od.is_current = 1
-                        AND od.scan_required = 1 AND od.signature_checked = 1
-                        AND NOT EXISTS (
-                            SELECT 1 FROM official_documents scan
-                            WHERE scan.case_id = od.case_id
-                              AND scan.document_kind = od.document_kind
-                              AND scan.variant = 'scan' AND scan.is_current = 1
-                        ) THEN 1 ELSE 0 END
-                   ) AS scan_pending_count
-            FROM official_documents od
-            WHERE od.cycle_id = ?
-            GROUP BY od.manager_pn
-        )
-        SELECT ms.manager_pn,
-               COALESCE(NULLIF(TRIM(m.first_name || ' ' || m.last_name), ''), 'VG ' || ms.manager_pn) AS manager_name,
-               m.email AS manager_email,
-               COALESCE(cs.case_count, 0) AS case_count,
-               COALESCE(cs.done_count, 0) AS done_count,
-               COALESCE(cs.progress_count, 0) AS progress_count,
-               es.sent_at, COALESCE(ds.pdf_received_at, es.returned_at) AS returned_at,
-               COALESCE(ds.signature_check_count, 0) AS signature_check_count,
-               COALESCE(ds.scan_pending_count, 0) AS scan_pending_count
-        FROM manager_scope ms
-        LEFT JOIN case_summary cs ON cs.manager_pn = ms.manager_pn
-        LEFT JOIN employees m ON m.pn = ms.manager_pn
-        LEFT JOIN event_summary es ON es.manager_pn = ms.manager_pn
-        LEFT JOIN document_summary ds ON ds.manager_pn = ms.manager_pn
-        ORDER BY manager_name, cs.manager_pn
-        """,
-        (cycle_id, cycle_id, cycle_id, cycle_id),
-    ).fetchall()
-    return cycle, managers
-
-
-def manager_case_overview(
-    connection: sqlite3.Connection, cycle_id: int, manager_pn: str
-) -> tuple[sqlite3.Row, dict, list, list]:
-    cycle, managers = cycle_overview(connection, cycle_id)
-    manager_row = next((row for row in managers if row["manager_pn"] == manager_pn), None)
-    if manager_row is None:
-        raise LookupError("Führungslinie nicht gefunden.")
-    manager = dict(manager_row)
-    from .documents import case_document_overview
-
-    cases = case_document_overview(
-        connection, cycle_id=cycle_id, manager_pn=manager_pn
-    )
-    events = connection.execute(
-        """
-        SELECT direction, revision, filename, created_at, sha256
-        FROM package_events
-        WHERE cycle_id = ? AND manager_pn = ?
-        ORDER BY id DESC
-        """,
-        (cycle_id, manager_pn),
-    ).fetchall()
-    return cycle, manager, cases, events

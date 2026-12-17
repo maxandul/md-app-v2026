@@ -53,7 +53,9 @@ class AdditionalConversationTest(unittest.TestCase):
         case=person_corrections.person(self.db,new,self.cycle_id)
         ids,errors=person_corrections.prepare_groups(self.db,case=case,kinds=['review','outlook'],template_paths=self.paths,output_dir=self.root/'additional-forms')
         self.assertFalse(errors);self.assertEqual(len(ids),1)
-        page=self.client.get(response.location);self.assertEqual(page.status_code,200);self.assertIn('Unterlagen für den neuen Auftrag',page.text)
+        page=self.client.get(response.location);self.assertEqual(page.status_code,200)
+        self.assertIn('href="/mitarbeitende/111113#rueckblicke">Zur Akte: Unterlagen erstellen</a>',page.text)
+        self.assertNotIn('word-correction',page.text)
 
     def test_add_probation_from_open_outlook_and_prepare_only_the_new_form(self):
         with self.db:
@@ -69,7 +71,7 @@ class AdditionalConversationTest(unittest.TestCase):
         before=parts.resolve(self.db,self.case_id,'outlook')
         person_page=self.client.get('/mitarbeitende/111113')
         self.assertIn('>Rückblick Probezeit erfassen</a>',person_page.text)
-        self.assertIn('>Unterlagen einzeln neu erstellen</a>',person_page.text)
+        self.assertIn('>Unterlagen neu erstellen</a>',person_page.text)
         page=self.client.get(f'/arbeit/dialogteile/{self.case_id}/zusaetzlich?type=probation_review')
         self.assertIn('Nur Rückblick Probezeit',page.text)
         self.assertIn('name="period_start" type="date" value="2025-08-01"',page.text)
@@ -86,8 +88,11 @@ class AdditionalConversationTest(unittest.TestCase):
         new=self.saved()['new_case_id']
         self.assertEqual([(p['kind'],p['event_type']) for p in parts.case_parts(self.db,new)],[('review','probation_review')])
         result=self.client.get(saved.location)
-        self.assertIn('Word-Vorlage für den Probezeitrückblick erstellen',result.text)
-        self.assertIn(f'/cycles/{self.cycle_id}/cases/{new}/word-correction?kind=probation',result.text)
+        self.assertIn('href="/mitarbeitende/111113#rueckblicke">Zur Akte: Unterlagen erstellen</a>',result.text)
+        self.assertNotIn('word-correction',result.text)
+        # The single recreation is an action of the file; it offers the new probation form.
+        person_page=self.client.get('/mitarbeitende/111113')
+        self.assertIn(f'/cycles/{self.cycle_id}/cases/{new}/word-correction?kind=probation',person_page.text)
         word_url=f'/cycles/{self.cycle_id}/cases/{new}/word-correction'
         output=self.client.post(word_url,data={'csrf_token':self.csrf,'kind':'probation'},follow_redirects=True)
         self.assertEqual(output.status_code,200)
@@ -96,7 +101,7 @@ class AdditionalConversationTest(unittest.TestCase):
         self.assertTrue(row['subject'].startswith('Rückblick Probezeit'))
         self.assertEqual([doc['kind'] for doc in json.loads(row['manifest_json'])['documents']],['probation'])
 
-    def test_manual_probation_event_leads_directly_to_the_word_template(self):
+    def test_manual_probation_event_leads_to_the_file_with_the_word_template_action(self):
         employment=self.db.execute("SELECT id FROM employment_assignments WHERE person_number='111113' AND assignment_number='1'").fetchone()[0]
         response=self.client.post('/dialog-events',data={
             'csrf_token':self.csrf,'employment_id':employment,'manager_pn':'111114','review_year':2025,
@@ -105,7 +110,9 @@ class AdditionalConversationTest(unittest.TestCase):
         },follow_redirects=True)
         self.assertEqual(response.status_code,200)
         self.assertIn('Ein bestehender Ausblick bleibt als eigener Auftrag bestehen',response.text)
-        self.assertIn('value="probation" checked',response.text)
+        new=self.db.execute("SELECT legacy_case_id FROM dialog_events WHERE event_type='probation_review'").fetchone()[0]
+        self.assertEqual(response.request.path,'/mitarbeitende/111113')
+        self.assertIn(f'/cycles/{self.cycle_id}/cases/{new}/word-correction?kind=probation',response.text)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM word_person_corrections').fetchone()[0],0)
 
     def test_replace_retires_whole_old_order_preserves_sent_files_and_is_repeatable(self):
@@ -125,12 +132,30 @@ class AdditionalConversationTest(unittest.TestCase):
         dialog_events.sync_cycle_events(self.db,self.cycle_id)
         self.assertEqual(parts.resolve(self.db,self.case_id)['event_status'],'cancelled')
 
-    def test_partial_replacement_and_missing_decision_or_reason_are_rejected(self):
-        for updates in ({'disposition':''},{'reason':''}):
-            page=self.preview(**updates);self.assertNotIn('name="change_token"',page.text)
+    def test_partial_replacement_and_missing_decision_are_rejected_the_reason_is_optional(self):
+        page=self.preview(disposition='');self.assertNotIn('name="change_token"',page.text)
+        self.proof(self.preview(reason=''))
         page=self.preview(disposition='replace',required_scope='review_only')
         self.assertIn('ersetzt nicht alle',page.text);self.assertNotIn('value="apply"',page.text)
         self.apply(self.proof(page));self.assertIsNone(self.db.execute("SELECT 1 FROM hr_goal_events WHERE action='additional_conversation_created'").fetchone())
+
+    def test_addition_without_reason_passes_preview_and_apply_and_shows_in_the_file(self):
+        preview=self.preview(reason='')
+        self.assertNotIn('<strong>Begründung:</strong>',preview.text)
+        self.assertEqual(self.apply(self.proof(preview)).status_code,302)
+        details=self.saved();self.assertEqual(details['proposal']['reason'],'')
+        result=self.client.get(f"/arbeit/dialogteile/{self.case_id}/zusaetzlich/{details['new_case_id']}")
+        self.assertEqual(result.status_code,200)
+        old=self.client.get(f'/arbeit/dialogteile/{self.case_id}/review');self.assertEqual(old.status_code,200)
+        self.assertIn('Zusätzlicher Auftrag angelegt',old.text)
+        history=self.client.get('/mitarbeitende/111113?verlauf=1')
+        self.assertIn('Zusätzliches Gespräch erfasst',history.text)
+
+    def test_addition_with_reason_keeps_it(self):
+        self.apply(self.proof(self.preview(reason='  Übertritt fachlich geprüft  ')))
+        self.assertEqual(self.saved()['proposal']['reason'],'Übertritt fachlich geprüft')
+        new=self.saved()['new_case_id']
+        self.assertIn('Übertritt fachlich geprüft',self.client.get(f'/arbeit/dialogteile/{self.case_id}/zusaetzlich/{new}').text)
 
     def test_open_outlook_or_late_return_prevents_replacement_but_not_an_explicit_addition(self):
         packet=self.prepared()
@@ -149,7 +174,8 @@ class AdditionalConversationTest(unittest.TestCase):
         values=self.values(event_type='departure_review');values.pop('disposition')
         dialog_events.create_manual_event(self.db,employee_pn='111113',assignment_number='1',review_year=2025,cycle_id=self.cycle_id,**values)
         response=self.apply(oldtoken);self.assertIn('inzwischen',response.text)
-        page=self.preview();self.assertIn('Bestehendes Gespräch öffnen',page.text);self.assertNotIn('value="apply"',page.text)
+        page=self.preview();self.assertIn('href="/mitarbeitende/111113#rueckblicke" target="_blank" rel="noopener">Bestehendes Gespräch in der Akte öffnen',page.text)
+        self.assertNotIn('value="apply"',page.text)
 
     def test_creation_failure_rolls_back_new_event_and_old_retirement_together(self):
         proposal=self.values(disposition='replace');plan=additions.plan(self.db,self.case_id,proposal)

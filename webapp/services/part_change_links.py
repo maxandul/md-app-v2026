@@ -6,6 +6,7 @@ def enrich(db,value,back):
     effects=value['effects']
     for row in effects['files']:
         if row['kind']=='regular':row['href']=url_for('main.dispatch_package',package_id=row['id'])
+        # An existing single output is opened where it is; a new one starts in the file of the person.
         elif row['kind']=='person':row['href']=url_for('main.person_word_correction',cycle_id=value['part']['cycle_id'],case_id=value['part']['case_id'],back=back,_anchor='correction-'+str(row['id']))
         else:row['href']=url_for('goal_work.dispatch',dispatch_id=row['id'],back=back)
     for row in effects['evidence']:

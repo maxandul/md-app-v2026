@@ -212,8 +212,8 @@ class ReturnReviewTest(unittest.TestCase):
 
     def test_legacy_release_route_cannot_bypass_current_review_action(self):
         doc,_=self.imported(rating='C')
-        response=self.client.post(f'/documents/{doc}/signature-checked')
-        self.assertIn(f'/arbeit/ruecklaeufe/{doc}',response.location)
+        # The former release on the case page is gone; filing stays an action of the return.
+        self.assertEqual(self.client.post(f'/documents/{doc}/signature-checked').status_code,404)
         self.assertFalse(returns.view(self.db,doc)['locally_staged'])
 
     def test_return_tasks_are_separate_by_part_and_wait_only_for_the_scan(self):

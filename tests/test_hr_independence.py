@@ -8,7 +8,7 @@ from datetime import date
 
 from tests import test_word_pdf_imports as pdf_fixtures
 from webapp.services import hr_workflow as workflow
-from webapp.services.cycles import change_cycle_status
+from webapp.services.cycles import close_cycle, reopen_cycle
 from webapp.services.reminders import reminder_candidates
 from webapp.services.word_packages import prior_goals
 from webapp.services.outlook_lock import package_lock
@@ -101,17 +101,16 @@ class HRIndependenceTest(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT active FROM dialog_cases WHERE case_id=?', (self.case,)).fetchone()[0], 0)
 
     def test_closure_requires_external_check_and_owned_remainder(self):
-        self.db.execute("UPDATE cycles SET status='ruecklauf' WHERE id=?", (self.cycle,))
-        self.db.commit()
+        # The closure is possible from any open phase; the conditions stay.
         with self.assertRaisesRegex(ValueError, 'Abschlussprüfung'):
-            change_cycle_status(self.db, cycle_id=self.cycle, new_status='abgeschlossen')
+            close_cycle(self.db, cycle_id=self.cycle)
         with self.assertRaisesRegex(ValueError, 'offene Aufgaben'):
-            change_cycle_status(self.db, cycle_id=self.cycle, new_status='abgeschlossen', external_checked=True)
-        change_cycle_status(self.db, cycle_id=self.cycle, new_status='abgeschlossen', external_checked=True, closure_reason='Restfälle nach Ferien prüfen', closure_owner='HR Vertretung')
+            close_cycle(self.db, cycle_id=self.cycle, external_checked=True)
+        close_cycle(self.db, cycle_id=self.cycle, external_checked=True, closure_reason='Restfälle nach Ferien prüfen', closure_owner='HR Vertretung')
         record = self.db.execute('SELECT * FROM workflow_cycle_closures').fetchone()
         self.assertEqual(record['owner'], 'HR Vertretung')
         self.assertTrue(any(json.loads(record['summary_json']).values()))
-        change_cycle_status(self.db, cycle_id=self.cycle, new_status='ruecklauf')
+        reopen_cycle(self.db, cycle_id=self.cycle)
 
     def test_source_choice_invalidated_when_source_changes(self):
         payload = {'outlook': {'performance_goals': [{'title': 'Ziel A', 'criteria': '', 'steps': '', 'target_date': ''}], 'development_goals': []}}

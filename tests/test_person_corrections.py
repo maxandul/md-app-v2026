@@ -98,6 +98,4 @@ class PersonCorrectionsTest(unittest.TestCase):
         event_key=create_manual_event(self.db,employee_pn='111113',assignment_number='1',manager_pn='111118',event_type='interim',required_scope='review_only',review_year=2025,period_start='2025-01-01',period_end='2025-08-31',reason='Stellvertretung bei Vakanz',form_org_source='employee')
         saved=self.db.execute('SELECT fo.org_unit FROM dialog_form_org_units fo JOIN dialog_events de ON de.id=fo.dialog_event_id WHERE de.event_id=?',(event_key,)).fetchone()
         self.assertEqual(saved['org_unit'],'Neue OE')
-        page=client.get(f"/cycles/{self.cycle_id}/cases/{event['legacy_case_id']}")
-        self.assertIn('Gespeicherte Formular-OE',page.text)
-        self.assertIn('Alte OE',page.text)
+        # The saved form OE shows on the page of the review (tests/test_legacy_case_pages.py); this fixture has no such page.

@@ -41,7 +41,7 @@ abgebrochene Vorgänge zuerst in Outlook klären; nicht unkontrolliert wiederhol
 1. Rückblick und Ausblick ausfüllen und jeweils über «Speichern als PDF» und «Drucken als PDF» ausgeben.
 2. Unter Rückläufe einlesen. Original öffnen und alle erkannten Angaben vergleichen; Person, Anstellung, Zeitraum, Fall und Umfang ausdrücklich prüfen.
 3. Fehlende Angaben ergänzen; leere Antworten nicht als «Nein» behandeln. Vorjahresziele nicht als aktuelle Kompetenzbesprechung zählen.
-4. Übernehmen und Fallprüfung öffnen. Unterschriften bestätigen; lokale Dossierübergabe und Original-Zugriff prüfen.
+4. Übernehmen und in der Akte der Person den Rückblick oder Ausblick öffnen: unter «Dokumente» Eingang, Stand und Original-Zugriff prüfen; lokale Dossierübergabe prüfen.
 5. Scanpflicht-Fall testen: vor Scan keine endgültige Ablage; nach geprüftem Scan korrekte Übergabedatei.
 6. Dublette, korrigierte Version vor Freigabe und Ersatzversuch nach Freigabe testen. Bereits bereitgestellte Belege dürfen nicht automatisch ersetzt werden.
 7. Nur Rückblick nicht durchgeführt, nur Ausblick nicht durchgeführt und beide nicht durchgeführt testen. Anderer Pflichtteil bleibt gegebenenfalls offen.

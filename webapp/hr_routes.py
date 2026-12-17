@@ -137,7 +137,9 @@ def person(pn):
         contexts.setdefault(context['id'],[]).append(context)
     open_parts=views.person_actions(db,pn)
     history=request.args.get('verlauf',type=int)
+    from .services import part_documents
     return render_template('hr/person.html',active_nav='people',subject=subject,pn=pn,own=own,own_filters=own_filters,team=team,team_rows=team_rows,
+        with_documents=part_documents.present(db,[row['case_id'] for row in own['rows']]),
         assignments=assignments,contexts=contexts,newest=open_parts[0] if open_parts else None,
         outlook=next((r for r in open_parts if r['document_kind']=='outlook'),None),
         returns=intake_views.returns(db,person=pn,state='all',newest=True)['rows'][:10],
@@ -162,7 +164,8 @@ def handoffs():
     for row in data['rows']:
         if row['target']=='return':row['href']=url_for('return_work.detail',document_id=row['id'],back=request.full_path)
         elif row['target']=='feedback_bundle':row['href']=url_for('main.feedback_bundle_download',bundle_id=row['id'])
-        else:row['href']=url_for('main.case_detail',cycle_id=row['cycle_id'],case_id=row['case_id'])
+        elif row['kind'] in ('review','outlook'):row['href']=url_for('parts.detail',case_id=row['case_id'],kind=row['kind'],back=request.full_path,_anchor='dokumente')
+        else:row['href']=url_for('hr.person',pn=row['pn'],back=request.full_path,_anchor='rueckblicke')
     return render('hr/handoffs.html',data,active_nav='handoffs',filters=args)
 
 
@@ -170,7 +173,7 @@ def handoffs():
 def cycle_plan():
     from datetime import date
     from .services import planning_views
-    from .services.cycles import create_cycle
+    from .services.cycles import CLOSED, create_cycle, cycle_phase, phase_labels
     from .services.intake_views import date_label
     from .auth import audit
     db=get_db()
@@ -193,7 +196,7 @@ def cycle_plan():
         return redirect(url_for('hr.cycle_plan',cycle_id=cycle_id))
     cycles=db.execute('SELECT * FROM cycles ORDER BY review_year DESC,id DESC').fetchall()
     requested=request.args.get('cycle_id',type=int)
-    cycle=next((c for c in cycles if c['id']==requested),None) if requested else next((c for c in cycles if c['status']!='abgeschlossen'),cycles[0] if cycles else None)
+    cycle=next((c for c in cycles if c['id']==requested),None) if requested else next((c for c in cycles if c['status']!=CLOSED),cycles[0] if cycles else None)
     if requested and not cycle:abort(404)
     if request.args.get('new')=='yes':cycle=None
     from .services import cycle_additions as proposals, dispatch_summary, today
@@ -208,7 +211,9 @@ def cycle_plan():
     returns=dict(decide=count('exceptions','pdf','unevaluated'),waiting=count('parts'),requested=count('requested'),
         ready=count('accepted','clarified'),remind=count(f'reminders:{key}'))
     sap=dict(ready=count(f'sap_ready:{key}'),attention=count(f'sap_attention:{key}'))
+    closure=db.execute('SELECT * FROM workflow_cycle_closures WHERE cycle_id=?',(cycle['id'],)).fetchone() if cycle and cycle['status']==CLOSED else None
     return render_template('hr/cycle_plan.html',active_nav='cycle',cycle=cycle,cycles=cycles,latest_import=imports,
+        phases=phase_labels(db,cycles),phase=cycle_phase(db,cycle) if cycle else None,closure=closure,
         counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=state['facts']['master_data'],
         dispatch=dispatch,additions=additions,returns=returns,sap=sap,
         ready_text=dispatch_summary.ready_text,held_text=dispatch_summary.held_text,
@@ -234,3 +239,17 @@ def cycle_additions(cycle_id):
     except ValueError as exc:
         flash(str(exc),'error')
     return redirect(url_for('hr.cycle_plan',cycle_id=cycle_id,_anchor='neue-personen'))
+
+
+@bp.post('/durchlauf/<int:cycle_id>/wieder-oeffnen')
+def cycle_reopen(cycle_id):
+    """Opens a closed cycle again; its phase follows its data again, the closure record stays."""
+    from .auth import audit
+    from .services.cycles import reopen_cycle
+    try:reopen_cycle(get_db(),cycle_id=cycle_id)
+    except LookupError:abort(404)
+    except ValueError as exc:flash(str(exc),'error')
+    else:
+        audit('cycle_reopened','cycle',str(cycle_id))
+        flash('Durchlauf wieder geöffnet. Die Phase richtet sich wieder nach Versand und Rückläufen.','success')
+    return redirect(url_for('hr.cycle_plan',cycle_id=cycle_id))

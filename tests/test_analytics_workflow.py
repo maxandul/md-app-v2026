@@ -253,14 +253,18 @@ class AnalyticsWorkflowTest(unittest.TestCase):
         finally:x.tearDown()
 
     def test_case_return_keeps_the_filtered_contact_page_and_rejects_external_targets(self):
+        from html import escape
         from urllib.parse import urlencode
         self.part(block={'higher_manager_requested':'ja'})
         back=f'/hr-klaerungen?cycle_id={self.cycle_id}&org_unit=Test&page=2'
-        path=f'/cycles/{self.cycle_id}/cases/{self.case_id}'
-        page=self.client.get(path+'?'+urlencode({'back':back}))
-        self.assertEqual(page.status_code,200);self.assertIn('Zurück zur gefilterten Auswahl',page.text)
-        self.assertIn('name="back"',page.text)
-        bad=self.client.get(path+'?'+urlencode({'back':'https://example.invalid/hr-klaerungen'}))
-        self.assertNotIn('Zurück zur gefilterten Auswahl',bad.text)
-        bad=self.client.get(path+'?'+urlencode({'back':'//example.invalid/hr-klaerungen'}))
-        self.assertNotIn('Zurück zur gefilterten Auswahl',bad.text)
+        pn=self.db.execute('SELECT employee_pn FROM dialog_cases WHERE case_id=?',(self.case_id,)).fetchone()[0]
+        # The contact page opens the file of the person, which leads back to the filtered selection.
+        self.assertIn(f'href="/mitarbeitende/{pn}?back=',self.client.get(f'/hr-klaerungen?cycle_id={self.cycle_id}').text)
+        response=self.client.get(f'/cycles/{self.cycle_id}/cases/{self.case_id}?'+urlencode({'back':back}))
+        self.assertEqual(response.status_code,302)
+        self.assertTrue(response.location.startswith(f'/mitarbeitende/{pn}?back='))
+        page=self.client.get(response.location)
+        self.assertEqual(page.status_code,200);self.assertIn(f'<a href="{escape(back)}">Zurück</a>',page.text)
+        for bad in ('https://example.invalid/hr-klaerungen','//example.invalid/hr-klaerungen'):
+            html=self.client.get(f'/mitarbeitende/{pn}?'+urlencode({'back':bad})).text
+            self.assertNotIn('example.invalid/hr-klaerungen',html)

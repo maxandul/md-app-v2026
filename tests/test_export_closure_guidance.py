@@ -27,9 +27,6 @@ class ExportClosureTest(unittest.TestCase):
     def close(self,token,**updates):
         return self.client.post(f'/abschluss-export/{self.cycle_id}/abschluss',data={'csrf_token':self.csrf,'review_token':token,'external_checked':'yes','closure_reason':'Restfälle fachlich weiterverfolgen','closure_owner':'HR Test',**updates})
 
-    def closure_ready(self):
-        self.db.execute("UPDATE cycles SET status='ruecklauf' WHERE id=?",(self.cycle_id,));self.db.commit()
-
     def test_plan_is_read_only_and_names_actual_export_rows_match_canonical(self):
         self.ready();before=self.db.total_changes
         plan=views.export_plan(self.db,self.cycle_id)
@@ -77,7 +74,6 @@ class ExportClosureTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'keine neuen'):sap_export.collect_sap_upload_rows(self.db,self.cycle_id)
 
     def test_closure_lists_real_remainders_preserves_reason_and_keeps_work_open(self):
-        self.closure_ready()
         page=self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss')
         token=self.token(page);self.assertIn('Offene Einzelausgaben',page.text)
         response=self.close(token,closure_reason='')
@@ -91,7 +87,7 @@ class ExportClosureTest(unittest.TestCase):
         self.assertIn('Dokumentierter Abschluss',self.client.get(response.location).text)
 
     def test_changed_remainder_with_same_count_requires_a_new_closure_review(self):
-        self.closure_ready();token=self.token(self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss'))
+        token=self.token(self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss'))
         self.db.execute("UPDATE document_obligations SET due_date='2027-01-15' WHERE id=?",(parts.resolve(self.db,self.case_id)['obligation_id'],));self.db.commit()
         response=self.close(token);self.assertIn('inzwischen',response.text)
         self.assertIsNone(self.db.execute('SELECT * FROM workflow_cycle_closures').fetchone())
@@ -100,7 +96,7 @@ class ExportClosureTest(unittest.TestCase):
         self.ready();url=f'/abschluss-export/{self.cycle_id}/sap';token=self.token(self.client.get(url))
         self.assertEqual(self.client.post(url,data={'review_token':token,'checked':'yes'}).status_code,400)
         self.assertEqual(self.export(token+'tamper').status_code,200)
-        self.closure_ready();self.close(token)
+        self.close(token)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_export_batches').fetchone()[0],0)
         other=self.app.test_client();other.get(url)
         with other.session_transaction() as s:csrf=s['goal_csrf']
@@ -124,7 +120,7 @@ class ExportClosureTest(unittest.TestCase):
         self.assertIn('Durchlauf 2025/2026',page.text);self.assertIn('name="cycle_id"',page.text)
 
     def test_old_export_and_closure_actions_lead_to_review_without_mutation(self):
-        self.ready();self.closure_ready()
+        self.ready()
         for path,data in ((f'/cycles/{self.cycle_id}/sap-export',{}),(f'/cycles/{self.cycle_id}/status',{'status':'abgeschlossen','external_checked':'yes'})):
             response=self.client.post(path,data=data);self.assertEqual(response.status_code,302)
             self.assertIn('/abschluss-export/',response.location)
@@ -132,18 +128,18 @@ class ExportClosureTest(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sap_export_batches').fetchone()[0],0)
 
     def test_replayed_closure_after_reopening_does_not_close_or_claim_closed_again(self):
-        from webapp.services.cycles import change_cycle_status
-        self.closure_ready();token=self.token(self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss'))
+        from webapp.services.cycles import reopen_cycle
+        token=self.token(self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss'))
         self.close(token)
-        change_cycle_status(self.db,cycle_id=self.cycle_id,new_status='ruecklauf')
+        reopen_cycle(self.db,cycle_id=self.cycle_id)
         response=self.close(token)
         page=self.client.get(response.location)
         self.assertIn('bereits dokumentiert',page.text)
         self.assertIn('inzwischen wieder geöffnet',page.text)
-        self.assertEqual(self.db.execute('SELECT status FROM cycles WHERE id=?',(self.cycle_id,)).fetchone()[0],'ruecklauf')
+        self.assertNotEqual(self.db.execute('SELECT status FROM cycles WHERE id=?',(self.cycle_id,)).fetchone()[0],'abgeschlossen')
 
     def test_new_mail_after_closure_review_is_visible_and_invalidates_the_review(self):
-        self.closure_ready();token=self.token(self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss'))
+        token=self.token(self.client.get(f'/abschluss-export/{self.cycle_id}/abschluss'))
         self.db.execute("INSERT INTO inbound_mail_messages(outlook_entry_id,sender_email,subject,received_at,status,created_at,updated_at) VALUES ('synthetic-late','test@example.invalid','Synthetischer später Eingang','2026-11-10','review_required','2026-11-10','2026-11-10')")
         self.db.commit()
         response=self.close(token)

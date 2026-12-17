@@ -153,7 +153,7 @@ ausgeblendet. Aktueller Abnahmelauf: [Bürotest](BUEROTEST.md).
 
 ## Eigenständige HR-Betreuung
 
-Im Cockpit stehen **Hilfe → Einrichtung**, die **vollständige Arbeitsliste** und
+In der App stehen **Hilfe → Einrichtung**, die **vollständige Arbeitsliste** und
 konkrete Hinweise zur Fehlerbehebung zur Verfügung. PDF-Prüfungen lassen sich als
 Entwurf speichern, begründet zurückstellen und wieder öffnen. Die Warteschlange
 ist durchsuchbar und in Seiten unterteilt; parallele Änderungen werden erkannt.

@@ -1,11 +1,11 @@
-"""Aggregierte Daten fuer die operative HR-Uebersicht."""
+"""Aufgaben und Kennzahlen der früheren Arbeitsliste und Rücklaufseite (ohne HR-Arbeitsablauf)."""
 
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime
+from datetime import date
 
-from .cycles import CYCLE_STATUS_LABELS, dashboard_data
+from .cycles import dashboard_data
 
 
 def _selected_cycle(cycles: list[sqlite3.Row], selected_cycle_id: int | None):
@@ -31,12 +31,7 @@ def cockpit_overview(
 
     metrics = {
         "workbooks_missing": 0,
-        "cases_open": 0,
-        "obligations_open": 0,
-        "obligations_overdue": 0,
         "scans_pending": 0,
-        "dossier_ready": 0,
-        "master_data_issues": 0,
         "mail_review_required": 0,
         "sap_exports_pending": 0,
     }
@@ -83,7 +78,6 @@ def cockpit_overview(
             """,
             (latest_import["id"],),
         ).fetchall()
-        metrics["master_data_issues"] = len(issue_rows)
         for issue in issue_rows:
             person = f"PN {issue['person_number']}" if issue["person_number"] else "SAP-Import"
             tasks.append(
@@ -118,29 +112,6 @@ def cockpit_overview(
                     "cycle_id": cycle_id,
                 }
             )
-        metrics["cases_open"] = connection.execute(
-            """
-            SELECT COUNT(*) AS count
-            FROM dialog_cases
-            WHERE cycle_id = ? AND active = 1 AND status IN ('offen', 'in_bearbeitung')
-            """,
-            (cycle_id,),
-        ).fetchone()["count"]
-        obligation_summary = connection.execute(
-            """
-            SELECT
-                SUM(CASE WHEN o.required = 1 AND o.status NOT IN ('complete', 'waived') THEN 1 ELSE 0 END) AS open_count,
-                SUM(CASE WHEN o.required = 1 AND o.status NOT IN ('complete', 'waived')
-                          AND o.due_date <> '' AND o.due_date < ? THEN 1 ELSE 0 END) AS overdue_count
-            FROM document_obligations o
-            JOIN dialog_events de ON de.id = o.dialog_event_id
-            WHERE de.cycle_id = ? AND de.status <> 'cancelled'
-            """,
-            (date.today().isoformat(), cycle_id),
-        ).fetchone()
-        metrics["obligations_open"] = obligation_summary["open_count"] or 0
-        metrics["obligations_overdue"] = obligation_summary["overdue_count"] or 0
-
         overdue_managers = connection.execute(
             """
             SELECT ma.manager_person_number AS manager_pn,
@@ -284,18 +255,8 @@ def cockpit_overview(
                 }
             )
 
-        metrics["dossier_ready"] = connection.execute(
-            """
-            SELECT COUNT(*) AS count
-            FROM official_documents
-            WHERE cycle_id = ? AND is_current = 1 AND handoff_status = 'staged'
-            """,
-            (cycle_id,),
-        ).fetchone()["count"]
-
     from .hr_workflow import pending_pdfs
     pdfs = pending_pdfs(connection)
-    metrics['pdfs_pending'] = len(pdfs)
     for item in pdfs:
         tasks.append(dict(priority='hoch',priority_rank=2,kind='PDF-Prüfung',title='Eingegangenes PDF prüfen',subject=item['original_filename'],context='Durchlaufübergreifender Eingang; noch nicht freigegeben',date=item['created_at'],target='word_pdf',import_id=item['id']))
     signatures = connection.execute("""SELECT d.*,e.first_name,e.last_name FROM official_documents d JOIN employees e ON e.pn=d.employee_pn
@@ -329,15 +290,10 @@ def cockpit_overview(
             tasks.append(dict(priority='mittel',priority_rank=4,kind='Weitere Jahre',title='Offene Gesprächsteile aus anderen Jahren',
                 subject=f"{row['count']} Gesprächsteile",context=f"Durchlauf {row['cycle_id']}; auch nach Kampagnenabschluss bearbeitbar",date='',target='dialogs',cycle_id=row['cycle_id']))
     tasks.sort(key=lambda item: (item["priority_rank"], item["date"] or ""))
-    for cycle in cycles:
-        cycle["status_label"] = CYCLE_STATUS_LABELS.get(cycle["status"], cycle["status"])
 
     return {
         **base,
         "selected_cycle": selected_cycle,
-        "latest_import": latest_import,
         "metrics": metrics,
         "tasks": tasks,
-        "task_count": len(tasks),
-        "generated_at": datetime.now().astimezone().isoformat(timespec="minutes"),
     }

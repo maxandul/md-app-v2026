@@ -45,7 +45,9 @@ Unter Stammdaten einen vollständigen freigegebenen SAP-Export importieren. Eine
 Teilliste kann fehlende Zuordnungen in offenen Durchläufen deaktivieren. Konflikte
 an der SAP-Quelle klären und neu importieren. Das Rückblickjahr bezeichnet das
 beurteilte Jahr; der Ausblick gilt für das Folgejahr. Nach Eröffnung Fälle, Umfang,
-Führungslinien und Fristen prüfen. Phasenwechsel lösen keinen Versand aus.
+Führungslinien und Fristen prüfen. Die Phase des Durchlaufs führt die App selbst:
+«Vorbereitung», ab dem ersten Versand «Versand», ab dem ersten Rücklauf «Rücklauf».
+Sie löst nichts aus und muss nicht gesetzt werden.
 
 ## Rückblick Probezeit ergänzen
 
@@ -70,8 +72,10 @@ Dateien bleiben mit Original und Begründung über den Warteschlangenfilter auff
 und lassen sich wieder öffnen. Suche und Seitennavigation erschliessen die gesamte
 Warteschlange.
 
-Nach fachlicher Übernahme die Fallprüfung öffnen und Unterschriften beziehungsweise
-Scan prüfen. Erst dann erfolgt die Dossierbereitstellung. Bereits eingegangene
+Eine Sichtprüfung der Unterschriften durch HR gibt es nicht. Übernommene Rückblicke
+und Ausblicke gehen von selbst in den Personaldossier-Ausgang. Eingang, Stand und
+Original findest du in der Akte der Person: Rückblick oder Ausblick öffnen, Abschnitt
+«Dokumente». Bereits eingegangene
 Dokumente werden wegen einer noch offenen HR-Prüfung nicht nochmals angefordert.
 Solange ungeprüfte PDFs im Eingang liegen, pausieren Erinnerungsentwürfe. Fehlende
 Unterlagen, beanstandete Rückläufe und nötige Scans bleiben mögliche Erinnerungsfälle.
@@ -97,7 +101,8 @@ Export erfordert weiterhin den vollständigen führenden Fall, gegebenenfalls
 einschliesslich Ausblick. «Bereitgestellt» bestätigt die lokale Dossierübergabe,
 nicht die RPA-Verarbeitung.
 
-In der Rücklaufphase die Abschlussprüfung öffnen. Sie zeigt offene Pflichten,
+Unter **Durchlauf** im Schritt 5 **Durchlauf abschliessen** wählen (in jeder Phase
+möglich); **Wieder öffnen** steht danach am selben Ort. Sie zeigt offene Pflichten,
 Unterschriften, Word-Versandvorgänge, noch nicht exportierte vollständige Rückblicke
 sowie globale ungeprüfte PDFs und Ereignisse ohne Durchlauf. Externe Verarbeitung
 prüfen. Verbleibende Aufgaben mit Begründung und zuständiger Person dokumentieren;

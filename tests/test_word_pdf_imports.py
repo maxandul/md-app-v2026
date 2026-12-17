@@ -320,7 +320,8 @@ class WordPdfImportsTest(unittest.TestCase):
         self.assertEqual(obligations['outlook']['status'],'open'); self.assertEqual(obligations['outlook']['required'],1)
         with self.assertRaises(ValueError):
             confirm_digital_signature(self.db,document_id=doc_id,handoff_dir=self.root/'handoff')
-        self.assertEqual(self.app.test_client().get(f'/cycles/{self.cycle}/cases/{self.case}').status_code,200)
+        # The former case page leads to the file; the documents show on the part page (tests/test_person_file.py).
+        self.assertEqual(self.app.test_client().get(f'/cycles/{self.cycle}/cases/{self.case}').status_code,302)
 
     def test_both_parts_nonconducted_finish_without_goals_or_sap(self):
         from webapp.services.sap_export import collect_sap_upload_rows

@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 import json
 
 from . import part_delivery
-from .case_review import CORRECTABLE_FIELDS
 from .dialog_events import EVENT_TYPE_LABELS, SCOPE_LABELS
 from .intake_views import date_label
 from .return_review import ACTION_LABELS
@@ -24,6 +23,12 @@ RETURN_ACTIONS = {
     'handoff_staged': 'Für die Ablage im Personaldossier bereitgestellt', 'handoff_not_delivered': 'Ablage im Personaldossier nicht erfolgt',
 }
 DATE_FIELDS = ('dialog_date', 'period_start', 'period_end')
+# Fields of the former justified correction of a case; earlier corrections stay readable.
+CORRECTED_FIELDS = {
+    'official_scope': 'Verbindlicher Umfang', 'dialog_date': 'Gesprächsdatum',
+    'period_start': 'Zeitraum von', 'period_end': 'Zeitraum bis',
+    'overall_rating_code': 'Gesamtbeurteilung', 'agreement': 'Einigkeitsstatus',
+}
 
 
 def _placeholders(values):
@@ -143,7 +148,7 @@ def entries(db, pn, *, page=1):
             LEFT JOIN app_users u ON u.id=k.user_id WHERE k.case_id IN ({marks})
             ORDER BY k.created_at DESC,k.id DESC LIMIT ?''', [*ids, limit]):
         field = row['field_name']
-        add(row['created_at'], f"Begründete Korrektur: {CORRECTABLE_FIELDS.get(field, 'Angabe')} von "
+        add(row['created_at'], f"Begründete Korrektur: {CORRECTED_FIELDS.get(field, 'Angabe')} von "
             f"«{_correction_value(field, row['old_value'])}» auf «{_correction_value(field, row['new_value'])}».", row['email'])
 
     sent = []

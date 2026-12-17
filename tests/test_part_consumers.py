@@ -167,8 +167,11 @@ class PartConsumersTest(unittest.TestCase):
 
     def test_routes_show_both_parts_preserve_filters_and_reject_stale_or_no_csrf(self):
         self.assign('outlook')
-        for url in ['/arbeit/dialogteile',f'/cycles/{self.cycle_id}/cases/{self.case_id}',f'/cycles/{self.cycle_id}/managers/111114']:
+        # Both parts show on the file of the person and in the team of the manager responsible for one of them.
+        for url in ['/arbeit/dialogteile','/mitarbeitende/111113','/mitarbeitende/111114',
+                    f'/arbeit/dialogteile/{self.case_id}/review',f'/arbeit/dialogteile/{self.case_id}/outlook']:
             self.assertEqual(self.client.get(url).status_code,200,url)
+        self.assertIn(f'/arbeit/dialogteile/{self.case_id}/outlook',self.client.get('/mitarbeitende/111114').text)
         url=f'/arbeit/dialogteile/{self.case_id}/outlook'
         self.assertEqual(self.client.post(url).status_code,400)
         response=self.client.post(url,data={'csrf_token':self.csrf,'revision':'0','manager_pn':'111116','period_start':'2026-01-01','period_end':'2026-12-31','form_org_source':'employee','reason':'Stale browser','back':'/arbeit/dialogteile?q=111113&page=2'},follow_redirects=True)

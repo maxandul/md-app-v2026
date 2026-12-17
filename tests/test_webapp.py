@@ -21,7 +21,7 @@ from webapp.adapters.outlook import (
     InboundMessage,
     _resolve_inbox,
 )
-from webapp.services.cycles import change_cycle_status, create_cycle, cycle_overview
+from webapp.services.cycles import close_cycle, create_cycle, reopen_cycle
 from webapp.services.cockpit import cockpit_overview
 from webapp.services.dialog_events import set_leading_sap_event
 from webapp.services.documents import (
@@ -35,7 +35,6 @@ from webapp.services.mail_intake import (
     resolve_inbound_message,
 )
 from webapp.services.legacy_forms import import_legacy_forms, scan_legacy_forms
-from webapp.services.case_review import case_review_detail, correct_case_data
 from webapp.services.deadlines import extend_deadlines
 from webapp.services.reminders import (
     confirm_reminder_sent,
@@ -143,10 +142,14 @@ class WebAppIntegrationTest(unittest.TestCase):
             )
 
     def test_dashboard_starts_with_empty_database(self) -> None:
+        # Without the HR workflow (historical fixtures) the start is the master data page.
         response = self.client.get("/")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/stammdaten"))
+        response = self.client.get("/", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Mitarbeitenden-Dialoge verwalten", response.get_data(as_text=True))
-        self.assertIn("SAP-Stammdaten importieren", response.get_data(as_text=True))
+        self.assertIn("SAP-Datenstände", response.get_data(as_text=True))
+        self.assertIn("Vollständige SAP-Exporte importieren", response.get_data(as_text=True))
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertEqual(response.headers["X-Frame-Options"], "DENY")
 
@@ -321,7 +324,6 @@ class WebAppIntegrationTest(unittest.TestCase):
     def test_main_navigation_and_module_pages(self) -> None:
         self._prepare_cycle()
         pages = {
-            "/": "Übersicht",
             "/stammdaten": "SAP-Datenstände",
             "/dialoge": "Durchläufe und Dialogpflichten",
             "/ruecklaeufe": "PDFs prüfen und verarbeiten",
@@ -342,59 +344,19 @@ class WebAppIntegrationTest(unittest.TestCase):
         self.assertTrue(response.location.endswith("/arbeit/versandetappen"))
 
 
-    def test_process_guide_and_controlled_cycle_phase_changes(self) -> None:
-        cycle_id = self._prepare_cycle()
-        dashboard = self.client.get("/").get_data(as_text=True)
-        self.assertIn("Wo befindet sich dieser Durchlauf?", dashboard)
-        self.assertIn("Phase 1 von 4", dashboard)
-        self.assertIn("Regulären und unterjährigen Ablauf anzeigen", dashboard)
-        self.assertIn("Was bewirkt die App ausserhalb des Cockpits?", dashboard)
-
-        page = self.client.get(f"/cycles/{cycle_id}").get_data(as_text=True)
-        self.assertIn("Versandphase starten", page)
-        response = self.client.post(
-            f"/cycles/{cycle_id}/status",
-            data={"status": "versand"},
-            follow_redirects=True,
-        )
-        self.assertIn("Phase «Versand»", response.get_data(as_text=True))
-        self.assertIn("Rücklaufphase starten", response.get_data(as_text=True))
-        with self.app.app_context():
-            connection = get_db()
-            self.assertEqual(
-                connection.execute(
-                    "SELECT status FROM cycles WHERE id = ?", (cycle_id,)
-                ).fetchone()["status"],
-                "versand",
-            )
-            audit_row = connection.execute(
-                "SELECT action, details_json FROM audit_log ORDER BY id DESC LIMIT 1"
-            ).fetchone()
-            self.assertEqual(audit_row["action"], "cycle_status_changed")
-            self.assertIn('"new_status": "versand"', audit_row["details_json"])
-
-        response = self.client.post(
-            f"/cycles/{cycle_id}/status",
-            data={"status": "abgeschlossen"},
-            follow_redirects=True,
-        )
-        self.assertIn(
-            "nur um einen Schritt vor- oder zurückgesetzt", response.get_data(as_text=True)
-        )
-
     def test_cycle_status_service_can_reopen_completed_cycle(self) -> None:
         cycle_id = self._prepare_cycle()
         with self.app.app_context():
             connection = get_db()
-            for status in ("versand", "ruecklauf", "abgeschlossen", "ruecklauf"):
-                change_cycle_status(
-                    connection, cycle_id=cycle_id, new_status=status, external_checked=True,
-                    closure_reason='Restfälle werden nachbearbeitet', closure_owner='HR Test'
-                )
+            close_cycle(
+                connection, cycle_id=cycle_id, external_checked=True,
+                closure_reason='Restfälle werden nachbearbeitet', closure_owner='HR Test'
+            )
+            reopen_cycle(connection, cycle_id=cycle_id)
             current = connection.execute(
                 "SELECT status FROM cycles WHERE id = ?", (cycle_id,)
             ).fetchone()["status"]
-            self.assertEqual(current, "ruecklauf")
+            self.assertNotEqual(current, "abgeschlossen")
 
 
     def test_outlook_mailbox_is_resolved_by_display_name(self) -> None:
@@ -695,98 +657,6 @@ class WebAppIntegrationTest(unittest.TestCase):
             self.assertEqual(overview["mail_messages"][0]["status"], "review_completed")
             cockpit = cockpit_overview(connection, selected_cycle_id=cycle_id)
             self.assertEqual(cockpit["metrics"]["mail_review_required"], 0)
-
-    def test_case_correction_is_reasoned_and_preserves_original_pdf_data(self) -> None:
-        cycle_id = self._prepare_cycle()
-        with self.app.app_context():
-            connection = get_db()
-            root = Path(self.app.config["STORAGE_ROOT"])
-            _package_path, payload = legacy_pdf_source(
-                connection, cycle_id=cycle_id, manager_pn="111116",
-                output_dir=root / "packages",
-            )
-            pdf_path = root / "review-original.pdf"
-            write_test_pdf(
-                pdf_path,
-                "MD-DATENBLOCK ; version=1 ; document=RUECKBLICK ; "
-                "case_id=2025-111116-111111 ; "
-                f"package_id={payload['package']['package_id']} ; pn=111111 ; ans=2 ; "
-                "year=2025 ; scope=review_only ; period_start=2025-01-01 ; "
-                "period_end=2025-12-31 ; dialog_date=2026-01-21 ; rating=B ; "
-                "agreement=JA ; handwritten_scan_required=NEIN ; no_md_reason=",
-            )
-            imported = import_official_pdf(
-                connection,
-                path=pdf_path,
-                original_filename="Rueckblick_111111.pdf",
-                accepted_dir=root / "pdf_processed",
-            )
-            changed = correct_case_data(
-                connection,
-                cycle_id=cycle_id,
-                case_id="2025-111116-111111",
-                values={
-                    "official_scope": "review_only",
-                    "dialog_date": "2026-01-21",
-                    "period_start": "2025-01-01",
-                    "period_end": "2025-12-31",
-                    "overall_rating_code": "D",
-                    "agreement": "NEIN",
-                },
-                reason="Bewertung gemäss kontrollierter PDF-Prüfung korrigiert.",
-                user_id=None,
-            )
-            self.assertEqual(changed, ["overall_rating_code", "agreement"])
-            current = connection.execute(
-                "SELECT overall_rating_code, agreement FROM dialog_cases WHERE case_id = ?",
-                ("2025-111116-111111",),
-            ).fetchone()
-            self.assertEqual((current["overall_rating_code"], current["agreement"]), ("D", "NEIN"))
-            document = connection.execute(
-                "SELECT data_block_json, scan_required FROM official_documents WHERE id = ?",
-                (imported["document_id"],),
-            ).fetchone()
-            self.assertEqual(json.loads(document["data_block_json"])["rating"], "B")
-            self.assertEqual(document["scan_required"], 1)
-            self.assertEqual(
-                connection.execute(
-                    "SELECT COUNT(*) AS count FROM case_corrections WHERE case_id = ?",
-                    ("2025-111116-111111",),
-                ).fetchone()["count"],
-                2,
-            )
-            detail = case_review_detail(
-                connection, cycle_id=cycle_id, case_id="2025-111116-111111"
-            )
-            self.assertFalse(detail["correction_locked"])
-            confirm_digital_signature(
-                connection,
-                document_id=imported["document_id"],
-                handoff_dir=root / "dossier_ready",
-            )
-            with self.assertRaisesRegex(ValueError, "nicht direkt korrigiert"):
-                correct_case_data(
-                    connection,
-                    cycle_id=cycle_id,
-                    case_id="2025-111116-111111",
-                    values={
-                        "official_scope": "review_only",
-                        "dialog_date": "2026-01-21",
-                        "period_start": "2025-01-01",
-                        "period_end": "2025-12-31",
-                        "overall_rating_code": "B",
-                        "agreement": "JA",
-                    },
-                    reason="Nachträglicher Änderungsversuch nach Freigabe.",
-                    user_id=None,
-                )
-
-        page = self.client.get(
-            f"/cycles/{cycle_id}/cases/2025-111116-111111"
-        )
-        body = page.get_data(as_text=True)
-        self.assertIn("Einzelfallprüfung", body)
-        self.assertIn("Begründete Korrekturen", body)
 
     def test_corrected_pdf_allows_empty_reason_and_keeps_both_versions(self) -> None:
         cycle_id = self._prepare_cycle()
@@ -1144,18 +1014,22 @@ class WebAppIntegrationTest(unittest.TestCase):
         cycle_id = self._prepare_cycle()
         with self.app.app_context():
             connection = get_db()
-            cycle, managers = cycle_overview(connection, cycle_id)
+            cycle = connection.execute("SELECT * FROM cycles WHERE id = ?", (cycle_id,)).fetchone()
             self.assertEqual(cycle["review_year"], 2025)
-            counts = {row["manager_pn"]: row["case_count"] for row in managers}
+            counts = dict(connection.execute(
+                "SELECT manager_pn, COUNT(*) FROM dialog_cases WHERE cycle_id = ? AND active = 1 GROUP BY manager_pn",
+                (cycle_id,),
+            ).fetchall())
             self.assertEqual(counts["111116"], 3)
             self.assertEqual(sum(counts.values()), 9)
             assignment = connection.execute(
                 "SELECT employment_assignment FROM employees WHERE pn = '111111'"
             ).fetchone()["employment_assignment"]
             self.assertEqual(assignment, "2")
+        # The former page of the reporting line leads to the team in the file of the manager.
         response = self.client.get(f"/cycles/{cycle_id}/managers/111116")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("Rufname1 Nachname1", response.get_data(as_text=True))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/mitarbeitende/111116#team")
 
     def test_review_period_is_clipped_to_entry_and_exit(self):
         self.assertEqual(bounded_review_period(2025,exit_date='2025-10-31'),('2025-01-01','2025-10-31'))

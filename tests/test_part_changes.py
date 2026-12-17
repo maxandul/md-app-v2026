@@ -59,13 +59,36 @@ class PartChangeTest(unittest.TestCase):
         self.assertEqual((after['manager_pn'],after['obligation_id']),('111114',obligation))
         self.assertEqual(parts.resolve(self.db,self.case_id,'review'),before)
         for t in counts:self.assertEqual(self.db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0],counts[t])
-        html=self.client.get(response.location).text;self.assertIn('Nur für diesen Teil Unterlagen vorbereiten',html)
+        html=self.client.get(response.location).text;self.assertIn('Zuordnungsänderung dokumentiert',html)
+        # New documents are recreated only from the file of the person.
+        self.assertIn('href="/mitarbeitende/111113#rueckblicke">Akte</a>',html);self.assertNotIn('word-correction',html)
         case=person_corrections.person(self.db,self.case_id,self.cycle_id)
         ids,errors=person_corrections.prepare_groups(self.db,case=case,kinds=['outlook'],template_paths=self.paths,output_dir=self.root/'corrections')
         self.assertFalse(errors)
         row=self.db.execute('SELECT * FROM word_person_corrections WHERE id=?',(ids[0],)).fetchone()
         self.assertIn('111114',row['recipient_email'])
         self.assertEqual([d['kind'] for d in json.loads(row['manifest_json'])['documents']],['outlook'])
+
+    def test_responsibility_and_period_change_without_reason_pass_preview_and_apply(self):
+        preview=self.preview(reason='')
+        self.assertNotIn('<strong>Begründung:</strong>',preview.text)
+        self.assertEqual(self.apply_preview(self.token(preview)).status_code,302)
+        self.assertEqual(parts.resolve(self.db,self.case_id,'outlook')['manager_pn'],'111114')
+        period=self.preview(manager_pn='111114',period_start='2026-03-01',reason='')
+        response=self.apply_preview(self.token(period))
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(parts.resolve(self.db,self.case_id,'outlook')['period_start'],'2026-03-01')
+        self.assertEqual([r[0] for r in self.db.execute("SELECT reason FROM hr_part_responsibilities")],[''])
+        page=self.client.get(response.location);self.assertEqual(page.status_code,200)
+        self.assertIn('Begründung (freiwillig)',page.text);self.assertNotIn('<textarea name="reason" required',page.text)
+        history=self.client.get('/mitarbeitende/111113?verlauf=1').text
+        self.assertEqual(history.count('Zuständigkeit für den Ausblick 2026 geändert'),2)
+
+    def test_reason_given_is_saved_and_shown(self):
+        self.apply_preview(self.token(self.preview(reason='Wechsel vereinbart')))
+        self.assertEqual(self.db.execute('SELECT reason FROM hr_part_responsibilities').fetchone()[0],'Wechsel vereinbart')
+        self.assertEqual(part_changes.history(self.db,self.case_id,'outlook')[0]['details']['reason'],'Wechsel vereinbart')
+        self.assertIn('Wechsel vereinbart',self.client.get(f'/arbeit/dialogteile/{self.case_id}/outlook').text)
 
     def test_repeat_confirmation_is_idempotent_even_after_later_changes(self):
         token=self.token(self.preview());first=self.apply_preview(token)

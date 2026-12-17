@@ -31,6 +31,13 @@ class OrganisationTest(unittest.TestCase):
         with patch.dict(os.environ,{'MD_HR_MAILBOX_EMAIL':'override@example.invalid'}):
             self.assertEqual(load_organisation()['HR_MAILBOX_EMAIL'],'override@example.invalid')
 
+    def test_existing_installation_keeps_starting_with_values_the_page_would_refuse(self):
+        # The page «Einrichtung» wants a full path without tab; a value from an older file or a variable still loads.
+        with patch.dict(os.environ,{'MD_DOSSIER_HANDOFF_ROOT':'local/input'}):
+            self.assertEqual(load_organisation()['DOSSIER_HANDOFF_ROOT'],'local/input')
+        self.write({'DOSSIER_HANDOFF_ROOT':'X:\tablage','OUTLOOK_MAILBOX_NAME':'HR\tTest'})
+        self.assertEqual(load_organisation()['OUTLOOK_MAILBOX_NAME'],'HR\tTest')
+
     def test_invalid_links_unknown_keys_and_non_string_are_rejected(self):
         for values in ({'SPECIAL_CASES_URL':'javascript:alert(1)'},{'SPECIAL_CASES_URL':'https://user:secret@example.invalid'},
                        {'HR_MAILBOX_EMAIL':'bad\n@example.invalid'},{'unknown':'value'},{'OUTLOOK_MAILBOX_NAME':5},{'PUBLIC_BASE_URL':'javascript:alert(1)'},{'PUBLIC_BASE_URL':'https://user:password@example.invalid'},{'PUBLIC_BASE_URL':'http://example.invalid:bad'},{'LEGACY_WORKBOOKS':'yes'}):

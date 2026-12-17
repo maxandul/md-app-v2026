@@ -75,21 +75,18 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
             app.logger.warning('%s', exc)
 
     validate_organisation(app.config)
+    from .services.setup_settings import default_handoff_root, prepare_handoff
     if not app.config.get("DOSSIER_HANDOFF_ROOT"):
-        app.config["DOSSIER_HANDOFF_ROOT"] = str(Path(app.config["STORAGE_ROOT"]) / "dossier_ready")
+        app.config["DOSSIER_HANDOFF_ROOT"] = default_handoff_root(app.config)
 
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["STORAGE_ROOT"]).mkdir(parents=True, exist_ok=True)
     Path(app.config["BACKUP_ROOT"]).mkdir(parents=True, exist_ok=True)
-    app.config['DOSSIER_HANDOFF_STARTUP_ERROR'] = ''
-    try:
-        Path(app.config["DOSSIER_HANDOFF_ROOT"]).mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        # The robot input is an external integration, not the app's data store.
-        # Keep its configured destination and let each handoff report its result.
-        app.config['DOSSIER_HANDOFF_STARTUP_ERROR'] = str(exc)
+    # The robot input is an external integration, not the app's data store.
+    # Keep its configured destination and let each handoff report its result.
+    if not prepare_handoff(app.config):
         app.logger.warning('Roboterablage beim Start nicht erreichbar (%s): %s',
-                           app.config['DOSSIER_HANDOFF_ROOT'], exc)
+                           app.config['DOSSIER_HANDOFF_ROOT'], app.config['DOSSIER_HANDOFF_STARTUP_ERROR'])
 
     db.init_app(app)
 
@@ -127,6 +124,8 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     app.register_blueprint(return_rules_bp)
     from .reminder_batch_routes import bp as reminder_batches_bp
     app.register_blueprint(reminder_batches_bp)
+    from .setup_routes import bp as setup_bp
+    app.register_blueprint(setup_bp)
 
     @app.after_request
     def retain_action_filters(response):

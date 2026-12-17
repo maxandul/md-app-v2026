@@ -107,24 +107,19 @@ def closure_summary(db,cycle_id):
 
 
 def setup_checks(config,db):
-    templates=config.get('WORD_TEMPLATE_PATHS',{})
+    """Prerequisites for the page «Einrichtung»: (name, ready, what to do), in HR language."""
+    from .setup_settings import OPTIONAL_KINDS, template_rows
     items=[]
-    config_path=config.get('WORD_CONFIG_PATH','instance/word_config.json')
-    config_hint=config.get('WORD_CONFIG_ERROR') or str(config_path)
-    if Path(str(config_path)+'.txt').is_file():
-        config_hint+=' · Zusätzliche Endung .txt entfernen: word_config.json.txt'
-    items.append(('Word-Konfiguration geladen',config.get('WORD_CONFIG_LOADED',False),config_hint))
-    for kind,name in [('review','Rückblick'),('outlook','Ausblick'),('probation','Probezeit')]:
-        ready=bool(templates.get(kind) and Path(templates[kind]).is_file())
-        items.append((name+'-Vorlage vorhanden',ready,templates.get(kind) or 'Kein Pfad in '+str(config_path)+' eingetragen.'))
-    from .word_packages import preparation_templates
-    for kind,path in preparation_templates(templates).items():
-        items.append((('Reflexionsvorlage' if kind=='reflection' else 'Feedbackvorlage')+' vorhanden',path.is_file(),'Dateien unter templates/preparation prüfen; eigene Pfade optional in instance/word_config.json hinterlegen.'))
-    for key,name,hint in [('HR_MAILBOX_EMAIL','HR-Absender hinterlegt','HR_MAILBOX_EMAIL in instance/organisation.json ergänzen.'),('OUTLOOK_MAILBOX_NAME','Outlook-Postfach hinterlegt','OUTLOOK_MAILBOX_NAME mit Systemadministration prüfen.')]:
-        items.append((name,bool(config.get(key)),hint))
-    items.append(('Dossierordner vorhanden',Path(config['DOSSIER_HANDOFF_ROOT']).is_dir(),'Dossierpfad mit Systemadministration prüfen; Schreibzugriff und RPA separat testen.'))
-    items.append(('SAP-Daten vorhanden',bool(db.execute('SELECT 1 FROM sap_imports LIMIT 1').fetchone()),'Vollständigen freigegebenen SAP-Export unter Stammdaten einlesen.'))
-    items.append(('Prozessbackup vorhanden',bool(list(Path(config['BACKUP_ROOT']).glob('MD_Backup_*.zip'))),'Systemadministration erstellt ein Backup; Vorlagen und Konfiguration zusätzlich sichern.'))
+    if config.get('WORD_CONFIG_ERROR'):
+        items.append(('Liste der Word-Vorlagen lesbar',False,'Unter «Vorlagen» eine Vorlage hochladen; die Liste wird dabei neu geschrieben.'))
+    for row in template_rows(config):
+        hint='Unter «Vorlagen» hochladen'+(' oder die mitgelieferte Vorlage verwenden.' if row['kind'] in OPTIONAL_KINDS else '.')
+        items.append(('Vorlage '+row['label'],row['ready'],hint))
+    for key,name in [('HR_MAILBOX_EMAIL','Absenderadresse von HR'),('OUTLOOK_MAILBOX_NAME','Postfach in Outlook')]:
+        items.append((name,bool(config.get(key)),'Unter «Absender und Outlook» eintragen.'))
+    items.append(('Übergabeordner fürs Personaldossier',Path(config['DOSSIER_HANDOFF_ROOT']).is_dir(),'Unter «Ordner und Adresse» prüfen; Schreibrecht und Weiterverarbeitung mit der Systemadministration testen.'))
+    items.append(('SAP-Daten',bool(db.execute('SELECT 1 FROM sap_imports LIMIT 1').fetchone()),'Vollständigen freigegebenen SAP-Export unter Stammdaten einlesen.'))
+    items.append(('Datensicherung',bool(list(Path(config['BACKUP_ROOT']).glob('MD_Backup_*.zip'))),'Das Administrationskonto erstellt unter «Administration» eine Datensicherung.'))
     return items
 
 

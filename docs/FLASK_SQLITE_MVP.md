@@ -15,9 +15,8 @@ Outlook-Status; `word_pdf`/`pdf_cells` extrahieren PDF-Inhalte;
 
 ## Einrichtung
 
-- `instance/word_config.json`: lokale Pfade der drei Word-Vorlagen.
-- `instance/organisation.json`: Organisationswerte, `PUBLIC_BASE_URL` und `LEGACY_WORKBOOKS`.
-- `PUBLIC_BASE_URL` ist optional und enthält den vollständigen vereinbarten Zugriffslink, z. B. `http://md-server.example.invalid:5050`. `MD_PUBLIC_BASE_URL` überschreibt ihn.
+- Absender, Postfach, Übergabeordner, Adresse der App und Word-Vorlagen richtet das Administrationskonto unter **Einrichtung** ein; die App speichert sie in `instance/organisation.json`, `instance/word_config.json` und `instance/vorlagen/`.
+- Die Adresse der App ist optional und enthält den vollständigen vereinbarten Zugriffslink, z. B. `http://md-server.example.invalid:5050`. `MD_PUBLIC_BASE_URL` gibt sie vom Betrieb aus vor.
 - `LEGACY_WORKBOOKS` ist standardmässig `disabled`; `enabled` blendet die historischen Oberflächen ein. Die zugrunde liegenden Daten und Kompatibilitätsrouten werden nicht gelöscht. Dies ist kein Berechtigungsschalter.
 - Start: `python run_web.py`, standardmässig `127.0.0.1:5050`. `--host` und `--port` wählen die Bindung. Der vorhandene BAT-Starter verwendet ebenfalls Loopback.
 

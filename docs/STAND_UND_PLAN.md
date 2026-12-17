@@ -638,7 +638,13 @@ verschiedene Personen, ist die Person nicht eindeutig.
 - [ ] Alte Fall-, Führungslinien- und Durchlaufseiten ablösen (`case_detail`, `manager_detail`,
       `cycle_detail`, Cockpit).
 - [ ] Abgelöste Seiten entfernen (alte Adressen leiten um), Begriffe und Datumsformat vereinheitlichen.
-- [ ] Einrichtung in der Oberfläche statt in JSON-Dateien.
+- [x] Scheibe «Einrichtung in der Oberfläche»: Absender, Outlook-Postfach, Outlook-Ordner für erledigte
+      Mails, Übergabeordner, Adresse der App und Word-Vorlagen (Hochladen mit derselben Prüfung wie bei
+      der Erzeugung; «Mitgelieferte Vorlage verwenden» für Reflexion und Feedback) ändert das
+      Administrationskonto unter «Einrichtung»; die Stufen der Automatik weiterhin jedes HR-Konto. Wirkt
+      sofort, ohne Neustart. Die JSON-Dateien bleiben die Ablage und werden atomar geschrieben; Vorgaben
+      aus Umgebungsvariablen sind gesperrt. Oben «Stand» nur mit dem, was fehlt. Hinweise in der App
+      nennen keine Dateien und Schlüssel mehr (`webapp/services/setup_settings.py`, `webapp/setup_routes.py`).
 
 Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browsertest.
 

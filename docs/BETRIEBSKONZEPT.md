@@ -140,13 +140,13 @@ Arbeitstag (RPO) und ein Wiederanlauf innerhalb von vier Arbeitsstunden (RTO).
 ## Zugriffslink und lokale Konfiguration
 
 Administration zeigt Rechnername, vom Starter gemeldete Bindung und Port sowie
-den optionalen `PUBLIC_BASE_URL`. Ein DNS-Name vermeidet einen IP-Link, sofern die
+die optionale Adresse der App (unter **Einrichtung → Ordner und Adresse**). Ein DNS-Name vermeidet einen IP-Link, sofern die
 Namensauflösung von den HR-PCs funktioniert und bei IP-Wechsel aktualisiert wird.
 Die tatsächliche Netzwerkfreigabe, TLS und Betriebsverantwortung sind vor Ort zu
 dokumentieren. Die Linkeinstellung ändert keine Netzwerkfreigaben.
 
-Lokale Word-Vorlagen, `instance/word_config.json` und
-`instance/organisation.json` sind zusätzlich zum Prozessbackup zu sichern. Die
+Die Einrichtung (`instance/organisation.json`, `instance/word_config.json`) und die
+Word-Vorlagen (`instance/vorlagen/`) sind zusätzlich zum Prozessbackup zu sichern. Die
 historische Oberfläche bleibt standardmässig mit `LEGACY_WORKBOOKS: "disabled"`
 ausgeblendet. Aktueller Abnahmelauf: [Bürotest](BUEROTEST.md).
 

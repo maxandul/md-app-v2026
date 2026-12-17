@@ -147,7 +147,7 @@ class WordWorkflowAuditTest(unittest.TestCase):
         # «Versand» shows the same help (tests/test_dispatch_takeover.py); this fixture predates its tables.
         for page in [f'/cycles/{self.cycle_id}/managers/111116']:
             html=self.app.test_client().get(page).text
-            self.assertIn('instance/word_config.json',html)
-            self.assertIn('../templates/Dateiname.docx',html)
+            self.assertIn('Einrichtung → Vorlagen',html)
+            self.assertNotIn('word_config',html)
 
 if __name__=='__main__': unittest.main()

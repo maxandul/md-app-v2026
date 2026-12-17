@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit
 
 
@@ -25,32 +25,72 @@ ENVIRONMENT = {
 }
 
 
+# Names HR sees on the page «Einrichtung»; messages use them instead of the keys.
+LABELS = {
+    'PUBLIC_BASE_URL':'Adresse der App',
+    'HR_MAILBOX_EMAIL':'Absenderadresse von HR',
+    'OUTLOOK_MAILBOX_NAME':'Postfach in Outlook',
+    'OUTLOOK_TARGET_FOLDER':'Outlook-Ordner für erledigte Mails',
+    'DOSSIER_HANDOFF_ROOT':'Übergabeordner fürs Personaldossier',
+    'SPECIAL_CASES_URL':'Link «Spezialfälle»',
+}
+
+
+def is_full_path(value):
+    """True for a Windows drive path, a UNC path or an absolute path of this system."""
+    return PureWindowsPath(value).is_absolute() or Path(value).is_absolute()
+
+
+def validate_entered(changes):
+    """Stricter rules for values typed on the page; files and variables of an existing installation keep loading."""
+    for key,value in changes.items():
+        if any(ch in value for ch in '\r\n\t'):
+            raise ValueError(f'{LABELS[key]}: bitte ohne Zeilenumbruch und ohne Tabulator eingeben.')
+    folder = changes.get('DOSSIER_HANDOFF_ROOT','')
+    if folder and not is_full_path(folder):
+        raise ValueError('Übergabeordner fürs Personaldossier: den vollständigen Pfad angeben, mit Laufwerk (z. B. X:\\Ordner) oder als Netzwerkpfad (\\\\Server\\Freigabe).')
+
+
 def validate_organisation(values):
     for key in DEFAULTS:
-        if not isinstance(values.get(key,''),str):
-            raise ValueError(f'Organisationskonfiguration: {key} muss Text enthalten.')
+        value = values.get(key,'')
+        if not isinstance(value,str):
+            raise ValueError(f'{LABELS[key]}: hier ist nur Text möglich.')
     public_url = values.get('PUBLIC_BASE_URL','')
     if public_url:
         parsed = urlsplit(public_url)
         if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or any(c.isspace() for c in public_url):
-            raise ValueError('PUBLIC_BASE_URL: vollständige HTTP(S)-Adresse ohne Zugangsdaten, Abfrage oder Fragment verwenden.')
+            raise ValueError('Adresse der App: eine vollständige Adresse mit http:// oder https:// eingeben, ohne Benutzername, Passwort, «?» oder «#».')
         try:
             parsed.port
         except ValueError as exc:
-            raise ValueError('PUBLIC_BASE_URL: ungültiger Port.') from exc
+            raise ValueError('Adresse der App: die Portnummer ist ungültig.') from exc
     email = values.get('HR_MAILBOX_EMAIL','')
     if email and ('@' not in email or any(ch.isspace() for ch in email) or any(ch in email for ch in '<>"')):
-        raise ValueError('Organisationskonfiguration: ungültige HR-Absenderadresse.')
+        raise ValueError('Absenderadresse von HR: eine gültige Mailadresse eingeben (mit @, ohne Leerzeichen).')
     url = values.get('SPECIAL_CASES_URL','')
     if url:
         parsed = urlsplit(url)
         if parsed.scheme not in ('https','http') or not parsed.netloc or parsed.username or parsed.password:
-            raise ValueError('Spezialfälle-Link: eine vollständige HTTP(S)-Adresse ohne Zugangsdaten verwenden.')
+            raise ValueError('Link «Spezialfälle»: eine vollständige Adresse mit http:// oder https:// eingeben, ohne Benutzername und Passwort.')
+
+
+def default_path():
+    """Where the organisation file lives when nothing else is configured."""
+    return Path(__file__).resolve().parents[1]/'instance'/'organisation.json'
+
+
+def locked_keys(overrides):
+    """Keys whose value an environment variable dictates; the page cannot change them."""
+    locked = {key for key,variable in ENVIRONMENT.items() if variable in overrides}
+    if 'MD_ROBOT_INPUT_ROOT' in overrides:
+        locked.add('DOSSIER_HANDOFF_ROOT')
+    return locked
 
 
 def load_organisation(path=None):
     explicit = path or os.environ.get('MD_ORG_CONFIG')
-    path = Path(explicit or Path(__file__).resolve().parents[1]/'instance'/'organisation.json').expanduser().resolve()
+    path = Path(explicit or default_path()).expanduser().resolve()
     aliases = ('organisation_config.json', 'organisatio_config.json')
     notice = ''
     if not explicit:
@@ -94,4 +134,4 @@ def load_organisation(path=None):
 def local_configuration():
     from flask import current_app, has_app_context
     settings = current_app.config if has_app_context() else load_organisation()
-    return {'hr_email':settings.get('HR_MAILBOX_EMAIL',''), 'special_cases_url':settings.get('SPECIAL_CASES_URL','')}
+    return {'hr_email':settings.get('HR_MAILBOX_EMAIL','')}

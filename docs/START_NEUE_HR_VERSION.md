@@ -18,34 +18,19 @@ Tests, die auch automatisch auf GitHub laufen.
 2. Python 3.11 oder neuer bereitstellen und `INSTALL_MD.bat` ausführen.
 3. `MD-Web.bat` starten; <http://127.0.0.1:5050/arbeit> öffnen.
 4. Ein Administrationskonto anlegen. Die App erstellt Datenbank und lokale Ablage unter `instance`.
-5. Die Beispiele aus `config` als `instance/organisation.json` und `instance/word_config.json` einrichten.
-6. In der Word-Konfiguration die eigenen Vorlagen für Rückblick, Ausblick und Probezeit hinterlegen. Reflexion und Feedback werden mitgeliefert und können ebenfalls konfiguriert werden.
-7. Unter **Durchlauf** im Schritt «Stammdaten» den SAP-Export hochladen und danach den Durchlauf eröffnen.
+5. Als Administrationskonto unter **Einrichtung** Absenderadresse, Outlook-Postfach und
+   Übergabeordner eintragen und die eigenen Vorlagen für Rückblick, Ausblick und
+   Rückblick auf die Probezeit hochladen (je eine `.docx`). Reflexion und Feedback werden
+   mitgeliefert und lassen sich dort ebenfalls ersetzen. Änderungen gelten sofort.
+6. Unter **Durchlauf** im Schritt «Stammdaten» den SAP-Export hochladen und danach den Durchlauf eröffnen.
 
-Konfiguration der HR-Absenderadresse, Outlook-Postfach und Dossierpfad mit der
-bestehenden Umgebung abstimmen. Relative Vorlagenpfade beziehen sich auf die
-Word-Konfigurationsdatei. Unter **Einrichtung** zeigt die App fehlende
-Voraussetzungen. Fehlermeldungen bei der Installation im Konsolenfenster lesen;
+Die Werte mit der bestehenden Umgebung abstimmen. **Einrichtung** zeigt oben, was noch
+fehlt. Die App speichert die Einrichtung unter `instance` (`organisation.json`,
+`word_config.json`, Ordner `vorlagen`); diese Dateien nicht von Hand bearbeiten, aber
+zusammen mit der Datensicherung sichern. Was der Betrieb über Umgebungsvariablen
+vorgibt (`MD_HR_MAILBOX_EMAIL`, `MD_DOSSIER_HANDOFF_ROOT`, `MD_WORD_CONFIG` usw.), ist
+auf der Seite gesperrt. Fehlermeldungen bei der Installation im Konsolenfenster lesen;
 bei Bedarf den vorgesehenen Proxy über `MD_PIP_PROXY` setzen.
-
-Für Vorlagen im Unterordner `templates` lautet `instance/word_config.json` zum Beispiel:
-
-```json
-{
-  "templates": {
-    "review": "../templates/MD_Rückblick_2026.docx",
-    "outlook": "../templates/MD_Ausblick_2026.docx",
-    "probation": "../templates/MD_Rückblick_Probezeit_2026.docx"
-  }
-}
-```
-
-Die drei genannten DOCX-Dateien müssen dort tatsächlich liegen. Sie werden nicht
-mitgeliefert. Beide schliessenden Klammern gehören zur JSON-Datei. Windows darf
-keine zusätzliche Endung `.txt` angehängt haben. Nach einer Änderung den Server
-mit Strg+C beenden und `MD-Web.bat` erneut starten. **Hilfe → Einrichtung** zeigt
-den tatsächlichen Konfigurationspfad, Lesefehler und die aufgelösten Vorlagenpfade.
-Ein gesetztes `MD_WORD_CONFIG` hat Vorrang vor der Standarddatei in `instance`.
 
 Eine vorhandene `.venv` wird sowohl für Installation als auch Start verwendet.
 Ohne `.venv` werden die Pakete für das ausgewählte installierte Python eingerichtet.

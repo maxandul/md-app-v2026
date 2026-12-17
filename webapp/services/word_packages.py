@@ -47,18 +47,11 @@ def load_word_config(path: Path) -> dict[str, str]:
 
 
 def word_template_status(paths: dict) -> dict:
-    from flask import current_app, has_app_context
     names = {"review": "Rückblick", "outlook": "Ausblick", "probation": "Rückblick Probezeit"}
     files = [{'kind':kind,'name':name,'path':paths.get(kind,''),
               'exists':bool(paths.get(kind) and Path(paths[kind]).is_file())} for kind,name in names.items()]
     missing = [item['name'] for item in files if not item['exists']]
-    config = current_app.config if has_app_context() else {}
-    config_path = config.get('WORD_CONFIG_PATH','')
-    return {"ready": not missing, "missing": missing, 'files':files,
-            'config_path':config_path, 'config_loaded':config.get('WORD_CONFIG_LOADED',False),
-            'config_error':config.get('WORD_CONFIG_ERROR',''),
-            'config_override':config.get('WORD_CONFIG_ENV_OVERRIDE',False),
-            'txt_file':bool(config_path and Path(config_path+'.txt').is_file())}
+    return {"ready": not missing, "missing": missing, 'files':files}
 
 
 def prior_goals(connection, *, employee_pn: str, assignment: str, year: int, sources_only: bool = False):
@@ -310,7 +303,7 @@ def create_word_package(connection: sqlite3.Connection, *, cycle_id: int, manage
                     if modern and kind=='feedback' and not feedback_cases(connection,cycle,manager_pn,cases):
                         continue
                     if not template.is_file():
-                        raise ValueError(f'Die Beilage «{kind}» fehlt. Vorlage unter templates/preparation prüfen oder in instance/word_config.json konfigurieren.')
+                        raise ValueError(f'Die Beilage «{kind}» fehlt. Unter «Einrichtung → Vorlagen» die mitgelieferte Vorlage verwenden oder eine eigene hochladen.')
                     raw = template.read_bytes()
                     if kind == 'feedback':
                         raw = render_feedback_form(template, manager_name=f"{manager['first_name']} {manager['last_name']}".strip(), manager_pn=manager_pn)

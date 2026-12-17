@@ -5,22 +5,24 @@ Stand: 9. Oktober 2026 · Word-/PDF-Ablauf auf `plan-b-word-pdf`.
 ## Wo beginne ich?
 
 Server starten und mit dem persönlichen Konto anmelden. Bei der ersten Einrichtung
-ein Administrationskonto anlegen. Unter **Hilfe → Einrichtung** die Voraussetzungen
-prüfen. Die automatisch erkennbaren Dateipfade und Einstellungen ersetzen keinen
-Test von Word, klassischem Outlook, S/MIME oder Dossierablage. Diese richtet die
-Systemadministration mit HR ein. Bei vergessenem Passwort ein temporäres Passwort
-bei der Systemadministration anfordern.
+ein Administrationskonto anlegen. Unter **Einrichtung** steht oben, was noch fehlt.
+Absender, Outlook-Postfach, Übergabeordner und Word-Vorlagen trägt das
+Administrationskonto dort ein; die Änderung gilt sofort, ohne Neustart. Die Stufen
+der Rückläufe-Automatik ändert jedes HR-Konto. Die Einrichtung ersetzt keinen Test
+von Word, klassischem Outlook, S/MIME oder Dossierablage. Bei vergessenem Passwort
+ein temporäres Passwort beim Administrationskonto anfordern.
 
 Der Serverlink steht unter Administration. Ein geprüfter Rechner-/DNS-Name kann
-als `PUBLIC_BASE_URL` hinterlegt werden; die IT muss Namensauflösung und Zugriffe
-einrichten. Die Angabe allein macht den Server nicht im Netzwerk erreichbar.
+unter **Einrichtung → Ordner und Adresse** als «Adresse der App» hinterlegt werden; die IT muss
+Namensauflösung und Zugriffe einrichten. Die Angabe allein macht den Server nicht
+im Netzwerk erreichbar.
 
-## Dateien, Postfach und Ablage prüfen
+## Postfach und Ablage prüfen
 
-Unter «Geladene Konfiguration und Ablageorte» siehst du, welche Organisationsdatei
-beim Start gelesen wurde. Standard ist `instance/organisation.json`; nach jeder
-Änderung Server neu starten. `SPECIAL_CASES_URL` ist ein optionaler Link zu den
-Spezialfallregeln und darf leer bleiben.
+Unter «Absender, Postfach und Übergabeordner» (auf Eingänge und Administration)
+stehen die geltenden Werte; geändert werden sie unter **Einrichtung**. Die App
+speichert sie im Ordner `instance`; diese Dateien bearbeitet niemand von Hand.
+Was der Betrieb über Umgebungsvariablen vorgibt, ist dort gesperrt.
 
 Jedes Führungskräftepaket enthält nun eine Reflexionsvorlage und eine Feedbackvorlage
 zur Weiterleitung an Mitarbeitende. Das Feedback enthält bereits Name und
@@ -29,11 +31,9 @@ Personalnummer der Führungskraft. `NameMA` im Dateinamen ersetzen die Mitarbeit
 Word-Pakete werden direkt auf dem Server gespeichert; Outlook greift darauf zu.
 Outlook erhält bis zu fünf Word-Dateien mit unterschiedlichen Namen als einzelne
 Anhänge. Bei mehr Dateien oder gleichen Dateinamen erhält Outlook das ZIP. Ein
-Download ist eine zusätzliche Kopie des gespeicherten ZIP. ZIP-Dateien nicht nach
-`dossier_ready`
-kopieren: Hier stellt die App die geprüften Rücklauf-PDFs automatisch bereit.
-`data/dossier_ready` in der Organisationsdatei verweist auf einen Unterordner der
-Dateiablage `instance`, nicht auf einen Ordner im Projektverzeichnis.
+Download ist eine zusätzliche Kopie des gespeicherten ZIP. ZIP-Dateien nicht in den
+Übergabeordner kopieren: Hier stellt die App die geprüften Rücklauf-PDFs automatisch
+bereit. Ohne eigenen Übergabeordner verwendet die App `instance/data/dossier_ready`.
 
 ## Welche Arbeit ist als Nächstes nötig?
 

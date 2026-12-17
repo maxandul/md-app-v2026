@@ -150,8 +150,8 @@ class WordSetupTest(unittest.TestCase):
                 app=create_app({'TESTING':True,'AUTH_DISABLED':True,'SECRET_KEY':'test'},instance_path=str(instance))
             with app.app_context():
                 status=word_template_status(app.config['WORD_TEMPLATE_PATHS'])
-                self.assertTrue(status['ready']);self.assertTrue(status['config_loaded'])
-                self.assertEqual(status['config_path'],str(config))
+                self.assertTrue(status['ready']);self.assertTrue(app.config['WORD_CONFIG_LOADED'])
+                self.assertEqual(app.config['WORD_CONFIG_PATH'],str(config))
                 self.assertTrue(all(Path(row['path']).is_absolute() for row in status['files']))
                 self.assertNotIn('feedback',app.config['WORD_TEMPLATE_PATHS'])
 
@@ -167,15 +167,16 @@ class WordSetupTest(unittest.TestCase):
             self.assertIn(str(config),app.config['WORD_CONFIG_ERROR'])
             response=app.test_client().get('/einrichtung')
             self.assertEqual(response.status_code,200)
-            self.assertIn('ungültiges JSON',response.text)
+            self.assertIn('Die Liste der Vorlagen ist beschädigt',response.text)
+            self.assertNotIn('word_config',response.text)
 
-    def test_missing_docx_and_accidental_txt_extension_are_explained(self):
+    def test_missing_docx_is_explained(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);config=root/'word_config.json';Path(str(config)+'.txt').write_text('{}')
+            root=Path(directory);config=root/'word_config.json'
             with patch.dict(os.environ,{'MD_WORD_CONFIG':str(config)}):
                 app=create_app({'TESTING':True,'AUTH_DISABLED':True,'SECRET_KEY':'test'},instance_path=str(root))
             with app.app_context():
                 status=word_template_status({'review':str(root/'missing.docx')})
-                self.assertFalse(status['ready']);self.assertTrue(status['txt_file'])
+                self.assertFalse(status['ready'])
                 self.assertFalse(status['files'][0]['exists'])
                 self.assertEqual(status['files'][0]['path'],str(root/'missing.docx'))

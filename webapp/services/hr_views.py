@@ -66,7 +66,8 @@ def dispatch_tasks(facts):
     rows=(('Versand','dispatch_ready',facts['documents'],summary.ready_text),
           ('Versand','dispatch_held',facts['held'],summary.held_text),
           ('Durchlauf','cycle_additions',facts['new_people'],summary.people_text))
-    return [task_select(kind,target,cycle,text(facts),subject,'(SELECT 1)',cycle_id=cycle)
+    # The review year keeps the rows under the year filter of the task list.
+    return [task_select(kind,target,cycle,text(facts),subject,'(SELECT 1)',cycle_id=cycle,year=str(int(facts['review_year'])))
             for kind,target,count,text in rows if count]
 
 def dispatch_task_count(facts):

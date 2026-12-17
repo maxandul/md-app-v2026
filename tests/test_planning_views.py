@@ -18,9 +18,10 @@ class PlanningViewsTest(unittest.TestCase):
         before=self.db.total_changes
         response=self.client.get('/durchlauf',query_string={'cycle_id':self.cycle_id})
         self.assertEqual(response.status_code,200)
-        self.assertIn('Gesprächsaufträge und Fristen prüfen',response.text)
-        self.assertIn('noch keine',self.client.get('/durchlauf?new=yes').text)
-        self.assertIn('keine inhaltliche Prüfung',response.text)
+        self.assertIn('<h2>2. Gespräche planen</h2>',response.text)
+        self.assertIn('>Gesprächsübersicht</a>',response.text)
+        self.assertIn('Durchlauf eröffnen</button>',self.client.get('/durchlauf?new=yes').text)
+        self.assertNotIn('keine inhaltliche Prüfung',response.text)
         self.assertEqual(self.db.total_changes,before)
         self.assertIn('/durchlauf',self.client.get('/start').text)
 

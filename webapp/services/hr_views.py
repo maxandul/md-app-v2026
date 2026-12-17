@@ -217,9 +217,23 @@ def work(db, *, q='', state='open', kind='', year=None, org_unit='', manager='',
     person_display.enrich(db,result['rows'])
     return result
 
-def people(db, *, q='', org_unit='', state='open', page_number=1, page_size=25):
+def like(value):
+    return value.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+
+def person_search(db, q):
+    """Every word matches: digits the start of the personnel number, else part of the first or last name.
+
+    Both name orders and any letter case (``casefold``) match.
+    """
+    db.create_function('hr_fold',1,lambda value:(value or '').casefold(),deterministic=True)
     where=[];params=[]
-    if q:where.append("p.first_name||' '||p.last_name||' '||p.person_number LIKE ?");params.append('%'+q+'%')
+    for word in q.split():
+        if word.isdigit():where.append("p.person_number LIKE ? ESCAPE '\\'");params.append(like(word)+'%')
+        else:where.append("hr_fold(p.first_name||' '||p.last_name) LIKE ? ESCAPE '\\'");params.append('%'+like(word.casefold())+'%')
+    return where,params
+
+def people(db, *, q='', org_unit='', state='open', page_number=1, page_size=25):
+    where,params=person_search(db,q)
     if org_unit:where.append('EXISTS(SELECT 1 FROM employment_assignments e WHERE e.person_number=p.person_number AND e.org_unit=?)');params.append(org_unit)
     if state=='open':where.append("EXISTS(SELECT 1 FROM hr_resolved_obligations o WHERE o.employee_pn=p.person_number AND o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived'))")
     sql="""SELECT p.*,(SELECT COUNT(*) FROM employment_assignments e WHERE e.person_number=p.person_number) AS assignments,

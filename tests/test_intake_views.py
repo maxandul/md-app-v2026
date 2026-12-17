@@ -36,7 +36,9 @@ class IntakeViewsTest(unittest.TestCase):
             page=self.client.get('/ruecklaeufe?tab='+tab)
             self.assertEqual(page.status_code,200)
             self.assertIn(title,page.text)
-            self.assertEqual(page.text.count('aria-current="page"'),3)
+            # The menu item «Eingänge» and the open tab (the sub-navigation of the area is gone).
+            self.assertEqual(page.text.count('aria-current="page"'),2)
+            self.assertIn('<a href="/ruecklaeufe" class="is-active" aria-current="page">Eingänge</a>',page.text)
         self.assertEqual(self.client.get('/ruecklaeufe?tab=unknown').status_code,400)
         for t in tables:self.assertEqual(before[t],[tuple(r) for r in self.db.execute('SELECT * FROM '+t)])
 

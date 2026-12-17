@@ -565,7 +565,7 @@ def hr_clarifications():
     try:data=analytics_data(get_db(),cycle_id=cycle_id,org_unit=org_unit,event_type=event_type,minimum_group_size=current_app.config['ANALYTICS_MIN_GROUP_SIZE'])
     except ValueError as exc:abort(400,str(exc))
     rows=data['followups'];pages=max(1,(len(rows)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
-    return render_template('hr_clarifications.html',active_nav='work',rows=rows[(page-1)*25:page*25],page=page,pages=pages,
+    return render_template('hr_clarifications.html',active_nav='clarifications',rows=rows[(page-1)*25:page*25],page=page,pages=pages,
         total=len(rows),selected_cycle_id=cycle_id,selected_org_unit=org_unit,selected_event_type=event_type,**analysis_options(get_db()))
 
 
@@ -1441,7 +1441,7 @@ def word_pdf_review(import_id):
     if external(connection, import_id):
         if request.method == 'POST':
             abort(409, 'Dieser Probezeiteingang wurde vollständig an die Postfachbetreuung übergeben.')
-        return render_template('intake/external_probation.html', item=item)
+        return render_template('intake/external_probation.html', item=item, active_nav='returns')
     state=workflow.pdf_state(connection,import_id)
     parsed=json.loads(item['parsed_json'])
     if parsed.get('data',{}).get('document_kind') == 'feedback':

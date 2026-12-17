@@ -313,6 +313,58 @@ def plan(db, cycle_id, *, limit: dict | None = None) -> dict:
             'managers': dict(sorted(managers.items(), key=lambda item: (item[1], item[0])))}
 
 
+# The required parts of a cycle as ``dispatch_stages.inventory`` reads them, in one query instead of one
+# ``part_responsibilities.resolve`` per part. ``ambiguous``: the case has another part of the kind
+# (resolve refuses it); ``known_employee`` / ``known_manager``: present in the master data.
+COUNT_PARTS = """SELECT dc.case_id,o.document_kind AS kind,o.required,o.status,de.status AS event_status,
+        dc.employee_pn,COALESCE(r.manager_pn,dc.manager_pn) AS manager_pn,COALESCE(m.email,'') AS email,
+        m.pn IS NOT NULL AS known_manager,e.pn IS NOT NULL AS known_employee,
+        (SELECT COUNT(*) FROM dialog_events x JOIN document_obligations y ON y.dialog_event_id=x.id
+         WHERE x.legacy_case_id=dc.case_id AND y.document_kind=o.document_kind)>1 AS ambiguous
+    FROM dialog_cases dc JOIN dialog_events de ON de.legacy_case_id=dc.case_id
+    JOIN document_obligations o ON o.dialog_event_id=de.id
+    LEFT JOIN employees e ON e.pn=dc.employee_pn
+    LEFT JOIN {responsibilities} r ON r.obligation_id=o.id
+    LEFT JOIN employees m ON m.pn=COALESCE(r.manager_pn,dc.manager_pn)
+    WHERE dc.cycle_id=? AND dc.active=1 AND o.document_kind IN ('review','outlook')"""
+
+
+def counts(db, cycle_id) -> dict:
+    """The numbers of ``plan`` without a limit, for «Heute» and the task list. Reads only.
+
+    ``managers`` and ``documents`` ready, ``held`` held back. The same rules as
+    ``plan`` (``part_delivery.covering``, the reasons of ``HELD``), read in one
+    query instead of one resolution per part.
+    """
+    result = {'managers': 0, 'documents': 0, 'held': 0}
+    if not db.execute('SELECT 1 FROM cycles WHERE id=?', (cycle_id,)).fetchone():
+        return result
+    from webapp.migrations import available as modern
+    held_outputs = _held_outputs(db, cycle_id)
+    conflicts = _conflicts(db, cycle_id)
+    waiting = _open_decisions(db)
+    goal_open = _goal_open(db)
+    responsibilities = 'hr_part_responsibilities' if modern(db) else '(SELECT NULL AS obligation_id,NULL AS manager_pn)'
+    ready: set[str] = set()
+    for row in db.execute(COUNT_PARTS.format(responsibilities=responsibilities), (cycle_id,)):
+        if not row['required'] or row['status'] == 'waived' or row['event_status'] in ('cancelled', 'no_md'):
+            continue
+        manager = row['manager_pn']
+        if delivery.covering(held_outputs.get((row['case_id'], row['kind']), []), manager, row['status']):
+            continue
+        if row['ambiguous'] or not row['known_employee'] or not row['known_manager']:
+            result['held'] += 1  # held back as in ``_broken``: no manager, or the part not clearly linked
+            continue
+        if row['employee_pn'] in conflicts or manager in conflicts or row['employee_pn'] in waiting \
+                or not row['email'].strip() or (row['kind'] == 'review' and row['case_id'] in goal_open):
+            result['held'] += 1
+            continue
+        result['documents'] += 1
+        ready.add(manager)
+    result['managers'] = len(ready)
+    return result
+
+
 def obstacles(plan_value: dict, template_paths: dict) -> str:
     """One message when something missing holds everything back (Word templates), else ''."""
     from .word_packages import preparation_templates

@@ -54,6 +54,8 @@ def task_link(row):
     if target=='feedback_action':return url_for('year_end.action',action_id=row['record_id'])
     if target=='feedback':return url_for('main.feedback_collection',cycle_id=row['cycle_id'],manager_pn=row['manager_pn'])
     if target=='sap_export':return url_for('main.sap_exports',cycle_id=row['cycle_id'])
+    if target in ('dispatch_ready','dispatch_held'):return url_for('dispatch_stages.index',cycle_id=row['cycle_id'])
+    if target=='cycle_additions':return url_for('hr.cycle_plan',cycle_id=row['cycle_id'],_anchor='neue-personen')
     if target=='dispatch':
         # Probation requests and repeated deliveries keep their own page; the regular dispatch is «Versand».
         package=get_db().execute('SELECT manifest_json FROM word_dispatch_packages WHERE id=?',(key,)).fetchone()
@@ -156,6 +158,31 @@ def cycle_plan():
     cycle=next((c for c in cycles if c['id']==requested),None) if requested else next((c for c in cycles if c['status']!='abgeschlossen'),cycles[0] if cycles else None)
     if requested and not cycle:abort(404)
     if request.args.get('new')=='yes':cycle=None
+    from .services import cycle_additions as proposals, dispatch_summary
+    dispatch=dispatch_summary.for_cycle(db,cycle)
+    additions=proposals.proposal(db,cycle['id']) if dispatch and dispatch['after_first'] else []
     return render_template('hr/cycle_plan.html',active_nav='start',cycle=cycle,cycles=cycles,latest_import=imports,
         counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=sap_overview.counts(db),
+        dispatch=dispatch,additions=additions,
         now_year=request.args.get('year',date.today().year,type=int),date_label=date_label)
+
+@bp.post('/durchlauf/<int:cycle_id>/neue-personen')
+def cycle_additions(cycle_id):
+    """New people after the first dispatch: all shown taken up, or all shown not taken up."""
+    from .goal_routes import actor
+    from .services import cycle_additions as service
+    db=get_db()
+    if not db.execute('SELECT 1 FROM cycles WHERE id=?',(cycle_id,)).fetchone():abort(404)
+    action=request.form.get('action','')
+    keys=request.form.getlist('person')
+    try:
+        if action=='add':
+            count=service.take_up(db,cycle_id,keys,user_id=actor())
+            flash(f"{count} {'Person' if count==1 else 'Personen'} in den Durchlauf aufgenommen. Ihre Unterlagen gehen mit dem nächsten Versand mit.",'success')
+        elif action=='decline':
+            count=service.decline(db,cycle_id,keys,user_id=actor())
+            flash(f"{count} {'Person wird' if count==1 else 'Personen werden'} nicht aufgenommen und nicht mehr vorgeschlagen.",'success')
+        else:abort(400)
+    except ValueError as exc:
+        flash(str(exc),'error')
+    return redirect(url_for('hr.cycle_plan',cycle_id=cycle_id,_anchor='neue-personen'))

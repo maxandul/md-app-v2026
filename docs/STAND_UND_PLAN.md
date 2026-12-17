@@ -556,11 +556,43 @@ verschiedene Personen, ist die Person nicht eindeutig.
       Führungskraft entfernen; offene Vorgänge des alten Wegs zeigt die neue Seite nur als Zahl mit Link.
       Die alte Sammelroute `/cycles/<id>/word-mail` prüft die Sperre der Testumgebung nicht; sie fällt
       mit der alten Seite weg.
-- [ ] Änderungen seit einer Ausgabe und Nachversand nach dem Versand (Scheibe 2).
-- [ ] Erinnert wird nur, was versendet wurde: Heute schlägt die Erinnerung auch Teile vor,
-      die nie versendet wurden (Frist abgelaufen, Durchlauf ohne Versand).
-- [ ] Nach dem ersten Versand kommen neue Personen nicht mehr von selbst in den Durchlauf;
-      klären, ob sie als Vorschlag erscheinen sollen.
+- [x] Nachversand (Scheibe 2): Nach dem ersten Versand lösen nur eine neue zuständige Führungskraft und
+      eine neue Person bzw. ein neuer Gesprächsteil etwas aus; andere Änderungen (Funktion, OE,
+      Beschäftigungsgrad …) nicht. Was die heute zuständige Führungskraft noch nie erhalten hat, ist auf
+      «Versand» von selbst bereit («Nachversand», eine Bestätigung für alle).
+- [x] Neue Personen nach dem ersten Versand als Vorschlag (`webapp/services/cycle_additions.py`,
+      Migration 022): Personen und Anstellungen, die die Eröffnung des Durchlaufs auf dem heutigen Bestand
+      planen würde, die aber kein aktives Gespräch im Durchlauf haben, stehen auf der Durchlaufseite als
+      eine Zahl mit aufklappbaren Namen und den Knöpfen «Alle N in den Durchlauf aufnehmen» und «Nicht
+      aufnehmen». Aufnehmen legt die Gespräche an wie das Folgen eines unberührten Durchlaufs
+      (`cycle_follow.take_up`); danach sind ihre Unterlagen auf «Versand» bereit. «Nicht aufnehmen» gilt
+      je Person und Anstellung und bleibt gemerkt, auch nach dem nächsten Upload (`hr_cycle_additions`).
+      Nicht vorgeschlagen werden Personen, über die HR im Abgleich nach der Eröffnung entschieden hat, und
+      Personen mit offenem Entscheid im Abgleich. Ein unberührter Durchlauf folgt weiter von selbst.
+- [x] Erinnert wird nur, was versendet wurde (`part_delivery.delivered`): ein überfälliger Teil kommt
+      in die Erinnerung, wenn er zurückkam oder eine Ausgabe dafür an die heute zuständige Führungskraft
+      als versendet bestätigt ist (reguläres Paket, Versandlauf, Einzelkorrektur, Nachversand,
+      Probezeit-Anfrage). Entwurf, offener oder unklarer Outlook-Schritt und Versand nur an eine frühere
+      Führungskraft zählen nicht. Die Erinnerungsseite nennt nie Versendetes in einer Zeile mit Link zum
+      Versand. Die frühere Ausnahme «an die heutige Führungskraft noch nicht versendet» ist darin aufgegangen.
+- [x] «Heute», Aufgabenliste und Durchlaufseite zählen den Versand des aktuellen Durchlaufs
+      (`dispatch_summary`, `dispatch_runs.counts` mit denselben Regeln wie `plan` in einer Abfrage):
+      «Versand: N Führungskräfte, M Unterlagen bereit» (nach dem ersten Versand «Nachversand: …»),
+      «K Unterlagen angehalten» und «N neue Personen für den Durchlauf», je nur wenn > 0. «Angefangene
+      Versände fortsetzen» deckt auch einen laufenden oder angehaltenen Versandlauf ab und führt auf
+      «Versand». Messung mit 2'500 Personen und 50 neuen Personen nach dem ersten Versand: «Heute» rund
+      0,2 Sekunden (vorher rund 0,13 Sekunden; `plan` allein bräuchte 0,3 Sekunden).
+- [ ] Offen: «Änderungen seit dieser Ausgabe» (`word_change_decisions`) und die Einzelpaket-Seite
+      entfallen mit der alten Versandseite. Die Zeile «Angefangene Versände fortsetzen» zählt weiterhin
+      auch offene Pakete der alten Versandseite (aller Durchläufe); «Versand» nennt sie je Durchlauf mit Link.
+- [ ] Offen: «Heute» zählt unter «Wir warten auf Führungskräfte» auch überfällige Teile, die nie versendet
+      wurden (Aufgabenliste «Gesprächsteil»). Erinnert werden sie nicht mehr; die Zeile soll mit Scheibe 3
+      nur noch Versendetes zählen.
+- [ ] Bekannte Grenze: Ausgaben des früheren PDF-Versands (`package_events`/`mail_deliveries`, wird nicht
+      mehr geschrieben) kennt `part_delivery` nicht. Ein Durchlauf, der nur so versendet wurde, gälte als
+      nie versendet.
+- [ ] Offen: Die alten Einzel-Erinnerungswege (`reminders.py`) prüfen die neue Regel nicht; sie sind
+      nicht mehr verlinkt und fallen mit Phase 5 weg.
 
 ### Phase 5 – Oberfläche ordnen
 

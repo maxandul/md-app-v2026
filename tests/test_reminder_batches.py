@@ -34,6 +34,27 @@ def old_reminder(db, cycle_id, manager_pn, *, status, created_at, obligations=()
     return reminder
 
 
+def send_everything(db, cycle_id):
+    """Every part of the cycle confirmed as sent to the manager responsible today: one package per manager.
+
+    Reminded is only what was sent (``part_delivery.delivered``); the batch tests start from there.
+    """
+    documents: dict = {}
+    for row in db.execute("""SELECT case_id,document_kind,manager_pn FROM hr_resolved_obligations
+            WHERE cycle_id=? AND document_kind IN ('review','outlook') ORDER BY id""", (cycle_id,)):
+        documents.setdefault(row['manager_pn'], []).append({'case_id': row['case_id'], 'kind': row['document_kind']})
+    moment = '2019-12-01T10:00:00+00:00'
+    with db:
+        for manager, docs in sorted(documents.items()):
+            package = db.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,
+                source_fingerprint,manifest_json,created_at) VALUES (?,?,?,?,?,?,?,?)''',
+                                 (f'test-sent-{cycle_id}-{manager}', cycle_id, manager, 'nicht-vorhanden.zip', '0' * 64, 'x',
+                                  json.dumps({'manager_pn': manager, 'documents': docs}), moment)).lastrowid
+            db.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,
+                created_at,updated_at) VALUES (?,?,?,?,?,'sent_confirmed',?,?)''',
+                       (package, SENDER, f'person-{manager}@example.invalid', 'Test', '', moment, moment))
+
+
 def ago(days):
     return (datetime.now().astimezone() - timedelta(days=days)).isoformat(timespec='seconds')
 
@@ -47,6 +68,7 @@ class BatchFixture(RequestFixture):
         self.app.extensions[batches.ADAPTER_EXTENSION] = self.mails
         with self.db:
             self.db.execute("UPDATE document_obligations SET due_date='2020-01-31'")
+        send_everything(self.db, self.cycle_id)
 
     def reminder_page(self, query=''):
         response = self.client.get(PAGE + '?cycle_id=' + str(self.cycle_id) + query)
@@ -580,6 +602,7 @@ class LockTest(unittest.TestCase):
                              reason=values['reason'])
         with self.db:
             self.db.execute("UPDATE document_obligations SET due_date='2020-01-31'")
+        send_everything(self.db, self.cycle_id)
         outlook = RecordingOutlook()
         outlook.failures = {number: Crash() for number in range(1, 4)}
         batch_id = batches.start(self.db, self.cycle_id, mode='draft', sender_email=SENDER, request_key='k')

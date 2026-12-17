@@ -8,10 +8,13 @@ this one batch. A sent mail or a draft left in Outlook counts as reminded;
 nothing is confirmed one by one.
 
 * ``plan``          the overdue parts of a cycle grouped by manager, and the
-                    parts left out with a fixed reason (sent only to an earlier
-                    manager, no address, open intake of the person, reminded
-                    recently, earlier mail unclear, earlier single reminder not
-                    settled, return asked for again).
+                    parts left out with a fixed reason (never sent to the
+                    manager responsible today, no address, open intake of the
+                    person, reminded recently, earlier mail unclear, earlier
+                    single reminder not settled, return asked for again).
+                    Reminded is only what was delivered
+                    (``part_delivery.delivered``); a part never sent belongs to
+                    the page «Versand» and is only counted here (``not_sent``).
 * ``start`` / ``step`` a batch in short steps (time budget, limit); each mail is
                     reserved (``processing``, committed) before Outlook is
                     called, so that no manager gets a second mail in a batch.
@@ -65,7 +68,7 @@ SECTIONS = (('review', 'Diese Rückblicke fehlen noch'), ('outlook', 'Diese Ausb
             ('scan', 'Hier fehlt nur der unterschriebene Scan'))
 # Why an overdue part is left out of the batch, in the order they are checked.
 EXCLUSIONS = {
-    'not_delivered': 'An die heutige Führungskraft noch nicht versendet',
+    'not_delivered': 'Noch nie an die heute zuständige Führungskraft versendet',
     'requested': 'Nachforderung läuft',
     'pending_intake': 'Offener Eingang zu dieser Person',
     'legacy_open': 'Frühere Erinnerung nicht bestätigt',
@@ -304,11 +307,14 @@ def plan(db, cycle_id, *, gap_days: int = DEFAULT_GAP_DAYS, today: date | None =
     Everything that holds a part or a manager back is read once (no query per
     manager beyond the Word returns of the reviews). ``groups``: one per
     manager with the parts of the mail; ``excluded``: parts left out, each
-    with the first reason that applies. ``batch_id``: the batch going on,
-    whose own unfinished mail does not count as an earlier one.
+    with the first reason that applies. ``not_sent``: overdue parts never
+    sent to the manager responsible today (``part_delivery.delivered``); they
+    are left out first and named on the page in one line only, as they go
+    with the next dispatch. ``batch_id``: the batch going on, whose own
+    unfinished mail does not count as an earlier one.
     """
     empty = {'cycle_id': cycle_id, 'groups': [], 'excluded': [], 'reasons': [], 'documents': 0, 'messages': 0,
-             'gap_days': gap_days}
+             'gap_days': gap_days, 'not_sent': 0}
     if cycle_id is None:
         return empty
     cutoff = (today or date.today()).isoformat()
@@ -331,10 +337,11 @@ def plan(db, cycle_id, *, gap_days: int = DEFAULT_GAP_DAYS, today: date | None =
         manager = part['manager_pn']
         manager_name = f"{part['manager_first_name'] or ''} {part['manager_last_name'] or ''}".strip() \
             or 'Führungskraft ohne Namen'
-        # A part moved to this manager after it was sent to another one never reached them.
-        delivered_elsewhere = part_delivery.sent_elsewhere(held.get((part['case_id'], part['document_kind']), []),
-                                                           manager, part['status'])
-        checks = (('not_delivered', delivered_elsewhere),
+        # Reminded is only what reached the manager responsible today: a part never sent, or sent
+        # to an earlier manager only, goes with the next dispatch instead.
+        received = part_delivery.delivered(held.get((part['case_id'], part['document_kind']), []),
+                                           manager, part['status'])
+        checks = (('not_delivered', not received),
                   ('requested', (part['case_id'], part['document_kind']) in requested),
                   ('pending_intake', part['employee_pn'] in people),
                   ('legacy_open', part['id'] in legacy),
@@ -358,13 +365,15 @@ def plan(db, cycle_id, *, gap_days: int = DEFAULT_GAP_DAYS, today: date | None =
     ordered = sorted(groups.values(), key=lambda group: (group['manager_name'], group['manager_pn']))
     reasons = []
     for code, text in EXCLUSIONS.items():
+        if code == 'not_delivered':
+            continue  # one line on the page, with the link to the dispatch
         rows = [row for row in excluded if row['reason'] == code]
         if rows:
             reasons.append({'reason': code, 'text': text, 'rows': rows,
                             'managers': len({row['manager_pn'] for row in rows})})
     return {'cycle_id': cycle_id, 'groups': ordered, 'excluded': excluded, 'reasons': reasons,
             'documents': sum(len(group['parts']) for group in ordered), 'messages': len(ordered),
-            'gap_days': gap_days}
+            'gap_days': gap_days, 'not_sent': sum(1 for row in excluded if row['reason'] == 'not_delivered')}
 
 
 # --- Text ---------------------------------------------------------------------------------------
@@ -792,6 +801,8 @@ def result_lines(batch: dict) -> list[str]:
                      f"({unit(documents['draft_created'], 'Unterlage', 'Unterlagen')}).")
     for code, value in sorted(batch['excluded'].items(), key=lambda item: list(EXCLUSIONS).index(item[0])
                               if item[0] in EXCLUSIONS else len(EXCLUSIONS)):
+        if code == 'not_delivered':
+            continue  # never sent: named on the page with the link to the dispatch, no part of the reminder
         lines.append(f"{unit(value, 'Unterlage', 'Unterlagen')} ausgelassen: {EXCLUSIONS.get(code, code)}.")
     for code, value in sorted(batch['errors'].items()):
         lines.append(f'{number(value)} fehlgeschlagen: {ERROR_CODES.get(code, ERROR_CODES["technical_error"])}.')

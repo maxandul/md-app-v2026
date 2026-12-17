@@ -9,8 +9,10 @@ reminded of it before. A return, or an Outlook step still open for the part
 a part cannot be changed anyway (``part_changes.plan``).
 
 ``outputs`` reads the outputs holding the parts; ``covering`` (is the part
-reserved or delivered?) and ``sent_elsewhere`` (was it sent, but not to the
-responsible manager?) decide on them and read nothing.
+reserved or delivered?), ``delivered`` (did the responsible manager receive
+it?) and ``sent_elsewhere`` (was it sent, but not to the responsible
+manager?) decide on them and read nothing. Only a delivered part is reminded:
+a part never sent to the manager responsible today belongs to the dispatch.
 """
 from __future__ import annotations
 
@@ -74,14 +76,19 @@ def covering(held, manager_pn, obligation_status):
     return holding[-1] if holding else None
 
 
-def sent_elsewhere(held, manager_pn, obligation_status) -> bool:
-    """Sent to another manager, not yet to the responsible one, and not returned.
+def delivered(held, manager_pn, obligation_status) -> bool:
+    """The responsible manager received the part: it came back, or an output was confirmed sent to them.
 
-    Asks for the confirmed dispatch, not for ``covering``: an output merely
-    prepared for the responsible manager, or still open in Outlook, reserves
-    the part but has not reached them.
+    Any output counts (regular package, run, individual correction, repeated
+    delivery, probation request), but only once confirmed as sent: an output
+    merely prepared, a draft or a mail still open in Outlook has not reached
+    the manager, and neither has one sent to an earlier manager.
     """
     if obligation_status in RETURNED:
-        return False
-    sent = [o for o in held if o['status'] == SENT]
-    return bool(sent) and all(o['manager_pn'] != manager_pn for o in sent)
+        return True
+    return any(o['status'] == SENT and o['manager_pn'] == manager_pn for o in held)
+
+
+def sent_elsewhere(held, manager_pn, obligation_status) -> bool:
+    """Sent to another manager, not yet to the responsible one, and not returned (``delivered`` is False)."""
+    return not delivered(held, manager_pn, obligation_status) and any(o['status'] == SENT for o in held)

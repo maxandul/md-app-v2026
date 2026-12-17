@@ -6,7 +6,7 @@
 {% for block in blocks %}
   <section class="task-group" data-today="{{ block.key }}"><h2>{{ block.title }}</h2>
   {% if block.lines %}<ul class="today-lines">
-  {% for item in block.lines %}<li{% if item.sub %} class="today-sub"{% endif %}><a href="{{ url_for(item.endpoint, **item.args) }}"><strong>{{ item.count_text }}</strong> {{ item.text }}</a>{% if item.note %}<br><span class="muted">{{ item.note }}</span>{% endif %}</li>
+  {% for item in block.lines %}<li{% if item.sub %} class="today-sub"{% endif %}><a href="{{ url_for(item.endpoint, **item.args) }}">{% if item.prefix %}{{ item.prefix }} {% endif %}<strong>{{ item.count_text }}</strong> {{ item.text }}</a>{% if item.note %}<br><span class="muted">{{ item.note }}</span>{% endif %}</li>
   {% endfor %}</ul>
   {% else %}<p class="muted">{{ block.empty }}</p>{% endif %}
   </section>

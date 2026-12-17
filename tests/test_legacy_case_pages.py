@@ -233,9 +233,10 @@ class LegacyCasePagesTest(unittest.TestCase):
         pn = self.person()
         actions = [href for text, href in anchors(self.section(self.page(f'/mitarbeitende/{pn}'), 'rueckblicke'))
                    if text == 'Unterlagen neu erstellen']
-        self.assertEqual(len(actions), 1)
         url = f'/cycles/{self.cycle_id}/cases/{self.case_id}/word-correction'
-        self.assertTrue(actions[0].startswith(url + '?'))
+        # One action per open review or outlook, each with its own part preselected.
+        self.assertEqual(sorted((urlsplit(href).path, parse_qs(urlsplit(href).query)['kind'][0]) for href in actions),
+                         [(url, 'outlook'), (url, 'review')])
         html = self.page(url)
         self.assertIn(f'<a href="/mitarbeitende/{pn}#rueckblicke">Zurück</a>', html)
         for elsewhere in (f'/arbeit/dialogteile/{self.case_id}/review', f'/arbeit/dialogteile/{self.case_id}/outlook',
@@ -250,6 +251,30 @@ class LegacyCasePagesTest(unittest.TestCase):
         response = self.client.post(f'/word-corrections/{correction}/action',
                                     data={'csrf_token': self.csrf, 'action': 'sent_confirmed', 'checked': 'yes'})
         self.assertEqual((response.status_code, response.location), (302, f'/mitarbeitende/{pn}#rueckblicke'))
+
+    def test_recreation_starts_from_each_open_conversation_of_the_person(self):
+        def clone(table, row, **values):
+            record = dict(row); record.pop('id', None); record.update(values)
+            return self.db.execute(f'INSERT INTO {table} ({",".join(record)}) VALUES ({",".join("?" for _ in record)})', list(record.values())).lastrowid
+        pn = self.person()
+        case = self.db.execute('SELECT * FROM dialog_cases WHERE case_id=?', (self.case_id,)).fetchone()
+        event = self.db.execute('SELECT * FROM dialog_events WHERE legacy_case_id=?', (self.case_id,)).fetchone()
+        cycle = self.db.execute('SELECT * FROM cycles WHERE id=?', (self.cycle_id,)).fetchone()
+        with self.db:  # an earlier conversation of the same person that is still open
+            earlier = clone('cycles', cycle, review_year=cycle['review_year'] - 1, outlook_year=cycle['outlook_year'] - 1)
+            clone('dialog_cases', case, case_id='frueher', cycle_id=earlier)
+            event_id = clone('dialog_events', event, event_id='frueher', legacy_case_id='frueher', cycle_id=earlier,
+                             review_year=cycle['review_year'] - 1)
+            for obligation in self.db.execute('SELECT * FROM document_obligations WHERE dialog_event_id=?', (event['id'],)).fetchall():
+                clone('document_obligations', obligation, obligation_id='frueher-' + obligation['document_kind'], dialog_event_id=event_id)
+            # A finished part offers no recreation.
+            self.db.execute("UPDATE document_obligations SET status='complete' WHERE obligation_id='frueher-outlook'")
+        section = self.section(self.page(f'/mitarbeitende/{pn}'), 'rueckblicke')
+        actions = sorted((urlsplit(href).path, parse_qs(urlsplit(href).query)['kind'][0])
+                         for text, href in anchors(section) if text == 'Unterlagen neu erstellen')
+        current = f'/cycles/{self.cycle_id}/cases/{self.case_id}/word-correction'
+        self.assertEqual(actions, [(current, 'outlook'), (current, 'review'), (f'/cycles/{earlier}/cases/frueher/word-correction', 'review')])
+        self.assertEqual(self.client.get(f'/cycles/{earlier}/cases/frueher/word-correction?kind=review').status_code, 200)
 
     def test_recreation_with_open_outputs_stays_and_abort_returns_to_the_given_page(self):
         pn = self.person()

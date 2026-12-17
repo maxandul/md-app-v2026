@@ -22,15 +22,14 @@
 {% for row in own.rows %}<tr><td>{{ year(row) }}</td><td>{{ part_label(row) }}</td><td>{{ period(row) }}</td>
 <td>{% set manager = row.part.manager_pn if row.part else row.manager_pn %}{% if manager %}<a href="{{ url_for('hr.person',pn=manager) }}">{{ row.part.manager_name if row.part else row.responsible_name }}</a>{% endif %}</td>
 <td>{{ state(row) }}</td><td>{{ date_label(row.due_date) if row.due_date }}</td>
-<td>{{ open_link(row) }}{% if (row.case_id,row.document_kind) in with_documents %} · <a class="muted" href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(),_anchor='dokumente') }}">Dokumente</a>{% endif %}</td></tr>
+<td>{{ open_link(row) }}{% if (row.case_id,row.document_kind) in with_documents %} · <a class="muted" href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(),_anchor='dokumente') }}">Dokumente</a>{% endif %}{% if row.case_id and row.status=='open' and row.required and row.active and row.event_status!='cancelled' %} · <a class="muted" href="{{ url_for('main.person_word_correction',cycle_id=row.cycle_id,case_id=row.case_id,kind='probation' if row.event_type=='probation_review' and row.document_kind=='review' else row.document_kind,back=here()) }}">Unterlagen neu erstellen</a>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7">Keine Rückblicke und Ausblicke.</td></tr>{% endfor %}
 </tbody></table></div>
 {{ pager(own,'page','rueckblicke','Seiten der Rückblicke und Ausblicke') }}
 {% if newest %}<p>Weitere Aktionen:
 {% if outlook %}<a href="{{ url_for('parts.additional',case_id=outlook.case_id,type='probation_review',back=here()) }}">Rückblick Probezeit erfassen</a>
  · <a href="{{ url_for('probation_requests.index',case_id=outlook.case_id,back=here()) }}">Probezeit-Unterlagen auf Anfrage</a>
-{% else %}<a href="{{ url_for('parts.additional',case_id=newest.case_id,back=here()) }}">Zusätzliches Gespräch erfassen</a>{% endif %}
- · <a href="{{ url_for('main.person_word_correction',cycle_id=newest.cycle_id,case_id=newest.case_id,kind='probation' if newest.event_type=='probation_review' and newest.document_kind=='review' else newest.document_kind,back=here()) }}">Unterlagen neu erstellen</a></p>{% endif %}
+{% else %}<a href="{{ url_for('parts.additional',case_id=newest.case_id,back=here()) }}">Zusätzliches Gespräch erfassen</a>{% endif %}</p>{% endif %}
 </section>
 
 {% if team_rows %}<section class="content-section" aria-labelledby="team"><h2 id="team">Team</h2>

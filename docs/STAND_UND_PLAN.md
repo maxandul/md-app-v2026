@@ -646,7 +646,7 @@ verschiedene Personen, ist die Person nicht eindeutig.
       das Ersetzen eines PDFs am Fall, die Unterschriftenbestätigung und der Scan-Upload am Fall; die
       Frist wird nur noch für den ganzen Durchlauf oder über die Auswahl in der Gesprächsübersicht
       angepasst. Die Begründung bei Zuständigkeit, Zeitraum und zusätzlichem Gespräch ist freiwillig.
-      «Unterlagen neu erstellen» ist eine Aktion der Akte; eine bereits laufende Einzelausgabe bleibt
+      «Unterlagen neu erstellen» ist eine Aktion der Akte, je offenem Rückblick oder Ausblick in dessen Zeile; eine bereits laufende Einzelausgabe bleibt
       aus Versandübersicht, Auswirkungen einer Änderung und Wiederzustellung direkt erreichbar.
       Nach der Übernahme eines Rücklaufs werden Gesamtbeurteilung und Einigkeit nur noch über eine
       neue Fassung des PDFs geändert.

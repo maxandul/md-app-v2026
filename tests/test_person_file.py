@@ -21,6 +21,11 @@ class PersonFileTest(unittest.TestCase):
     current = return_fixtures.ReturnReviewTest.current
     publish = return_fixtures.ReturnReviewTest.publish
     assign = part_fixtures.PartConsumersTest.assign
+    stage = fixtures.GoalWorkflowTest.stage
+    confirm = fixtures.GoalWorkflowTest.confirm
+    generate = fixtures.GoalWorkflowTest.generate
+    ready = fixtures.GoalWorkflowTest.ready
+    act = fixtures.GoalWorkflowTest.act
 
     def page(self, path, **query):
         response = self.client.get(path, query_string=query or None)
@@ -161,6 +166,20 @@ class PersonFileTest(unittest.TestCase):
         stamps = [tuple(reversed(day.split('.'))) for day, _ in texts]
         self.assertEqual(stamps, sorted(stamps, reverse=True))  # newest first
         self.assertNotIn('>Ältere</a>', history)
+
+    def test_history_shows_the_confirmed_delivery_of_an_updated_review(self):
+        pn = self.person()
+        _, _, _, group = self.ready()
+        self.act(group, adapter=fixtures.FakeOutlook())
+        sentence = 'Rückblick 2025 mit Vorjahreszielen versendet an '
+        self.assertNotIn(sentence, self.page(f'/mitarbeitende/{pn}', verlauf=1))  # a draft in Outlook is not sent
+        self.act(group, action='sent_confirmed')
+        manager = self.db.execute('''SELECT e.first_name||' '||e.last_name FROM hr_goal_dispatches d
+            JOIN employees e ON e.pn=d.manager_pn WHERE d.id=?''', (group,)).fetchone()[0]
+        history = self.section(self.page(f'/mitarbeitende/{pn}', verlauf=1), 'verlauf')
+        self.assertEqual(history.count(sentence + manager + '.'), 1)
+        other = self.db.execute('SELECT pn FROM employees WHERE pn NOT IN (?,?) ORDER BY pn', (pn, '111116')).fetchone()[0]
+        self.assertNotIn(sentence, self.page(f'/mitarbeitende/{other}', verlauf=1))
 
     def test_history_pages_by_fifty(self):
         with self.db:

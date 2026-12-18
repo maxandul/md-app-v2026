@@ -62,7 +62,8 @@ def check_practice_start(app, env, root):
         "    assert response.status == 200\n"
         "    page = response.read().decode('utf-8')\n"
         "    assert 'erfundene Personen' in page and 'Übungs-Postausgang' in page\n"
-        f"pathlib.Path({str(marker)!r}).write_text(sys.argv[1])\n"
+        f"pathlib.Path({str(marker)!r}).write_text(sys.argv[1])\n",
+        encoding='utf-8',  # the probe holds umlauts; Python reads source files as UTF-8
     )
     practice_env = dict(env, BROWSER=f'"{Path(sys.executable).as_posix()}" "{probe.as_posix()}" %s')
     practice_env.pop('HR_PRACTICE', None)
@@ -87,7 +88,8 @@ def check_practice_start(app, env, root):
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
             process.wait(timeout=15)
     text = log.read_text(encoding='utf-8', errors='replace')
-    assert 'Übungs-App läuft auf http://127.0.0.1:5055/uebung' in text, text
+    # The redirected console output is in the code page of the machine: compare the ASCII part only.
+    assert 'auf http://127.0.0.1:5055/uebung' in text, text
     created = set((app / 'instance' / 'uebung').glob('*')) - before
     assert len(created) == 1 and (created.pop() / 'uebung.sqlite3').exists(), text
     print('Practice: MD-Uebung.bat build, HTTP on 127.0.0.1:5055 and band passed', flush=True)

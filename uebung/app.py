@@ -24,6 +24,7 @@ HOST = '127.0.0.1'
 PORT = 5055
 LOCAL_ADDRESSES = ('127.0.0.1', '::1')
 STATE_FILE = 'uebung.json'
+SESSION_COOKIE = 'md_uebung_session'
 
 
 def practice_root() -> Path:
@@ -53,6 +54,8 @@ def settings(directory: Path, templates: dict, stand_in: PracticeOutlook) -> dic
         'HR_GOAL_WORKFLOW': True,
         'HR_RETURN_AUTOMATION': True,
         'SESSION_COOKIE_SECURE': False,
+        # Cookies gelten je Rechnername, nicht je Port: ein eigener Name lässt die Sitzung der echten App in Ruhe.
+        'SESSION_COOKIE_NAME': SESSION_COOKIE,
         'ANALYTICS_MIN_GROUP_SIZE': 5,
         'DATABASE': str(directory / 'uebung.sqlite3'),
         'STORAGE_ROOT': str(directory / 'ablage'),

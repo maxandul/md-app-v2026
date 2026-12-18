@@ -219,6 +219,12 @@ class BuildTest(PracticeFixture, unittest.TestCase):
             self.assertEqual(client.get(path, environ_base={'REMOTE_ADDR': '10.0.0.5'}).status_code, 403)
             self.assertEqual(client.get(path, environ_base={'REMOTE_ADDR': '127.0.0.1'}).status_code, 200)
 
+    def test_session_cookie_does_not_replace_that_of_the_real_app(self):
+        # Cookies are shared between ports of one host: the practice must not write the cookie «session».
+        response = self.app.test_client().get('/start')
+        names = [header.split('=', 1)[0] for header in response.headers.getlist('Set-Cookie')]
+        self.assertEqual(names, ['md_uebung_session'])
+
 
 class WithoutPracticeTest(unittest.TestCase):
     def setUp(self):

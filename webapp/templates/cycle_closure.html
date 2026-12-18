@@ -1,6 +1,7 @@
-{% extends 'base.html' %}{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, mark %}
+{% extends 'base.html' %}{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, mark %}
 {% block title %}Abschluss prüfen · MD{% endblock %}{% block content %}
 {% set remaining = summary.values()|sum %}
+{{ page_path([area_crumb(active_nav, cycle_id=cycle.id), ('Abschluss prüfen', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Abschluss {{ cycle.review_year }}/{{ cycle.outlook_year }} prüfen</h1>{{ state_tag('Abgeschlossen','done') if cycle.status=='abgeschlossen' else state_tag('Noch nicht abgeschlossen','open') }}</div>
   {{ key_facts([('Offene Punkte', remaining|string)]) }}

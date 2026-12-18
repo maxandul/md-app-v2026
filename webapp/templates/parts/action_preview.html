@@ -1,12 +1,12 @@
 {% extends 'base.html' %}{% from 'hr/_person.html' import person %}
-{% from '_bausteine.html' import state_tag, todo, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, todo, more_info, fold, mark %}
 {% block title %}Auswahl prüfen · MD{% endblock %}
 {% block content %}
 {% set plan=batch.plan %}
 {% macro pager(data) %}<nav aria-label="Vorschauseiten"><p>{{ data.total }} Einträge · Seite {{ data.page }} von {{ data.pages }} · {{ data.rows|length }} angezeigt</p>{% if data.page>1 %}<a href="{{ data.page_url(data.page-1) }}">Vorherige Seite</a>{% endif %} {% if data.page<data.pages %}<a href="{{ data.page_url(data.page+1) }}">Nächste Seite</a>{% endif %}</nav>{% endmacro %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück zur Gesprächsauswahl</a></nav>
+{{ page_path([area_crumb(active_nav), ('Gesprächsübersicht', url_for('parts.index')), ('Fristen anpassen' if plan.action=='deadline' else 'Erinnerungen', '')], back) }}
 {% set excluded_count = plan.ids|length-plan.eligible|length %}
-<section class="page-top"><p class="kicker">Gespräche · {{ 'Fristen' if plan.action=='deadline' else 'Erinnerungen' }}</p>
+<section class="page-top">
 <div class="page-title"><h1>{{ 'Fristen angepasst' if batch.status=='complete' and plan.action=='deadline' else 'Ergebnis der Vorbereitung' if batch.status=='complete' else 'Fristanpassung prüfen' if plan.action=='deadline' else 'Erinnerungen prüfen' }}</h1>{% if batch.status=='complete' %}{{ state_tag('Erledigt','done') }}{% elif batch.status=='running' %}{{ state_tag('Ausgang unklar','warning') }}{% else %}{{ state_tag('Noch nicht ausgeführt','warning') }}{% endif %}</div>
 {% if batch.status=='preview' %}<p>{% if plan.action=='deadline' %}Beim Bestätigen erhalten die {{ plan.eligible|length }} berücksichtigten Rückblicke und Ausblicke die neue Frist {{ plan.new_due_date|datum }}.{% else %}Beim Bestätigen entstehen Outlook-Entwürfe je Führungskraft; versandt wird dabei nichts.{% endif %} Die Vorschau umfasst genau die festgehaltene Auswahl.</p>{% endif %}
 <p><strong>{{ plan.ids|length }} ausgewählte Rückblicke und Ausblicke · {{ plan.eligible|length }} berücksichtigt · {{ excluded_count }} ausgeschlossen</strong></p>

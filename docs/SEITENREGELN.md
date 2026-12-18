@@ -4,7 +4,7 @@ Gilt für jede Arbeitsseite. Bausteine: Klassen in `webapp/static/app.css` (Absc
 Makros in `webapp/templates/_bausteine.html`. Musterseiten: `parts/detail.html`, `returns/detail.html`.
 
 ## 1. Reihenfolge
-Brotkrumen → Titel mit Stand-Etikett → Kopfangaben (3–5) → «Zu tun» → Inhaltsblöcke (höchstens drei offen)
+Pfad → Titel mit Stand-Etikett → Kopfangaben (3–5) → «Zu tun» → Inhaltsblöcke (höchstens drei offen)
 → «Weitere Aktionen» (eingeklappt) → «Verlauf und Details» (eingeklappt).
 
 ```html
@@ -21,6 +21,20 @@ Brotkrumen → Titel mit Stand-Etikett → Kopfangaben (3–5) → «Zu tun» �
 {% endcall %}
 {% call fold('Verlauf und Details', 'verlauf') %}…{% endcall %}
 ```
+**Pfad** (Zeile über dem Titel, immer mit `page_path`, nie von Hand):
+- Hauptseiten des Menüs (Heute, Durchlauf, Eingänge, Personen, Auswertung und Export, Hilfe, Einrichtung,
+  Administration) haben keinen Pfad; Anmeldung, Passwort und Fehlerseite ebenso nicht.
+- Jede andere Seite hat genau einen: `Bereich / [Zwischenseite /] Diese Seite`. Bereich ist der Menüpunkt, der auf
+  der Seite hervorgehoben ist (`area_crumb(active_nav)`), nie frei gewählt. Zwischenseite nur, wenn man sie
+  erreichen kann. Diese Seite: kurzer Name («Akte», «Versand»), nicht der ganze Titel mit Personennamen.
+- Kennt die Seite eine Rücksprungadresse (`back`, gefilterte Liste), steht davor «← Zurück». Führt sie nur
+  auf eine Stufe des Pfads, entfällt sie.
+- Keine Zeile in Grossbuchstaben (`kicker`) über dem Titel. Was sie sagte, gehört ins Stand-Etikett oder in den ersten Satz.
+
+```html
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', url_for('goal_work.index')), ('Ziele prüfen', '')], back) }}
+```
+
 «Zu tun» erscheint nur, wenn hier etwas zu entscheiden oder zu erledigen ist; sonst genau eine Zeile «Nichts zu tun.»
 mit dem, worauf gewartet wird. Stand-Etikett: `state_tag(text, tone)` mit `open`, `warning`, `done`, `muted`.
 

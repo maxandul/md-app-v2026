@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, action_link %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, action_link %}
 {% set name = (subject.first_name ~ ' ' ~ subject.last_name)|trim or 'Name nicht hinterlegt' %}
 {% set states = {'open':'Offen','received':'Eingegangen','review':'Prüfung offen','scan_pending':'Scan erforderlich','complete':'Abgeschlossen','waived':'Entfällt','rejected':'Zu entscheiden'} %}
 {% macro part_label(row) %}{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }}{% if row.event_type=='probation_review' or row.event_type=='probation_outlook' %} Probezeit{% elif row.event_type and row.event_type!='annual' %} · {{ event_labels.get(row.event_type,'Weiteres Gespräch') }}{% endif %}{% endmacro %}
@@ -33,7 +33,7 @@
 {% set own_done = own.rows|reject('in',own_open)|list %}
 
 {% block title %}{{ name }} · MD{% endblock %}{% block content %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück</a><span>/</span><span>Akte</span></nav>
+{{ page_path([area_crumb(active_nav), ('Akte', '')], back) }}
 
 <section class="page-top">
   <div class="page-title"><h1>{{ name }}</h1>

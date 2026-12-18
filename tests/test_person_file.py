@@ -87,7 +87,7 @@ class PersonFileTest(unittest.TestCase):
     def test_row_links_lead_back_to_the_file(self):
         pn = self.person()
         html = self.page(f'/mitarbeitende/{pn}', state='all', back='/mitarbeitende?q=Nachname')
-        self.assertIn('href="/mitarbeitende?q=Nachname">Zurück</a>', html)
+        self.assertIn('<a class="breadcrumb__back" href="/mitarbeitende?q=Nachname">← Zurück</a>', html)
         links = [href for text, href in anchors(self.section(html, 'rueckblicke') + self.section(html, 'weitere-aktionen'))
                  if text in ('Öffnen', 'Rückblick Probezeit erfassen', 'Zusätzliches Gespräch erfassen',
                              'Probezeit-Unterlagen auf Anfrage', 'Unterlagen neu erstellen')]

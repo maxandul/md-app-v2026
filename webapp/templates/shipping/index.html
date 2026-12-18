@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import more_info %}
+{% from '_bausteine.html' import page_path, more_info %}
 {% block title %}Versandübersicht · MD{% endblock %}
 {% block content %}
+{{ page_path([area_crumb(active_nav), ('Versandstände', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Versandstände und Verlauf</h1></div>
   <p>Hier siehst du, was versendet ist und wo der Outlook-Stand offen ist. Versendet wird auf <a href="{{ url_for('dispatch_stages.entry') }}">«Versand»</a>.</p>

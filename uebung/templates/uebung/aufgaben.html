@@ -1,6 +1,8 @@
 {% extends 'uebung/_layout.html' %}
 {% block uebung_title %}Aufgabenblatt{% endblock %}
+{% from '_bausteine.html' import page_path %}
 {% block uebung %}
+{{ page_path([('Übung', url_for('uebung.index')), ('Aufgabenblatt', '')]) }}
 <section class="page-head uebung-screen-only"><h1>Aufgabenblatt</h1>
 <p class="lead">Löse die Aufgaben der Reihe nach in der App. Beim Drucken steht jede Aufgabe auf einer eigenen Seite.</p></section>
 {% for number, title, text in items %}

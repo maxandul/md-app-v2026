@@ -102,7 +102,7 @@ class PlanningViewsTest(unittest.TestCase):
         self.assertEqual(row['followup_status'],'open')
         back=f"/stammdaten/abgleich/person/{row['id']}?plan_cycle={self.cycle_id}"
         form=self.client.get('/dialoge',query_string={'back':back,'person':'Nachname3 Rufname3','next_year':2025})
-        self.assertIn('Zurück zur aufrufenden Aufgabe',form.text)
+        self.assertIn(f'<a class="breadcrumb__back" href="{back.replace("&","&amp;")}">← Zurück</a>',form.text)
         self.assertIn('name="back"',form.text)
         response=self.client.post('/dialog-events',data={'csrf_token':self.csrf,'back':back,'employee_pn':'111113','assignment_number':'1',
             'manager_pn':'111116','event_type':'interim','required_scope':'review_only','review_year':2025,

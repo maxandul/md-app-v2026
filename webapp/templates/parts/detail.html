@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% from 'hr/_person.html' import person %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% set impact = context.effects %}
 {# A recorded return of this part is listed under «Unterlagen und Dokumente»; only unchecked hints are a task. #}
 {% set hints = impact.evidence|rejectattr('document_id')|list %}
@@ -12,7 +12,7 @@
 {% set states = {'open':'Offen','received':'Eingegangen','review':'Prüfung offen','scan_pending':'Scan erforderlich','complete':'Abgeschlossen','waived':'Entfällt','rejected':'Zu entscheiden'} %}
 {% block title %}{{ kind_label }} {{ year }} · {{ name }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück zur Auswahl</a><span>/</span><span>{{ kind_label }}</span></nav>
+{{ page_path([area_crumb(active_nav), ('Gesprächsübersicht', url_for('parts.index')), (kind_label, '')], back) }}
 
 <section class="page-top">
   <div class="page-title"><h1>{{ kind_label }} {{ year }} · {{ name }}</h1>

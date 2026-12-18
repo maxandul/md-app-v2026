@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% block title %}Rückblicke erstellen und versenden · MD{% endblock %}
 {% block content %}
 {% set unconfirmed = sources|rejectattr('status','equalto','confirmed')|list %}
@@ -9,7 +9,7 @@
 {% set group_list = groups|list %}
 {% set open_groups = group_list|rejectattr('status','in',['sent_confirmed','cancelled'])|list %}
 {% set clarify_rows = rows|selectattr('part')|list %}
-<nav class="breadcrumb" aria-label="Pfad"><a href="{{ back }}">Vorjahresziele</a><span>/</span><span>Rückblicke und Versand</span></nav>
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', url_for('goal_work.index')), ('Rückblicke und Versand', '')], back) }}
 <section class="page-top">
   <div class="page-title"><h1>Rückblicke erstellen und versenden</h1>
   {% if ready_count %}{{ state_tag(ready_count ~ ' zur Erstellung bereit','open') }}{% elif to_check %}{{ state_tag(to_check|length ~ ' Dateien zu prüfen','open') }}{% elif checked_ready or open_groups %}{{ state_tag('Versand offen','open') }}{% elif outputs %}{{ state_tag('Versand abgeschlossen','done') }}{% endif %}</div>

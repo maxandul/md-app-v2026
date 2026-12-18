@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% from '_bausteine.html' import page_path %}
 {% block title %}HR-Klärungen und Kontaktaufnahme{% endblock %}
 {% macro followup_rows(items, view='') %}
 <div class="table-wrap"><table><thead><tr><th>Person · Anliegen</th><th>OE · Durchlauf</th><th>Kontaktstatus und Notiz</th></tr></thead><tbody>
@@ -12,7 +12,8 @@
 </tr>{% endfor %}
 </tbody></table></div>
 {% endmacro %}
-{% block content %}<section class="page-head page-head--compact"><p class="kicker">Gespräche</p><h1>HR-Klärungen und Kontaktaufnahme</h1><p class="lead">Bestätigte Laufbahnwünsche, Gesprächswünsche und nicht aktuelle Bewilligungen. Du nimmst Kontakt auf und hältst hier den Stand fest; die App schreibt niemandem.</p></section>
+{% block content %}{{ page_path([area_crumb(active_nav), ('HR-Klärungen', '')]) }}
+<section class="page-head page-head--compact"><h1>HR-Klärungen und Kontaktaufnahme</h1><p class="lead">Bestätigte Laufbahnwünsche, Gesprächswünsche und nicht aktuelle Bewilligungen. Du nimmst Kontakt auf und hältst hier den Stand fest; die App schreibt niemandem.</p></section>
 <form class="content-card compact-filter" method="get">{% if show_done %}<input type="hidden" name="ansicht" value="erledigt">{% endif %}<div><label for="f-cycle">Durchlauf</label><select id="f-cycle" name="cycle_id"><option value="">Alle</option>{% for c in cycles %}<option value="{{ c.id }}" {% if c.id==selected_cycle_id %}selected{% endif %}>{{ c.review_year }}/{{ c.outlook_year }}</option>{% endfor %}</select></div><div><label for="f-org">OE</label><select id="f-org" name="org_unit"><option value="">Alle</option>{% for u in org_units %}<option {% if u==selected_org_unit %}selected{% endif %}>{{ u }}</option>{% endfor %}</select></div><div><label for="f-type">Dialogart</label><select id="f-type" name="event_type"><option value="">Alle</option>{% for key,label in event_types.items() %}<option value="{{ key }}" {% if key==selected_event_type %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><button class="button button--small">Auswahl anzeigen</button></form>
 {% if show_done %}
 <section class="content-section"><h2>Erledigte Anliegen</h2><p>{{ total }} erledigte Anliegen · Seite {{ page }} von {{ pages }} · <a href="{{ url_for('main.hr_clarifications',cycle_id=selected_cycle_id,org_unit=selected_org_unit,event_type=selected_event_type) }}">Zurück zu den offenen Anliegen ({{ open_total }})</a></p>

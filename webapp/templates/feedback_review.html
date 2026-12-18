@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, mark %}
 {% set open_review = item.status=='pending' %}
 {% set manager = managers|selectattr('pn','equalto',reviewed.manager_pn)|first if reviewed.manager_pn else none %}
 {% set posted = request.method=='POST' %}
 {% block title %}Feedback prüfen · MD-Verwaltung{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Eingänge</a><span aria-hidden="true">/</span><span>Feedback prüfen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Feedback prüfen', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Feedback{% if manager %} an {{ manager.first_name }} {{ manager.last_name }}{% endif %}</h1>
   {% if item.status=='duplicate' %}{{ state_tag('Dublette','muted') }}{% elif not open_review %}{{ state_tag('In der Sammlung','done') }}{% elif pdf_state.dismissed %}{{ state_tag('Zurückgestellt','muted') }}{% else %}{{ state_tag('Prüfung offen','open') }}{% endif %}</div>

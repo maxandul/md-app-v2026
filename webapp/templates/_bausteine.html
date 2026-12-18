@@ -1,5 +1,13 @@
 {# Building blocks of a readable page; rules and examples in docs/SEITENREGELN.md.
-   Import: {% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %} #}
+   Import: {% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %} #}
+
+{# The path above the title: [(text, url), ...] from the menu area to this page. The last step is this page
+   and never a link. back: an address to return to (a filtered list, the calling page); it is left out
+   when a step of the path already leads there. Main pages of the menu have no path. #}
+{% macro page_path(crumbs, back=None) %}
+{%- set urls = crumbs[:-1]|map(attribute=1)|list -%}
+<nav class="breadcrumb" aria-label="Pfad">{% if back and back not in urls %}<a class="breadcrumb__back" href="{{ back }}">← Zurück</a>{% endif %}<span class="breadcrumb__trail">{% for text, href in crumbs %}{% if not loop.first %}<span class="breadcrumb__sep" aria-hidden="true">/</span>{% endif %}{% if loop.last %}<span aria-current="page">{{ text }}</span>{% elif href %}<a href="{{ href }}">{{ text }}</a>{% else %}<span>{{ text }}</span>{% endif %}{% endfor %}</span></nav>
+{%- endmacro %}
 
 {# Short state beside the title. tone: open (blue), warning (yellow), done (green), muted (grey). #}
 {% macro state_tag(text, tone='open') %}<span class="state-tag state-tag--{{ tone }}">{{ text }}</span>{% endmacro %}

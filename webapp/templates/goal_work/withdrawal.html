@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
 {% block title %}Folgen der Rücknahme klären · MD{% endblock %}
 {% block content %}
 {% set open_checks = checks|rejectattr('done')|list %}
@@ -15,7 +15,7 @@
 {% for e in check.evidence %}<p>{% if e.document_id %}Dokument {{ e.document_id }}{% if e.handoff_at %} · Bereits im Personaldossier-Ausgang abgelegt: {{ e.handoff_at|zeitpunkt }}. Der externe Korrekturabschluss bleibt bis zur fachlichen Klärung gesperrt.{% endif %}{% elif e.pending_import_id %}<a href="{{ url_for('main.word_pdf_review',import_id=e.pending_import_id) }}">Ungeprüften Eingang bearbeiten</a>{% else %}Unklarer oder bereits erfasster Rücklauf · <a href="{{ url_for('main.returns_overview') }}">Eingänge prüfen</a>{% endif %}</p>{% endfor %}{% endmacro %}
 {% macro check_title(check) %}{% if check.part %}{{ check.part.first_name }} {{ check.part.last_name }} · Ans. {{ check.part.employment_assignment }}{% else %}Keine bisherigen Gespräche{% endif %}{% endmacro %}
 
-<nav class="breadcrumb"><a href="{{ back }}">Vorjahresziele</a><span>/</span><span>Folgen der Rücknahme</span></nav>
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', url_for('goal_work.index')), ('Folgen der Rücknahme', '')], back) }}
 <section class="page-top">
   <div class="page-title"><h1>Folgen der Rücknahme klären</h1>{% if open_checks or open_outlook %}{{ state_tag((open_checks|length ~ ' offen') if open_checks else 'Outlook klären','warning') }}{% else %}{{ state_tag('Auswirkungen geprüft','done') }}{% endif %}</div>
   {{ key_facts([('Original', current.original_filename), ('Zurückgenommen am', withdrawal.created_at|zeitpunkt), ('Grund', withdrawal.reason)]) }}

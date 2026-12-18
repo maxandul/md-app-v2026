@@ -3,5 +3,5 @@
   {% for key,endpoint,label in nav_areas %}
   <a href="{{ url_for(endpoint) }}"{% if area==key %} class="is-active" aria-current="{{ 'page' if request.endpoint==endpoint else 'true' }}"{% endif %}>{{ label }}</a>
   {% endfor %}
-  <div class="workspace-nav__utility">{% for endpoint,label in [('main.help_page','Hilfe'),('main.setup_guide','Einrichtung')] + ([('main.administration','Administration')] if g.user and g.user.role=='system_admin' else []) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint==endpoint %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</div>
+  <div class="workspace-nav__utility">{% for endpoint,label in [('main.help_page','Hilfe'),('main.setup_guide','Einrichtung')] + ([('main.administration','Administration')] if g.user and g.user.role=='system_admin' else []) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint==endpoint %} aria-current="page"{% elif endpoint=='main.administration' and active_nav=='administration' %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
 </nav>

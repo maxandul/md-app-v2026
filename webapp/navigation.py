@@ -21,6 +21,24 @@ NAV_AREAS = {
 }
 
 
+# Utility entries below the menu that have pages of their own beneath them.
+UTILITY = {'administration': ('main.administration', 'Administration')}
+
+
 def area(active_nav) -> str | None:
     """The menu area of a page; None for help pages and pages without ``active_nav``."""
     return NAV_AREAS.get(active_nav) if isinstance(active_nav, str) else None
+
+
+def area_crumb(active_nav, **args) -> tuple[str, str]:
+    """``(label, url)`` of the menu entry highlighted for a page: the first step of its path.
+
+    ``args`` go to the entry's address (for example ``cycle_id`` of the cycle the page belongs to).
+    """
+    from flask import url_for
+    key = area(active_nav)
+    for name, endpoint, label in AREAS:
+        if name == key:
+            return label, url_for(endpoint, **args)
+    endpoint, label = UTILITY[active_nav]
+    return label, url_for(endpoint, **args)

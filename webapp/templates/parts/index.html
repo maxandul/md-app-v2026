@@ -1,7 +1,8 @@
 {% extends 'base.html' %}{% from 'hr/_person.html' import person %}
-{% from '_bausteine.html' import state_tag, more_info, mark %}
+{% from '_bausteine.html' import page_path, state_tag, more_info, mark %}
 {% block title %}Gesprächsübersicht · MD{% endblock %}
 {% block content %}
+{{ page_path([area_crumb(active_nav), ('Gesprächsübersicht', '')]) }}
 {% set state_labels = {'open':'offen','word_only':'nur Word eingegangen','received':'eingegangen','complete':'abgeschlossen','waived':'entfallen','scan_pending':'Scan ausstehend','rejected':'Korrektur erforderlich','all':'insgesamt'} %}
 {% set more_filters = filters.perspective=='managers' or filters.due or filters.kind or filters.year or filters.org_unit or page_size!=25 %}
 <section class="page-top">

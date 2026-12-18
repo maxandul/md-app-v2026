@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, mark %}
+{% extends 'base.html' %}{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, mark %}
 {% block title %}Feedbacks{% endblock %}{% block content %}{% set here=url_for('year_end.feedback',cycle_id=cycle.id) %}
 {% set with_new = groups|selectattr('count')|list %}
 {% set without_new = groups|rejectattr('count')|list %}
@@ -7,7 +7,7 @@
 {% macro rows_table(items) %}
 <div class="table-wrap"><table><thead><tr><th>Führungskraft</th><th>Eingegangen</th><th>Gebündelt</th><th>Neu</th><th>Aktion</th></tr></thead><tbody>{% for g in items %}<tr><td><a href="{{ url_for('main.feedback_collection',cycle_id=cycle.id,manager_pn=g.manager_pn) }}">{{ g.first_name }} {{ g.last_name }}</a></td><td>{{ g.total }} <span class="detail-text">· etwa {{ g.respondents }} von {{ g.expected }} Personen{% if g.complete %} · vollständig{% endif %}</span></td><td>{{ g.bundled }}{% if g.unresolved %} · <strong>{{ g.unresolved }} {{ 'Ablage' if g.unresolved==1 else 'Ablagen' }} offen</strong>{% endif %}</td><td>{{ g.count }}</td><td>{% if g.count and not closure %}<a href="{{ url_for('year_end.feedback',cycle_id=cycle.id,mode='individual',manager_pn=g.manager_pn) }}">Bündeln</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% endmacro %}
-<nav class="breadcrumb"><a href="{{ url_for('hr.cycle_plan',cycle_id=cycle.id) }}">Durchlauf</a><span>/</span><span>Feedbacks</span></nav>
+{{ page_path([area_crumb(active_nav, cycle_id=cycle.id), ('Feedbacks', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Feedbacks · {{ cycle.review_year }}/{{ cycle.outlook_year }}</h1>{% if closure %}{{ state_tag('Sammlung abgeschlossen am ' ~ date_label(closure.created_at),'done') }}{% else %}{{ state_tag('Sammlung offen','open') }}{% endif %}</div>
   {{ key_facts([('Neue Feedbacks', new_total|string), ('Führungskräfte mit neuen Feedbacks', with_new|length|string), ('Ungeprüfte Eingänge (alle Durchläufe)', pending_feedback|string)]) }}

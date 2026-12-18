@@ -1,5 +1,6 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% from '_bausteine.html' import page_path %}
 {% block title %}Personen · MD{% endblock %}{% block content %}
+{% if searched %}{{ page_path([area_crumb(active_nav), ('Suche', '')]) }}{% endif %}
 <section class="page-head page-head--compact"><h1>Personen</h1><p class="lead">Jede Person mit ihren offenen Rückblicken und Ausblicken; bei Führungskräften auch die ihres Teams.</p></section>
 <form method="get" action="{{ url_for('hr.people') }}" class="content-card compact-filter" role="search">
 <div class="compact-filter__wide"><label for="p-q">Name oder Personalnummer</label><input id="p-q" name="q" value="{{ filters.q }}"></div>

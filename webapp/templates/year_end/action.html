@@ -1,9 +1,9 @@
-{% extends 'base.html' %}{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, mark %}
+{% extends 'base.html' %}{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, mark %}
 {% block title %}Ablage der Feedbacks{% endblock %}{% block content %}
 {% set open_jobs = jobs|rejectattr('status','equalto','staged')|list %}
 {% set done_jobs = jobs|selectattr('status','equalto','staged')|list %}
 {% macro job_line(j) %}<strong>{{ j.first_name }} {{ j.last_name }}</strong> · {{ labels[j.status] }} · <a href="{{ url_for('main.feedback_bundle_download',bundle_id=j.bundle_id) }}">{{ j.filename }}</a>{% if j.error_message %}<br><span class="detail-text">{{ j.error_message }}</span>{% endif %}{% endmacro %}
-<nav class="breadcrumb"><a href="{{ url_for('year_end.feedback',cycle_id=record.cycle_id) }}">Feedbacks</a><span>/</span><span>Ablage</span></nav>
+{{ page_path([area_crumb(active_nav, cycle_id=record.cycle_id), ('Feedbacks', url_for('year_end.feedback',cycle_id=record.cycle_id)), ('Ablage', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Ablage der Feedbacks</h1>{% if not jobs %}{{ state_tag('Nichts abzulegen','muted') }}{% elif open_jobs %}{{ state_tag(open_jobs|length ~ ' offen','warning') }}{% else %}{{ state_tag('Abgelegt','done') }}{% endif %}</div>
   {{ key_facts([('Vorgang vom', date_label(record.created_at,True)), ('Im Personaldossier-Ausgang', done_jobs|length|string ~ ' von ' ~ jobs|length|string)]) }}

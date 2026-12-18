@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}Vorjahresimport prüfen · MD{% endblock %}
 {% block content %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, more_info, mark %}
-<nav class="breadcrumb"><a href="{{ url_for('main.legacy_goal_upload') }}">Vorjahresziele importieren</a><span>/</span><span>Prüfen</span></nav>
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, more_info, mark %}
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele importieren', url_for('main.legacy_goal_upload')), ('Prüfen', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Vorjahresimport prüfen</h1>{{ state_tag(result.counts.get('matched', 0) ~ ' zuordenbar', 'open' if result.counts.get('matched', 0) else 'muted') }}</div>
   {{ key_facts([('Zieljahr', result.goal_year), ('Dateien', result.files_found), ('Zuordenbar', result.counts.get('matched', 0)), ('Erkannte Ziele', result.performance_goals ~ ' Leistungsziele, ' ~ result.development_goals ~ ' Entwicklungsziele')]) }}

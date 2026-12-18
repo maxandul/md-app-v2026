@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, more_info, fold %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, more_info, fold %}
 {% block title %}Neuen und bisherigen Auftrag prüfen{% endblock %}
 {% block content %}
 {% set p=plan.parts[0].part %}
 {% macro hidden() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="change_token" value="{{ token }}">{% endmacro %}
-<nav class="breadcrumb"><a href="{{ back }}">Ohne Änderung zurück</a><span>/</span><span>Zusätzliches Gespräch prüfen</span></nav>
-<section class="page-top"><p class="kicker">Gespräche · Neuer Auftrag</p>
+{{ page_path([area_crumb(active_nav), ('Gesprächsübersicht', url_for('parts.index')), ('Zusätzliches Gespräch prüfen', '')], back) }}
+<section class="page-top">
 <div class="page-title"><h1>Zusätzliches Gespräch · {{ p.first_name }} {{ p.last_name }}</h1>{{ state_tag('Schritt 2 von 2: Noch nicht gespeichert','warning') }}</div>
 <p>Beim Bestätigen wird der neue Auftrag angelegt; der bisherige {{ 'bleibt vorgesehen' if plan.proposal.disposition=='keep' else 'wird als erübrigt markiert' }}. Es entsteht noch keine Word-Datei und keine Nachricht.</p>
 <p class="detail-text">{{ p.employee_org_unit }} · {{ p.position }}</p></section>

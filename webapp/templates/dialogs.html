@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% from '_bausteine.html' import state_tag, more_info, mark %}
+{% from '_bausteine.html' import page_path, state_tag, more_info, mark %}
 {% block title %}Ereignisse · MD-Verwaltung{% endblock %}
 {% block content %}
 {% set status_labels={'open':'Offen','planned':'Geplant','in_progress':'In Bearbeitung','completed':'Abgeschlossen','no_md':'Kein MD','cancelled':'Aufgehoben'} %}
-{% if planning_back %}<nav class="breadcrumb"><a href="{{ planning_back }}">Zurück zur aufrufenden Aufgabe</a></nav>{% endif %}
+{{ page_path([area_crumb(active_nav), ('Ereignisse', '')], planning_back) }}
 <section class="page-top"><div class="page-title"><h1>Ereignisse</h1>{% if show=='decide' %}{{ state_tag(event_total ~ ' zu entscheiden','warning') if event_total else state_tag('Nichts zu entscheiden','done') }}{% endif %}</div>
 <p>Hier ordnest du Ereignisse ohne Durchlauf zu und wählst bei mehreren Rückblicken den für die SAP-Datei. Ein Gespräch von Hand legst du unten unter «Ereignis erfassen» an.</p></section>
 

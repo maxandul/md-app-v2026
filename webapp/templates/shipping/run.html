@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
 {% block title %}Versand · MD{% endblock %}
 {% block content %}
 {% set cycle = cycles|selectattr('id','equalto',cycle_id)|first %}
@@ -7,6 +7,7 @@
 {% set ready = p.messages if p else 0 %}
 {% set held = p.held|length if p else 0 %}
 {% set sent_documents = sent|sum(attribute='documents') %}
+{{ page_path([area_crumb(active_nav, cycle_id=cycle.id) if cycle else area_crumb(active_nav), ('Versand', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Versand{% if cycle %} {{ cycle.review_year }}/{{ cycle.outlook_year }}{% endif %}</h1>
   {% if running %}{{ state_tag('Versand läuft','open') }}

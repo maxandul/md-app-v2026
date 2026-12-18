@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from "hr/_person.html" import person %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, mark %}
 {% from 'intake/_klaerung.html' import clarify_controls with context %}
 {% set data = reviewed.data %}
 {% set open_review = item.status=='pending' and not pdf_state.not_md %}
@@ -12,7 +12,7 @@
 {% set expect_targets = [] %}{% if parsed.get('data',{}).get('manager_pn') %}{% for c in candidates if c.manager_pn!=parsed.data.manager_pn %}{% set _ = expect_targets.append(c) %}{% endfor %}{% endif %}
 {% block title %}Alle Angaben · {{ item.original_filename }} · MD-Verwaltung{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Eingänge</a><span aria-hidden="true">/</span><span>Alle Angaben</span></nav>
+{{ page_path([area_crumb(active_nav), ('Alle Angaben', '')], goal_back) }}
 
 <section class="page-top">
   <div class="page-title"><h1>{{ kind_label }}{% if person_name %} · {{ person_name }}{% else %} · Person offen{% endif %}</h1>
@@ -25,7 +25,7 @@
   {% elif rules_row %}{{ state_tag('Angehalten · ' ~ rules_row.group_label,'warning') }}
   {% else %}{{ state_tag('Prüfung offen','open') }}{% endif %}</div>
   {{ key_facts([('Datei', item.original_filename), ('Eingelesen', date_label(item.created_at,true)), ('Personalnummer im Dokument', data.get('pn')), ('Zeitraum', data.get('period_start')|zeitraum(data.get('period_end')) if data.get('period_start') and data.get('period_end') else '')]) }}
-  <p class="button-row"><a href="{{ url_for('main.word_pdf_original', import_id=item.id) }}" target="_blank" rel="noopener">Original öffnen</a>{% if goal_back %}<a href="{{ goal_back }}">{{ 'Zurück zu den ausgewählten Rückblicken' if goal_back.startswith('/arbeit/ziele') else 'Zurück zur Liste' }}</a>{% else %}<a href="{{ url_for('main.returns_overview') }}">Alle Eingänge</a>{% endif %}</p>
+  <p class="button-row"><a href="{{ url_for('main.word_pdf_original', import_id=item.id) }}" target="_blank" rel="noopener">Original öffnen</a>{% if not goal_back %}<a href="{{ url_for('main.returns_overview') }}">Alle Eingänge</a>{% endif %}</p>
 </section>
 
 {# ---- Zu tun: why the intake was held, and the one decision ---- #}

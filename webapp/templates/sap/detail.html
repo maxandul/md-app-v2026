@@ -1,11 +1,10 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, important, fold %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, important, fold %}
 {% block title %}Stammdaten-Abgleich · {{ row.first_name }} {{ row.last_name }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück zum Stammdaten-Abgleich</a>{% if plan_cycle %} / <a href="{{ url_for('hr.cycle_plan',cycle_id=plan_cycle.id) }}">Durchlauf {{ plan_cycle.review_year }}/{{ plan_cycle.outlook_year }}</a>{% endif %}</nav>
+{{ page_path([area_crumb(active_nav, cycle_id=plan_cycle.id) if plan_cycle else area_crumb(active_nav), ('Stammdaten-Abgleich', back), ('Änderung', '')]) }}
 <section class="page-top">
-  <p class="kicker">{{ category_labels.get(row.category,row.category) }}</p>
-  <div class="page-title"><h1>{{ row.first_name }} {{ row.last_name }}</h1>{{ state_tag(stand, 'warning' if group else 'muted') }}</div>
+  <div class="page-title"><h1>{{ row.first_name }} {{ row.last_name }}</h1>{{ state_tag(stand, 'warning' if group else 'muted') }}{{ state_tag(category_labels.get(row.category,row.category), 'muted') }}</div>
   {% for e in (row.after.get('employments') or row.before.get('employments',[])) %}{{ key_facts([('OE', e.org_unit), ('Funktion', e.position), ('Führungskraft ' ~ ('laut Datei' if row.after else 'im Bestand'), e.manager_names|join(', ') or 'keine')]) }}{% endfor %}
   <p>{% if group %}<a href="{{ url_for('sap_work.index',plan_cycle=plan_cycle.id if plan_cycle else none,_anchor='gruppe-'+group) }}">Im Stammdaten-Abgleich entscheiden</a> · {% endif %}{% if row.superseded_by %}<a href="{{ url_for('sap_work.detail',change_id=row.superseded_by,back=back,plan_cycle=plan_cycle.id if plan_cycle else none) }}">Neuerer Eintrag</a> · {% endif %}<a href="{{ url_for('hr.person',pn=row.person_number) }}">Akte</a></p>
   <p class="detail-text">Diese Seite ist reine Auskunft; entschieden wird im Stammdaten-Abgleich.</p>

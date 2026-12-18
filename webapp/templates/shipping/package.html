@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% set kind_label = 'Probezeitunterlagen' if manifest.probation_request else 'Erneute Zustellung' if manifest.redelivery else 'Unterlagen' %}
 {% set manager = package.manager_name or 'Führungskraft nicht mehr hinterlegt' %}
 {% set recipient = delivery.recipient_email if delivery else package.email or 'E-Mail-Adresse fehlt' %}
@@ -7,7 +7,7 @@
 {% block title %}{{ manager }} · Versand{% endblock %}
 {% block content %}
 {% macro hidden() %}<input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="back" value="{{ back }}">{% endmacro %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück zur Versandübersicht</a><span>/</span><span>{{ kind_label }}</span></nav>
+{{ page_path([area_crumb(active_nav), ('Versandstände', url_for('main.dispatch',view='overview',cycle_id='')), (kind_label, '')], back) }}
 <section class="page-top">
   <div class="page-title"><h1>{{ kind_label }} · {{ manager }}</h1>{{ state_tag(labels[status], 'done' if status=='sent_confirmed' else 'muted' if status=='cancelled' or historic else 'warning' if status in ['failed','processing','draft_created'] else 'open') }}</div>
   {{ key_facts([('Empfänger', recipient), ('OE', package.org_unit), ('Durchlauf', package.review_year ~ '/' ~ package.outlook_year), ('Inhalt', manifest.documents|length ~ (' Formular' if manifest.documents|length==1 else ' Formulare') ~ ((' und ' ~ manifest.attachments|length ~ (' Beilage' if manifest.attachments|length==1 else ' Beilagen')) if manifest.attachments else '')), ('Erstellt am', date_label(package.created_at))]) }}

@@ -10,6 +10,24 @@ def between(html, start, end):
     return html.split(start, 1)[1].split(end, 1)[0]
 
 
+class AcceptedIntakeTest(PageFixture, unittest.TestCase):
+    """«Alle Angaben» of an intake already taken over: only what still applies is offered."""
+
+    def test_accepted_outlook_can_still_be_used_for_the_goals_of_the_next_review(self):
+        decisions.set_mode(self.db, 'propose')
+        review, outlook = self.stage('review'), self.stage('outlook', kind='outlook')
+        for item in (review, outlook):
+            decisions.apply_accepted(self.db, item)
+        self.assertNotIn('pending', self.status(review, outlook))
+        rare = between(self.page(f'/word-pdf-imports/{outlook}'), 'id="weitere-aktionen"', 'id="details"')
+        self.assertIn('Diesen Ausblick als Vorjahresziele bearbeiten', rare)
+        self.assertNotIn('Kein MD-Dokument', rare)
+        # A review has no goals for a next review: no rare action is left once it is taken over.
+        html = self.page(f'/word-pdf-imports/{review}')
+        self.assertNotIn('id="weitere-aktionen"', html)
+        self.assertNotIn('Vorjahresziele bearbeiten', html)
+
+
 class AllFactsPageTest(ClarifyFixture, unittest.TestCase):
     """«Alle Angaben» of an intake: why it was held and the one decision come first."""
 

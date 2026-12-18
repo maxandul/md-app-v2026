@@ -268,7 +268,7 @@ def planned(lines, review_year) -> dict:
     """(person, employment) -> {manager: line, scope, reason} as ``create_cycle`` would plan them."""
     result: dict = {}
     for line in lines:
-        scope, reason = cycles._suggest_scope(line['exit_date'], line['probation_end'], review_year)
+        scope, reason = cycles._suggest_scope(line['exit_date'], line['probation_end'], review_year, line['entry_date'])
         result.setdefault((line['employee_pn'], line['employment_assignment']), {})[line['manager_pn']] = (line, scope, reason)
     return result
 

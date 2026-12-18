@@ -709,11 +709,11 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
 - [x] Beim eigenen Durchspielen behoben: Ein Rücklauf mit einer Personalnummer, die nicht im Bestand
   ist, lässt sich in der Prüfliste zuordnen. Steht der Name genau einer Person in der Kopfzeile,
   schlägt die Zeile sie zur Bestätigung vor; sonst bietet sie die Personensuche an.
+- [x] Aus der Vorbereitung behoben: Wer erst nach dem Rückblickjahr eintritt, erhielt im Durchlauf
+  auch einen Rückblick, der sich nicht erstellen liess und im Versand hängen blieb («nicht eindeutig
+  verknüpft»). Neu ist für diese Personen nur der Ausblick vorgesehen.
 - [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
 - [ ] Die häufigsten Hürden beheben, Test wiederholen.
-- [ ] Offen aus der Vorbereitung: Wer erst nach dem Rückblickjahr eintritt und in einen laufenden
-  Durchlauf aufgenommen wird, erhält heute auch einen Rückblick, der sich nicht erstellen lässt
-  («nicht eindeutig verknüpft»). Richtig wäre nur der Ausblick.
 
 ### Phase 7 – Betrieb
 

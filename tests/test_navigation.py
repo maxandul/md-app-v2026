@@ -120,6 +120,9 @@ class NavigationTest(unittest.TestCase):
                             ('/arbeit/dialogteile', 'Durchlauf'), ('/durchlauf', 'Durchlauf'),
                             ('/mitarbeitende?role=manager', 'Personen'), ('/mitarbeitende/111116', 'Personen'),
                             (f'/arbeit/jahresabschluss/{self.cycle_id}/feedback', 'Durchlauf'),
+                            # Closing is the last step of the cycle; the file for SAP is an export.
+                            (f'/abschluss-export/{self.cycle_id}/abschluss', 'Durchlauf'),
+                            (f'/abschluss-export/{self.cycle_id}/sap', 'Auswertung und Export'),
                             ('/hr-klaerungen', 'Auswertung und Export'), ('/arbeit', 'Heute'), ('/hilfe', None)):
             with self.subTest(path=path):
                 active = re.findall(r'<a href="[^"]*" class="is-active" aria-current="[^"]*">([^<]*)</a>', self.page(path))

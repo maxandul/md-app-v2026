@@ -54,7 +54,7 @@ class SapExportPageTest(unittest.TestCase):
         # What comes into the next file and the one confirmation.
         self.assertIn('SAP-Datei mit 1 Rückblick erstellen</button>', main)
         # Below, the files already made, folded, each opens its page.
-        files = main[main.index('<details class="content-card" id="sap-dateien">'):]
+        files = main[main.index('<details class="fold" id="sap-dateien">'):]
         self.assertLess(main.index('<h2>Bestätigen</h2>'), main.index('id="sap-dateien"'))
         self.assertIn('Erstellte SAP-Dateien · 1', files)
         self.assertIn(f'<a href="/abschluss-export/batch/{created["id"]}">{created["filename"]}</a>', files)
@@ -121,7 +121,7 @@ class MasterDataPageTest(unittest.TestCase):
         self.finding(earlier)
         self.finding(earlier, severity='warning', status='resolved')
         page = self.client.get('/stammdaten/abgleich').text
-        section = page[page.index('<details class="content-card" id="dateien">'):]
+        section = page[page.index('<details class="fold" id="dateien">'):]
         section = section[:section.index('</details>\n', section.index(f'id="import-{earlier}"')) + 10]
         self.assertIn('Verlauf der Dateien · 1', section)
         self.assertIn(f'<a href="#import-{earlier}">1 offener Widerspruch</a>', section)
@@ -145,7 +145,7 @@ class MasterDataPageTest(unittest.TestCase):
         written = self.take_over(batch)
         self.assertIsNotNone(written)
         page = self.client.get('/stammdaten/abgleich').text
-        files = page[page.index('<details class="content-card" id="dateien">'):]
+        files = page[page.index('<details class="fold" id="dateien">'):]
         self.assertNotIn('Automatische Übernahme', files)
         response = self.client.get(f'/imports/{written}')
         target = urlsplit(response.location)

@@ -17,23 +17,141 @@ SECTIONS = [
 ]
 
 
+# The help of the HR workflow: one entry per task. A body is lines: the first says what the task is
+# about, the following are the steps, a line starting with «Mehr dazu: » is shown folded.
+HR_SECTIONS = [
+('Starten und anmelden', '\n'.join((
+    'Die App läuft auf dem Server-PC; gearbeitet wird im Browser.',
+    'MD-Web.bat auf dem Server-PC starten und das Fenster offen lassen.',
+    'Läuft die App schon, nicht nochmals starten, sondern die Seite im Browser öffnen.',
+    'Mit deinem HR-Konto anmelden. Passwort vergessen? Das Administrationskonto vergibt dir ein temporäres Passwort.',
+    'Unter «Einrichtung» prüfen, ob alles eingerichtet ist.',
+    'Mehr dazu: Beim allerersten Start legst du das Administrationskonto an. HR-Konten betreuen die Dialoge; '
+    'das Administrationskonto verwaltet zusätzlich Konten, Datensicherung, Absender, Ordner und Vorlagen. '
+    'Lege nie einen neuen Datenordner als Umweg an.'))),
+('Stammdaten-Datei aus SAP übernehmen', '\n'.join((
+    'Die Stammdaten-Datei aus SAP bringt Personen, Anstellungen und Führungskräfte auf den neuen Stand.',
+    'Unter «Durchlauf» im Schritt «Stammdaten» die Seite «Stammdaten-Abgleich» öffnen.',
+    'Bei «Neue Datei hochladen» die vollständige Datei wählen und «Hochladen und Eindeutiges übernehmen» klicken. '
+    'Vorher entsteht von selbst eine Sicherung.',
+    'Unter «Zu entscheiden» je Gruppe den Vorschlag prüfen und übernehmen. Wo kein Vorschlag möglich ist, '
+    'darf die Zeile offen bleiben.',
+    'Widersprüche in SAP korrigieren lassen; mit der nächsten Datei erledigen sie sich von selbst.',
+    'Mehr dazu: Keine Teilliste hochladen. Fehlen Spalten oder weicht die Datei stark vom Bestand ab, wird nichts '
+    'übernommen, bis du die Datei einmal bestätigst. Eine fehlende Person gilt nur als ausgetreten, wenn ihr '
+    'Austrittsdatum vergangen ist und nichts mehr offen ist. Personen ohne Führungskraft erhalten kein Gespräch: '
+    'die Führungskraft in SAP nachtragen lassen. Solange aus einem Durchlauf nichts versendet ist, folgt er dem neuen '
+    'Stand von selbst; danach nennt die Durchlaufseite neue Personen mit «Alle … in den Durchlauf aufnehmen» oder '
+    '«Nicht aufnehmen».'))),
+('Durchlauf eröffnen und Umfang prüfen', '\n'.join((
+    'Ein Durchlauf umfasst die Rückblicke eines Jahres und die Ausblicke aufs Folgejahr.',
+    '«Durchlauf» öffnen; für ein neues Jahr «Anderes Rückblickjahr» wählen.',
+    'Im Schritt «Gespräche planen» Personen, Führungskräfte, Fristen und Umfang prüfen. Die Liste steht in der '
+    '«Gesprächsübersicht».',
+    'Ob ein Rückblick oder Ausblick entfällt, entscheidest du auf seiner Seite in der Akte der Person.',
+    'Mehr dazu: Die Phase («Vorbereitung», «Versand», «Rücklauf») führt die App selbst. Vorher zeigt die '
+    'Durchlaufseite offene Entscheide zu den Stammdaten und wie viele Personen ohne Führungskraft kein Gespräch '
+    'erhalten würden.'))),
+('Vorjahresziele übernehmen', '\n'.join((
+    'Ziele aus dem Ausblick des Vorjahres kommen in den nächsten Rückblick.',
+    'Unter Durchlauf → «Vorjahresziele» die Seite «Vorjahresziele übernehmen» öffnen.',
+    'Den nachgereichten Ausblick einlesen, mit dem Original vergleichen, korrigieren und bestätigen.',
+    'Danach die passenden Rückblicke erstellen und unter «Aktualisierte Rückblicke» versenden.',
+    'Mehr dazu: Ist der Rückblick schon eingegangen, entsteht eine Korrekturklärung. Originale und frühere '
+    'Versionen bleiben erhalten.'))),
+('Unterlagen versenden', '\n'.join((
+    'Je Führungskraft geht eine verschlüsselte Mail mit den Unterlagen hinaus.',
+    'Unter «Durchlauf» im Schritt «Versenden» die Seite «Versand» öffnen. Oben steht, was bereit ist.',
+    '«Jetzt senden» klicken: Die App erstellt die Unterlagen und sendet sie in einem Schritt.',
+    'Lieber zuerst in Outlook schauen? «Als Outlook-Entwürfe anlegen» wählen und danach in der App vermerken, '
+    'ob die Entwürfe versendet oder verworfen sind.',
+    'Angehaltene Unterlagen nennen den Grund. Nach der Korrektur gehen sie beim nächsten Versand mit.',
+    'Mehr dazu: Ist Outlook nicht erreichbar, hält der Versand an; «Weiter» macht dort weiter. Ist unklar, ob eine '
+    'Mail hinausging, steht sie unter «In Outlook nachsehen»: dort «Wurde gesendet» oder «Wurde nicht gesendet» '
+    'vermerken. Nach dem ersten Versand heisst die Zeile «Nachversand»: Dann geht nur, was die heute zuständige '
+    'Führungskraft noch nie erhalten hat. Probezeit-Anfragen und aktualisierte Rückblicke haben eine eigene Seite.'))),
+('Eingegangene PDFs prüfen', '\n'.join((
+    'Ausgefüllte Rückblicke und Ausblicke kommen als PDF zurück.',
+    'Unter «Eingänge» bei «Dokumente hinzufügen» die PDFs wählen und «Einlesen und prüfen» klicken.',
+    'Unter «Zu prüfen» jeden Eingang öffnen, mit dem Original vergleichen und fehlende Angaben ergänzen.',
+    'Übernehmen. Einen falschen Eingang stellst du mit Begründung zurück; er bleibt auffindbar.',
+    'Mehr dazu: «Prüfentwurf speichern» erlaubt eine Pause, ohne etwas zu übernehmen. Je nach Stufe unter '
+    '«Einrichtung» übernimmt die App eindeutige Eingänge selbst; das steht dann im Verlauf des Eingangs.'))),
+('Postfach lesen', '\n'.join((
+    'Die App holt die Anhänge aus dem HR-Postfach in Outlook.',
+    'Unter «Eingänge» → «Postfach» auf «Postfach jetzt lesen» klicken. Die Anhänge kommen in die Prüfung.',
+    'Weitere Anliegen aus Mails unter «E-Mail-Anliegen bearbeiten» erledigen.',
+    'In der Hochphase «Automatik einschalten»: Montag bis Freitag von 07:30 bis 17:30 stündlich.',
+    'Mehr dazu: Für die Automatik müssen Server-PC und App laufen; der Browser darf geschlossen sein. Mails werden '
+    'nicht von selbst verschoben. Eine unterbrochene Verarbeitung kannst du erneut starten; gespeicherte Anhänge '
+    'bleiben erhalten.'))),
+('Scans und Ablage im Personaldossier', '\n'.join((
+    'Übernommene Dokumente gehen als Kopie in den Personaldossier-Ausgang.',
+    'Bei Gesamtbeurteilung D oder E tragen Rückblick und Ausblick den Vermerk «Scan erforderlich», bis der '
+    'unterschriebene Scan da ist.',
+    'Den Scan wie ein PDF unter «Eingänge» einlesen und zuordnen. Er wird zusätzlich zum PDF abgelegt.',
+    'Den Stand der Ablage siehst du unter «Eingänge» → «Nachweise & Ablage».',
+    'Mehr dazu: «Abgelegt» heisst: Die Kopie liegt im Personaldossier-Ausgang. Ob sie im Personaldossier '
+    'weiterverarbeitet wurde, zeigt die App nicht. Fehlt der Scan nach der Frist, fordert ihn die Erinnerung nach. '
+    'Unterschriften prüft HR nicht.'))),
+('Fristen ändern und erinnern', '\n'.join((
+    'Erinnert wird gesammelt, erst nach Ablauf der Frist.',
+    'Die Frist des ganzen Durchlaufs änderst du unter Durchlauf → «Fristen ändern».',
+    'Die Frist einzelner Rückblicke, Ausblicke oder aller Gespräche einer Führungskraft: in der '
+    '«Gesprächsübersicht» auswählen und ändern.',
+    'Unter Durchlauf → «Führungskräfte erinnern» «Jetzt senden» oder «Als Entwürfe in Outlook ablegen» wählen. '
+    'Je Führungskraft geht eine verschlüsselte Mail.',
+    'Mehr dazu: Erinnert wird nur, was der heute zuständigen Führungskraft versendet wurde. Ausgelassen wird, wozu '
+    'schon eine Nachforderung läuft oder ein Eingang offen ist, und wer kürzlich erinnert wurde (Standard 7 Tage). '
+    'Nie versendete Unterlagen nennt die Seite mit einem Link zum Versand.'))),
+('Wechsel, Austritt, Probezeit und Nachzügler', '\n'.join((
+    'Gespräche während des Jahres erfasst du als Ereignis.',
+    'Unter Durchlauf → «Unterjähriges Gespräch erfassen» Person, Anstellung, Führungskraft und Zeitraum eintragen '
+    'und «Ereignis anlegen» klicken.',
+    'Ereignisse ohne Durchlauf einem offenen Durchlauf desselben Rückblickjahres zuordnen.',
+    'Eine Fehlanlage ohne Dokumente kannst du aufheben.',
+    'Mehr dazu: Rückblick und Ausblick können verschiedene Führungskräfte haben. Einen Nachzügler darfst du einem '
+    'inaktiven Gespräch zuordnen; es wird dadurch nicht wieder versendet.'))),
+('Nicht durchgeführt oder korrigiert', '\n'.join((
+    'Auch ein nicht geführtes Gespräch oder eine Korrektur kommt als PDF.',
+    'Bestätigt das PDF, dass das Gespräch nicht stattfand, die Nichtdurchführung mit Begründung übernehmen. '
+    'Das schliesst nur diesen Rückblick oder Ausblick.',
+    'Ein korrigiertes PDF unter «Eingänge» einlesen, dasselbe Gespräch wählen und den Ersetzungsgrund angeben.',
+    'Mehr dazu: Ist ein Dokument schon im Personaldossier-Ausgang abgelegt, weitere Korrekturen mit der Stelle '
+    'für das Personaldossier und bei Bedarf mit der SAP-Stelle abstimmen.'))),
+('SAP-Datei erstellen und Durchlauf abschliessen', '\n'.join((
+    'Die SAP-Datei bringt die Beurteilungen per Massenupload nach SAP.',
+    'Unter Durchlauf → «SAP-Datei» die Seite «SAP-Datei erstellen» öffnen. Sie zeigt, was in die Datei kommt und '
+    'was vorerst draussen bleibt.',
+    'Die Datei mit dem Hauptknopf erstellen und an die SAP-Stelle geben. Erst deren Upload bringt die Daten nach SAP.',
+    'Unter Durchlauf → «Durchlauf abschliessen» die Restfälle prüfen, mit Grund dokumentieren und abschliessen.',
+    'Fürs Folgejahr die neue Stammdaten-Datei aus SAP hochladen und Fristen, Vorlagen und Vorjahresziele prüfen.',
+    'Mehr dazu: In die SAP-Datei kommen vollständige, führende und noch nicht übertragene Gespräche; wo nötig muss '
+    'auch der Ausblick abgeschlossen sein. Abschliessen geht in jeder Phase; «Wieder öffnen» steht danach im selben '
+    'Schritt.'))),
+('Feedbacks bündeln', '\n'.join((
+    'Feedbacks werden je Führungskraft zu einem Sammel-PDF gebündelt.',
+    'Feedbacks wie andere PDFs unter «Eingänge» einlesen und der Führungskraft zuordnen.',
+    'Unter Durchlauf → «Feedbacks» «Alle vollständigen Feedbacks bündeln» wählen, die Vorschau prüfen und bestätigen.',
+    'Zum Schluss «Feedbacksammlung abschliessen»; spätere Feedbacks werden danach einzeln abgelegt.',
+    'Mehr dazu: Das Sammel-PDF hat ein Deckblatt und die unveränderten Originale; eine Kopie geht in den '
+    'Personaldossier-Ausgang. Die Zahl der Personen ist eine Orientierung; fehlende Feedbacks werden nicht '
+    'angemahnt. Unterschriften prüft HR nicht.'))),
+('HR-Klärungen', '\n'.join((
+    'Laufbahnwünsche, gewünschte Gespräche mit der nächsthöheren Führungskraft und nicht aktuelle Bewilligungen.',
+    'Unter «Auswertung und Export» die Seite «HR-Klärungen und Kontaktaufnahme» öffnen.',
+    'Je Anliegen den Kontaktstatus mit kurzer Notiz speichern. Erledigte Anliegen stehen danach eingeklappt unter «Erledigt».',
+    'Mehr dazu: Die App sendet dabei keine Nachricht. Nach Organisationseinheit und Durchlauf kannst du filtern.'))),
+('Wenn etwas nicht klappt', '\n'.join((
+    'Zuerst nachsehen, was schon geschehen ist, dann erst wiederholen.',
+    'Nicht blind nochmals senden: in Outlook und auf der Seite nachsehen, was schon hinausging.',
+    'Zeitpunkt, Arbeitsschritt und die angezeigte Referenz notieren.',
+    'Bei Speicher- oder Netzwerkfehlern die Systemadministration beiziehen; bei fehlender Anstellung oder falscher '
+    'Führungslinie die SAP-Stelle.',
+    'Mehr dazu: Vertrauliche PDFs nur über den vorgesehenen internen Weg weitergeben.'))),
+]
+
+
 def sections(hr_workflow=False):
-    if not hr_workflow:
-        return SECTIONS
-    updates = {
-        1: ('2. SAP-Daten hochladen und Ausnahmen entscheiden', 'Unter Durchlauf → Stammdaten die vollständige Stammdaten-Datei aus SAP hochladen. Vorher wird eine Sicherung erstellt; alles Eindeutige wird sofort übernommen. Fehlen Spalten oder weicht die Datei stark vom Bestand ab (viele fehlende oder neue Personen, viele geleerte Mailadressen), wird nichts übernommen, bis du die Datei einmal bestätigst. Leert die Datei die Mailadresse einer Führungskraft mit offenen Unterlagen, bleibt die bisherige Adresse erhalten. Eine fehlende Person wird nur dann von selbst als ausgetreten vermerkt, wenn ihr Austrittsdatum im Bestand vergangen ist und keine Rückblicke oder Ausblicke mehr offen sind; ein Austrittsdatum wird nie abgeleitet. Alles Übrige steht unter «Zu entscheiden» in Gruppen: Widersprüche in der Datei, fehlende Personen, Führungswechsel und weitere Änderungen bei offenen Unterlagen sowie frühere Gesprächsfolgen. Der Vorschlag ist vorausgewählt; ein Knopf je Gruppe übernimmt die Entscheide der Gruppe. Wo kein Vorschlag möglich ist, änderst du die Zuständigkeit bei Bedarf je Rückblick oder Ausblick und wählst dann «Gespräche bleiben, wie sie sind», oder du lässt die Zeile offen. Ein Durchlauf, aus dem noch nichts versendet wurde, folgt dem neuen Stand von selbst: Gespräche ohne Versand, Rücklauf oder Handentscheid gehen an die neue Führungskraft, kommen dazu oder entfallen, und das Ergebnis der Datei nennt die Zahlen je Durchlauf. Nach dem ersten Versand kommen neue Personen nicht mehr von selbst dazu: Die Durchlaufseite nennt sie als Zahl, mit «Alle N in den Durchlauf aufnehmen» oder «Nicht aufnehmen» für alle zusammen; der Entscheid bleibt gemerkt. Alle übrigen Rückblicke, Ausblicke und Zuständigkeiten ändern sich erst mit deinem Entscheid. Widersprüche im SAP korrigieren; mit der nächsten Datei erledigen sie sich von selbst. Personen ohne zuständige Führungskraft sind ein Hinweis, kein Entscheid: die Führungskraft im SAP nachtragen, sonst erhalten sie im nächsten Durchlauf kein Gespräch. «Heute» und die Durchlaufseite zeigen, wie viele Entscheide offen sind. «Verlauf und Suche» ist reine Auskunft: was sich je Person geändert hat, wo es steht, und die hochgeladenen Dateien mit ihrem Ergebnis. Dateien, die vor dem Abgleich eingelesen wurden, stehen mit ihren Auffälligkeiten unter «Verlauf der Dateien».'),
-        2: 'Das Rückblickjahr bezeichnet das beurteilte Jahr; der Ausblick gilt für das Folgejahr. Der Durchlauf beruht auf dem zuletzt übernommenen Datenstand. Die Durchlaufseite zeigt vorher die offenen Entscheide im Stammdaten-Abgleich und wie viele aktive Personen ohne zuständige Führungskraft kein Gespräch erhalten würden. Prüfe anschliessend Personen, Führungslinien, Fristen und vorgeschlagenen Umfang. Ob ein Rückblick oder Ausblick entfällt oder wieder benötigt wird, entscheidest du auf seiner Seite in der Akte der Person. Die Phase führt die App selbst: «Vorbereitung», ab dem ersten Versand «Versand», ab dem ersten Rücklauf «Rücklauf».',
-        3: 'Nachgereichte Ausblicke unter Durchlauf → Vorjahresziele öffnen, mit dem Original vergleichen, korrigieren und bestätigen. Anschliessend die passenden Rückblicke auswählen, erstellen und deren Versand nachhalten. Bereits eingegangene Rückblicke lösen eine Korrekturklärung aus. Originale und bereits erstellte oder versendete Versionen bleiben erhalten.',
-        4: ('5. Versand und Unterbrechungen', 'Unter Versand steht oben, was bereit ist: Führungskräfte und Unterlagen. «Jetzt senden» erstellt je Führungskraft die Unterlagen und sendet sie verschlüsselt in einem Schritt; eine Bestätigung genügt für alle. Wer lieber zuerst in Outlook schaut, wählt «Als Outlook-Entwürfe anlegen» und vermerkt danach einmal «Alle Entwürfe sind versendet» oder «Entwürfe verworfen». Angehalten werden nur Unterlagen ohne zuständige Führungskraft, ohne Mailadresse der Führungskraft, mit einem offenen Widerspruch in den Stammdaten oder mit einem offenen Entscheid im Stammdaten-Abgleich; die Liste nennt den Grund und wo du ihn behebst. Nach der Korrektur gehen sie beim nächsten Versand von selbst mit, die übrigen warten nicht auf sie. Eingrenzen nach Bereich oder Führungskraft ist möglich, aber nicht nötig. Ein Beispiel (Mail oder Unterlagen) kannst du vorher ansehen, musst es aber nicht. Fehlt eine Word-Vorlage oder die HR-Absenderadresse oder läuft ein anderer Outlook-Vorgang, wird nichts versendet und die Seite sagt es einmal. Ist Outlook nicht erreichbar, hält der Versand an; «Weiter» macht dort weiter, wo er stand. Was nicht gesendet wurde, versucht «Erneut versuchen» mit neu erstellten Unterlagen nochmals, ohne doppelt zu senden. Ist der Ausgang einer Mail unklar, steht sie unter «In Outlook nachsehen»: dort vermerkst du «Wurde gesendet» oder «Wurde nicht gesendet». Erst dann geht an diese Führungskraft etwas weiter. Nach dem ersten Versand heisst die Zeile «Nachversand»: bereit ist dann nur, was die heute zuständige Führungskraft noch nie erhalten hat, etwa nach einem Führungswechsel oder für eine neu aufgenommene Person. «Heute» und die Durchlaufseite zählen, was bereit und was angehalten ist. Versand ist der einzige Weg für die regulären Unterlagen. Was auf der früheren Versandseite angefangen wurde, steht ebenfalls hier: ein offener Entwurf unter «Entwürfe in Outlook», ein unterbrochener oder fehlgeschlagener Versand unter «In Outlook nachsehen». Dort nur erzeugte Unterlagen halten nichts zurück; sie gehen mit dem nächsten Versand mit, und die alte Version wird dabei verworfen. Probezeit-Anfragen und aktualisierte Rückblicke haben weiterhin ihre eigene Seite. «Versandstände und Verlauf» ist reine Auskunft. Unter «Wir warten auf Führungskräfte» zählt «Heute» nur Rückblicke und Ausblicke, die der heute zuständigen Führungskraft als versendet bestätigt sind.'),
-        5: 'PDFs unter Eingänge einlesen. Bei aktivierter Rücklaufautomatik werden bekannte, vollständig ausgelesene Formulare nur bei eindeutiger Person, Anstellung, Zuständigkeit und genauem Zeitraum übernommen. Der Verlauf nennt die automatische Verarbeitung. Unklare Eingänge am Original prüfen und ergänzen. Prüfentwurf speichern übernimmt noch keine Fachdaten; benötigte ungeklärte Dokumente offen lassen.',
-        6: 'Bei Gesamtbeurteilung D oder E (genügend/ungenügend) im Rückblick tragen Rückblick und Ausblick den Vermerk «Scan erforderlich», bis ein unterschriebener Scan vorliegt. Das PDF wird trotzdem im Personaldossier abgelegt; der Scan folgt zusätzlich, sobald er beim Rücklauf zugeordnet ist. Ist der Scan selbst die Datenquelle, wird nur der Scan abgelegt. Fehlt der Scan nach der Frist, fordert ihn die Erinnerung nach. Bei unklarer Ablage zuerst die tatsächlich erfolgte Ablage klären. Im Personaldossier-Ausgang abgelegt bedeutet nicht extern verarbeitet.',
-        8: 'Unterjährige Dialoge mit der richtigen Anstellung, Verantwortung und dem fachlich bestätigten Zeitraum erfassen. Rückblick und Ausblick können unterschiedliche Führungskräfte und OE haben. Offene Altjahre bleiben in der Arbeitsübersicht sichtbar. Nachzügler zu inaktiven Gesprächen zuordnen; das Gespräch wird dadurch nicht erneut für den Versand aktiviert.',
-        10: 'Unter «SAP-Datei erstellen» steht der Stand eines Durchlaufs: was in die nächste SAP-Datei für den Massenupload in SAP kommt, die Bestätigung zum Erstellen und darunter die bereits erstellten Dateien. SAP-Dateien enthalten vollständige, führende und noch nicht exportierte Gespräche. Derzeit muss gegebenenfalls auch der Ausblick abgeschlossen sein; diese fachliche Regel bleibt bestehen. Eine erzeugte SAP-Datei ist noch kein SAP-Import. Unter Durchlauf → «Durchlauf abschliessen» die Abschlussprüfung öffnen, externe Verarbeitung prüfen und Restfälle gegebenenfalls mit Grund und verantwortlicher Person dokumentieren. Der Abschluss ist in jeder Phase möglich; «Wieder öffnen» steht danach im selben Schritt. Danach kannst du das Folgejahr vorbereiten: die aktuelle Stammdaten-Datei aus SAP unter Durchlauf → Stammdaten hochladen, Jahreszahlen, Fristen, Vorlagen und Vorjahresziele prüfen.',
-        13: ('14. Feedbacks', 'Feedbacks werden unter Eingänge der Führungskraft und dem Rückblickjahr zugeordnet; keine Unterschriftenprüfung. Unter Durchlauf → Feedbacks steht je Durchlauf, was je Führungskraft eingegangen, gebündelt und neu ist; oben wählst du einen anderen Durchlauf. «Alle vollständigen Feedbacks bündeln» oder «Bündeln» in der Zeile einer Führungskraft zeigt zuerst eine Vorschau; nach der Bestätigung entsteht je Führungskraft ein Sammel-PDF mit Deckblatt und den unveränderten Originalen, und eine Kopie geht in den Personaldossier-Ausgang. Die Zahl der Personen ist eine Orientierung, fehlende Feedbacks werden nicht angemahnt. «Feedbacksammlung abschliessen» bündelt alle neuen Feedbacks des Durchlaufs, auch unvollständige; spätere Feedbacks werden danach einzeln abgelegt. Der Name einer Führungskraft öffnet ihre Originale und die gespeicherten Bündel und Nachträge. Im Personaldossier-Ausgang abgelegt bedeutet nicht extern verarbeitet.'),
-        12: 'Der Postfachscan kann gespeicherte Anhänge wieder aufnehmen. Erledigte Anhänge bleiben mit ihrem jeweiligen Stand von Prüfung und Ablage sichtbar. Der Nachrichtentext steht dem Adapter noch nicht zur Verfügung: zusätzliche Anliegen in Outlook prüfen. Deshalb werden Mails im neuen HR-Ablauf nicht allein wegen erfolgreich verarbeiteter Anhänge automatisch verschoben. Prüfung erledigt verschiebt auch beim nächsten Scan keine Mail.',
-    }
-    result = []
-    for index, (title, body) in enumerate(SECTIONS):
-        value = updates.get(index, body)
-        result.append(value if isinstance(value, tuple) else (title, value))
-    return result
+    """The help of the HR workflow, or the earlier help of the historical pages."""
+    return HR_SECTIONS if hr_workflow else SECTIONS

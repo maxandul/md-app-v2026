@@ -1,42 +1,85 @@
 {% extends 'base.html' %}{% block title %}Einrichtung · MD{% endblock %}
-{% macro settings_form(section, rows) %}
-{% if setup.can_edit %}<form method="post" action="{{ url_for('setup.save_section', section=section) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-{% for row in rows %}<label for="setup-{{ row.name }}">{{ row.label }}</label>
-<input id="setup-{{ row.name }}" name="{{ row.name }}" value="{{ row.value }}"{% if row.locked %} disabled{% endif %}>
-<p class="muted">{{ setup.locked_text if row.locked else row.help }}</p>{% endfor %}
+{% from '_bausteine.html' import state_tag, todo, nothing_to_do, important, more_info, fold, action, mark %}
+{# After a refused change the page comes back with an error: the change forms stay open. #}
+{% set failed = get_flashed_messages(category_filter=['error']) %}
+{% set missing_names = setup.missing|map(attribute=0)|list %}
+{% set sender_ok = 'Absenderadresse von HR' not in missing_names and 'Postfach in Outlook' not in missing_names %}
+{% set folder_ok = 'Personaldossier-Ausgang' not in missing_names and not setup.folder_unreachable %}
+{% set templates_ok = not (setup.templates|rejectattr('ready')|list) and 'Liste der Word-Vorlagen lesbar' not in missing_names %}
+
+{# Current values as text; a value given by operations is marked. #}
+{% macro values(rows) %}{% set empty_texts = {'handoff_folder': 'Standardordner der App', 'app_address': 'Nicht hinterlegt (nur dieser Computer)'} %}
+<dl class="key-facts setup-values">{% for row in rows %}<div><dt>{{ row.label }}</dt><dd>{{ row.value or empty_texts.get(row.name, 'Nicht hinterlegt') }}{% if row.locked %} <span class="detail-text">· {{ setup.locked_text }}</span>{% endif %}</dd></div>{% endfor %}</dl>
+{% endmacro %}
+
+{# The change form of one section: only fields that may be changed; values given by operations stay text above. #}
+{% macro change_form(section, rows, optional=()) %}
+<form method="post" action="{{ url_for('setup.save_section', section=section) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{% for row in rows if not row.locked %}<label for="setup-{{ row.name }}">{{ row.label }} {{ mark(row.name not in optional) }}</label>
+<input id="setup-{{ row.name }}" name="{{ row.name }}" value="{{ row.value }}">
+<p class="detail-text">{{ row.help }}</p>{% endfor %}
 {{ caller() if caller }}
 <p><button class="button button--primary">Speichern</button></p></form>
-{% else %}<dl>{% for row in rows %}<dt>{{ row.label }}</dt><dd>{{ row.value or 'Nicht hinterlegt' }}{% if row.locked %} · {{ setup.locked_text }}{% endif %}</dd>{% endfor %}</dl>
-{{ caller() if caller }}
-<p class="muted">Ändern kann das Administrationskonto.</p>{% endif %}
 {% endmacro %}
+
+{% macro point_tag(ok) %}{{ state_tag('eingerichtet','done') if ok else state_tag('fehlt','warning') }}{% endmacro %}
+{% macro admin_only() %}<p class="detail-text">Ändern kann das Administrationskonto.</p>{% endmacro %}
+
 {% block content %}
-<section class="page-head"><h1>Einrichtung</h1><p>Was die App braucht, um Unterlagen zu versenden und Rückläufe abzulegen. Änderungen gelten sofort.</p></section>
+<section class="page-top" id="stand">
+  <div class="page-title"><h1>Einrichtung</h1>{% if setup.missing %}{{ state_tag(setup.missing|length ~ (' Punkt fehlt' if setup.missing|length == 1 else ' Punkte fehlen'),'warning') }}{% else %}{{ state_tag('Alles eingerichtet','done') }}{% endif %}</div>
+  <p>Was die App braucht, um Unterlagen zu versenden und Rückläufe abzulegen. Änderungen gelten sofort.</p>
+  {% if not setup.can_edit %}<p class="detail-text">Absender, Ordner und Vorlagen ändert das Administrationskonto. Die Stufe unter «Rückläufe automatisch auswerten» kannst du selbst ändern.</p>{% endif %}
+{% set anchors = {'Absenderadresse von HR': '#absender', 'Postfach in Outlook': '#absender', 'Personaldossier-Ausgang': '#ordner',
+  'Stammdaten aus SAP': url_for('sap_work.index') if config.HR_GOAL_WORKFLOW else url_for('main.master_data'),
+  'Datensicherung': url_for('main.administration') if setup.can_edit else ''} %}
+{% if setup.missing %}
+{% call todo() %}
+  <ul class="setup-missing">{% for name, hint in setup.missing %}{% set href = anchors.get(name, '#vorlagen') %}
+  <li>{% if href %}<a href="{{ href }}"><strong>{{ name }}</strong></a>{% else %}<strong>{{ name }}</strong>{% endif %}: {{ hint }}{% if not setup.can_edit and name != 'SAP-Daten' %} <span class="detail-text">Das erledigt das Administrationskonto.</span>{% endif %}</li>{% endfor %}</ul>
+{% endcall %}
+{% else %}{{ nothing_to_do('Alles eingerichtet.') }}{% endif %}
+{% call more_info('Alle Voraussetzungen anzeigen') %}
+<table><thead><tr><th>Voraussetzung</th><th>Stand</th><th>Was tun</th></tr></thead><tbody>{% for name, ready, hint in setup.checks %}<tr><td>{{ name }}</td><td>{{ point_tag(ready) }}</td><td>{{ '' if ready else hint }}</td></tr>{% endfor %}</tbody></table>
+<p>Die Prüfung bestätigt weder das Layout der Vorlagen noch Outlook-Zertifikate oder die Weiterverarbeitung im Personaldossier.</p>
+{% endcall %}
+</section>
 
-<section class="content-card" id="stand"><h2>Stand</h2>
-{% if setup.missing %}<ul>{% for name, hint in setup.missing %}<li><strong>{{ name }}:</strong> {{ hint }}</li>{% endfor %}</ul>{% else %}<p>Alles eingerichtet.</p>{% endif %}
-<details><summary>Alle Voraussetzungen anzeigen</summary>
-<table><thead><tr><th>Voraussetzung</th><th>Stand</th><th>Was tun</th></tr></thead><tbody>{% for name, ready, hint in setup.checks %}<tr><td>{{ name }}</td><td>{{ 'Vorhanden' if ready else 'Fehlt' }}</td><td>{{ '' if ready else hint }}</td></tr>{% endfor %}</tbody></table>
-<p class="muted">Die Prüfung bestätigt weder das Layout der Vorlagen noch Outlook-Zertifikate oder die Weiterverarbeitung im Personaldossier.</p></details></section>
+<section class="block" id="absender"><div class="block-title"><h2>Absender und Outlook</h2>{{ point_tag(sender_ok) }}</div>
+{{ values(setup.sender) }}
+{% if setup.can_edit %}{% call action('Absender und Outlook ändern', 'Absenderadresse, Postfach und Ordner für erledigte Mails.', 'absender-aendern', open=(not sender_ok or failed)) %}
+{{ change_form('sender', setup.sender, optional=('done_folder',)) }}{% endcall %}
+{% else %}{{ admin_only() }}{% endif %}
+</section>
 
-<section class="content-card" id="absender"><h2>Absender und Outlook</h2>
-{{ settings_form('sender', setup.sender) }}</section>
+<section class="block" id="ordner"><div class="block-title"><h2>Ordner und Adresse</h2>{{ point_tag(folder_ok) }}</div>
+{% if setup.folder_unreachable %}{% call important() %}Der Personaldossier-Ausgang ist im Moment nicht erreichbar. Ablagen bleiben offen, bis er wieder erreichbar ist; bitte Laufwerk und Schreibrecht mit der Systemadministration prüfen.{% endcall %}{% endif %}
+{{ values(setup.folders) }}
+{% call more_info('Wo liegt der Standardordner?') %}<p>Ohne eigenen Personaldossier-Ausgang verwendet die App ihren Standardordner: <code>{{ setup.default_folder }}</code></p>{% endcall %}
+{% if setup.can_edit %}{% call action('Ordner und Adresse ändern', 'Personaldossier-Ausgang und Adresse für andere HR-Arbeitsplätze.', 'ordner-aendern', open=(not folder_ok or failed)) %}
+{{ change_form('folders', setup.folders, optional=('handoff_folder', 'app_address')) }}{% endcall %}
+{% else %}{{ admin_only() }}{% endif %}
+</section>
 
-<section class="content-card" id="ordner"><h2>Ordner und Adresse</h2>
-{% if setup.folder_unreachable %}<p class="message message--error" role="status">Der Personaldossier-Ausgang ist im Moment nicht erreichbar. Ablagen bleiben offen, bis er wieder erreichbar ist.</p>{% endif %}
-{% call settings_form('folders', setup.folders) %}<p class="muted">Ohne eigenen Personaldossier-Ausgang verwendet die App ihren Standardordner: <code>{{ setup.default_folder }}</code></p>{% endcall %}</section>
-
-<section class="content-card" id="vorlagen"><h2>Vorlagen</h2>
-{% for notice in setup.word_notices %}<p{% if notice.error %} class="message message--error"{% endif %}>{{ notice.text }}</p>{% endfor %}
-<div class="table-wrap"><table><thead><tr><th>Vorlage</th><th>Stand</th>{% if setup.can_edit %}<th>Ändern</th>{% endif %}</tr></thead><tbody>
-{% for row in setup.templates %}<tr><td>{{ row.label }}{% if row.optional %}<br><span class="muted">Freiwillig</span>{% endif %}</td><td>{{ row.state }}</td>
-{% if setup.can_edit %}<td><form method="post" enctype="multipart/form-data" action="{{ url_for('setup.upload_template', kind=row.kind) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label for="vorlage-{{ row.kind }}">Neue Datei (.docx)</label><input id="vorlage-{{ row.kind }}" name="template" type="file" accept=".docx" required> <button class="button">Vorlage hochladen</button></form>
-{% if row.optional and row.own %}<form method="post" action="{{ url_for('setup.bundled_template', kind=row.kind) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button">Mitgelieferte Vorlage verwenden</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
-</tbody></table></div>
-<p class="muted">Nach einer neuen Vorlage gelten schon erzeugte, noch nicht versendete Unterlagen als veraltet: Der nächste Versand erstellt sie neu, andere vorbereitete Unterlagen bitte neu prüfen.</p>
-{% if not setup.can_edit %}<p class="muted">Ändern kann das Administrationskonto.</p>{% endif %}</section>
+<section class="block" id="vorlagen"><div class="block-title"><h2>Vorlagen</h2>{{ point_tag(templates_ok) }}</div>
+{% for notice in setup.word_notices %}{% if notice.error %}{% call important() %}{{ notice.text }}{% endcall %}{% else %}<p class="detail-text">{{ notice.text }}</p>{% endif %}{% endfor %}
+<ul class="record-list">{% for row in setup.templates %}<li><div class="record-list__main">{{ row.label }}{% if row.optional %} <span class="detail-text">(freiwillig)</span>{% endif %}</div>
+<div class="record-list__links">{{ state_tag(row.state, 'done' if row.ready else 'warning') }}</div></li>{% endfor %}</ul>
+{% if setup.can_edit %}{% call action('Vorlage hochladen oder ersetzen', 'Je Vorlage eine Word-Datei (.docx).', 'vorlagen-aendern', open=(not templates_ok or failed)) %}
+{% call important() %}Nach einer neuen Vorlage gelten schon erzeugte, noch nicht versendete Unterlagen als veraltet: Der nächste Versand erstellt sie neu, andere vorbereitete Unterlagen bitte neu prüfen.{% endcall %}
+{% for row in setup.templates %}<div class="setup-template">
+<form method="post" enctype="multipart/form-data" action="{{ url_for('setup.upload_template', kind=row.kind) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label for="vorlage-{{ row.kind }}">{{ row.label }}: neue Datei (.docx) {{ mark() }}</label>
+<div class="setup-template__row"><input id="vorlage-{{ row.kind }}" name="template" type="file" accept=".docx" required> <button class="button button--quiet">Vorlage hochladen</button></div></form>
+{% if row.optional and row.own %}<form method="post" action="{{ url_for('setup.bundled_template', kind=row.kind) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button button--quiet">Mitgelieferte Vorlage verwenden</button></form>{% endif %}
+</div>{% endfor %}
+{% endcall %}
+{% else %}{{ admin_only() }}{% endif %}
+</section>
 
 {% include '_return_rules_setup.html' %}
 
-<section class="content-card"><h2>Einmal mit der Systemadministration prüfen</h2><ol><li>Test-Unterlagen mit den drei Vorlagen öffnen und die Inhalte prüfen.</li><li>In Outlook einen Testentwurf an ein Testkonto erstellen; Empfänger, Anhang und Verschlüsselung prüfen.</li><li>Ein Test-PDF in den Personaldossier-Ausgang geben und die Weiterverarbeitung ins Personaldossier bestätigen lassen.</li><li>Konten und Stellvertretung einrichten. Bei vergessenem Passwort setzt das Administrationskonto ein temporäres Passwort.</li><li>Eine Datensicherung erstellen; Vorlagen und Einrichtung zusätzlich sichern und die Wiederherstellung getrennt testen.</li><li>Die Adresse der App auf einem zweiten HR-Arbeitsplatz öffnen, falls dort gearbeitet wird.</li></ol><p class="muted">Diese Schritte gelten nicht automatisch als erledigt.</p></section>
-<p><a class="button button--primary" href="{{ url_for('sap_work.index') if config.HR_GOAL_WORKFLOW else url_for('main.master_data') }}">Weiter: SAP-Stammdaten</a> <a class="button" href="{{ url_for('main.help_page') }}">Anleitung und Fehlerhilfe</a></p>{% endblock %}
+{% call fold('Einmal mit der Systemadministration prüfen', 'erstpruefung', 'Sechs Prüfschritte vor dem ersten echten Versand; sie gelten nicht automatisch als erledigt.') %}
+<ol><li>Test-Unterlagen mit den drei Vorlagen öffnen und die Inhalte prüfen.</li><li>In Outlook einen Testentwurf an ein Testkonto erstellen; Empfänger, Anhang und Verschlüsselung prüfen.</li><li>Ein Test-PDF in den Personaldossier-Ausgang geben und die Weiterverarbeitung ins Personaldossier bestätigen lassen.</li><li>Konten und Stellvertretung einrichten. Bei vergessenem Passwort setzt das Administrationskonto ein temporäres Passwort.</li><li>Eine Datensicherung erstellen; Vorlagen und Einrichtung zusätzlich sichern und die Wiederherstellung getrennt testen.</li><li>Die Adresse der App auf einem zweiten HR-Arbeitsplatz öffnen, falls dort gearbeitet wird.</li></ol>
+{% endcall %}
+<p class="button-row"><a href="{{ url_for('sap_work.index') if config.HR_GOAL_WORKFLOW else url_for('main.master_data') }}">Weiter: Stammdaten-Datei aus SAP hochladen</a> <a href="{{ url_for('main.help_page') }}">Hilfe</a></p>{% endblock %}

@@ -1,24 +1,64 @@
 {% extends "base.html" %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, mark %}
+{% set open_review = item.status=='pending' %}
+{% set manager = managers|selectattr('pn','equalto',reviewed.manager_pn)|first if reviewed.manager_pn else none %}
+{% set posted = request.method=='POST' %}
 {% block title %}Feedback prüfen · MD-Verwaltung{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Rückläufe</a><span aria-hidden="true">/</span><span>Feedback-Prüfung</span></nav>
-<section class="page-head"><div><p class="kicker">Feedback an Führungskräfte</p><h1>{{ item.original_filename }}</h1><p>Führungskraft und Rückblickjahr bestätigen. Es entsteht keine Rückblick-/Ausblickpflicht und keine Mahnung für fehlende Feedbacks.</p></div></section>
-<p><a href="{{ url_for('main.word_pdf_original',import_id=item.id) }}" target="_blank" rel="noopener">Original-PDF öffnen</a> · <a href="{{ url_for('main.returns_overview') }}#feedbacks">Zur Sammlung</a></p>
-{% if parsed.issues %}<section class="content-card"><h2>Zu prüfen</h2><ul>{% for issue in parsed.issues %}<li>{{ issue }}</li>{% endfor %}</ul></section>{% endif %}
-{% if item.status!='pending' %}<p class="info-box">{{ 'Dublette' if item.status=='duplicate' else 'Geprüft und in die Sammlung übernommen' }}. Original und bestätigte Angaben bleiben gespeichert.</p>{% endif %}
-{% if pdf_state.dismissed %}<p class="info-box">Zurückgestellt: {{ pdf_state.reason }}</p>{% endif %}
-<p>Prüfe Führungskraft, Rückblickjahr und die erfassten Angaben am Original. Keine Unterschriftenprüfung. Bei korrekten Angaben «Feedback übernehmen»: nur Projektsammlung, noch keine Ablage im Personaldossier. Bei Unklarheit Entwurf speichern und Rückfrage halten; falschen Eingang zurückstellen. Die Zusammenführung wird unter Rückläufe → Feedbacks manuell ausgelöst.</p><form method="post"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><fieldset {% if item.status!='pending' %}disabled{% endif %}>
-<section class="content-card"><h2>Zuordnung</h2>
-<label>Führungskraft<select name="manager_pn" required><option value="">Bitte wählen</option>{% for manager in managers %}<option value="{{ manager.pn }}" {% if reviewed.manager_pn==manager.pn %}selected{% endif %}>{{ manager.first_name }} {{ manager.last_name }} · PN {{ manager.pn }}</option>{% endfor %}</select></label>
-<label>Rückblickjahr<select name="cycle_id" required><option value="">Bitte wählen</option>{% for cycle in cycles %}<option value="{{ cycle.id }}" {% if reviewed.cycle_id|string==cycle.id|string %}selected{% endif %}>{{ cycle.review_year }} ({{ phases[cycle.id] }})</option>{% endfor %}</select></label>
-<p>Ein Gespräch im Januar kann zum Rückblick des Vorjahres gehören. Die Zuordnung wird nicht aus dem Gesprächsdatum abgeleitet.</p></section>
-<section class="content-card"><h2>Kompetenzen und Textfelder</h2><p>Automatisch erkannte Texte mit dem Original vergleichen und ergänzen. Nur geprüfte Felder werden für Kompetenzen und Zeichenanzahlen erfasst; ungeprüft bleibt unbekannt.</p>
-{% for key,label in fields.items() %}<details {% if reviewed.feedback_fields.get(key) %}open{% endif %}><summary>{{ label }}{% if key in reviewed.feedback_fields %} · {{ reviewed.feedback_fields[key]|length }} Zeichen{% endif %}</summary>
-<label><input type="checkbox" name="present_{{ key }}" value="yes" {% if key in reviewed.feedback_fields %}checked{% endif %}> Feld am Original geprüft (auch wenn leer)</label><textarea name="field_{{ key }}" aria-label="{{ label }}" rows="3">{{ reviewed.feedback_fields.get(key,'') }}</textarea></details>{% endfor %}</section>
-<section class="content-card"><label>Prüfnotiz<textarea name="reason" rows="3">{{ request.form.get('reason',reviewed.get('reason',item.review_note)) }}</textarea></label>
-<label><input type="checkbox" name="checked" value="yes" required> Ich habe Führungskraft, Rückblickjahr und erfasste Inhalte mit dem Original-PDF verglichen.</label>
-<div class="form-actions"><button class="button" name="action" value="draft" formnovalidate>Entwurf speichern</button>{% if pdf_state.dismissed %}<button class="button" name="action" value="reopen" formnovalidate>Wieder öffnen</button>{% else %}<button class="button button--primary" name="action" value="confirm">Feedback übernehmen</button><button class="button button--danger" name="action" value="dismiss" formnovalidate>Zurückstellen</button><button class="button" name="action" value="to_document" formnovalidate>Als Rückblick/Ausblick prüfen</button>{% endif %}</div></section>
+<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Eingänge</a><span aria-hidden="true">/</span><span>Feedback prüfen</span></nav>
+<section class="page-top">
+  <div class="page-title"><h1>Feedback{% if manager %} an {{ manager.first_name }} {{ manager.last_name }}{% endif %}</h1>
+  {% if item.status=='duplicate' %}{{ state_tag('Dublette','muted') }}{% elif not open_review %}{{ state_tag('In der Sammlung','done') }}{% elif pdf_state.dismissed %}{{ state_tag('Zurückgestellt','muted') }}{% else %}{{ state_tag('Prüfung offen','open') }}{% endif %}</div>
+  {{ key_facts([('Datei', item.original_filename), ('Eingelesen', date_label(item.created_at,true))]) }}
+  <p class="button-row"><a href="{{ url_for('main.word_pdf_original',import_id=item.id) }}" target="_blank" rel="noopener">Original öffnen</a><a href="{{ url_for('main.returns_overview') }}#feedbacks">Zur Sammlung</a></p>
+</section>
+
+{% if open_review and pdf_state.dismissed %}
+{% call todo() %}<div class="todo__item"><h3>Zurückgestellt</h3><p>{{ pdf_state.reason }}. Zum Weiterbearbeiten wieder öffnen.</p><button class="button button--primary" form="feedback-form" name="action" value="reopen" formnovalidate>Wieder öffnen</button></div>{% endcall %}
+{% elif open_review %}
+{% call todo() %}<div class="todo__item"><h3>Führungskraft und Rückblickjahr bestätigen</h3>
+  {% if parsed.issues %}<ul>{% for issue in parsed.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% else %}<p>Vergleiche die Angaben unten mit dem Original und übernimm das Feedback in die Sammlung.</p>{% endif %}
+  <p class="detail-text">Keine Unterschriftenprüfung. Es entsteht keine Pflicht und keine Mahnung für fehlende Feedbacks.</p></div>{% endcall %}
+{% else %}
+{{ nothing_to_do(('Dublette.' if item.status=='duplicate' else 'Geprüft und in die Sammlung übernommen.') ~ ' Original und bestätigte Angaben bleiben gespeichert.' ~ (' Bereits gebündelt.' if submission and submission.bundle_id else '')) }}
+{% endif %}
+
+{% set feedback_form %}
+<form method="post" id="feedback-form"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><fieldset class="review-fieldset" {% if not open_review %}disabled{% endif %}>
+<section class="block" aria-labelledby="fb-zuordnung"><h2 id="fb-zuordnung">{{ 'Zuordnung prüfen und übernehmen' if open_review else 'Übernommene Zuordnung' }}</h2>
+<label>Führungskraft {{ mark() }}<select name="manager_pn" required><option value="">Bitte wählen</option>{% for m in managers %}<option value="{{ m.pn }}" {% if reviewed.manager_pn==m.pn %}selected{% endif %}>{{ m.first_name }} {{ m.last_name }} · PN {{ m.pn }}</option>{% endfor %}</select></label>
+<label>Rückblickjahr {{ mark() }}<select name="cycle_id" required><option value="">Bitte wählen</option>{% for cycle in cycles %}<option value="{{ cycle.id }}" {% if reviewed.cycle_id|string==cycle.id|string %}selected{% endif %}>{{ cycle.review_year }} ({{ phases[cycle.id] }})</option>{% endfor %}</select></label>
+{% call more_info('Welches Jahr?') %}<p>Ein Gespräch im Januar kann zum Rückblick des Vorjahres gehören. Die Zuordnung wird nicht aus dem Gesprächsdatum abgeleitet.</p>{% endcall %}
+</section>
+{% call fold('Alle gelesenen Angaben', 'alle-angaben', 'Kompetenzen und Textfelder – nur ändern, wenn etwas nicht stimmt', open=posted) %}
+<p class="detail-text">Automatisch erkannte Texte mit dem Original vergleichen und ergänzen. Nur geprüfte Felder zählen für Kompetenzen und Zeichenanzahlen; ungeprüft bleibt unbekannt.</p>
+{% for key,label in fields.items() %}<details class="more-info" {% if reviewed.feedback_fields.get(key) %}open{% endif %}><summary>{{ label }}{% if key in reviewed.feedback_fields %} · {{ reviewed.feedback_fields[key]|length }} Zeichen{% endif %}</summary>
+<label><input type="checkbox" name="present_{{ key }}" value="yes" {% if key in reviewed.feedback_fields %}checked{% endif %}> Feld am Original geprüft (auch wenn leer)</label><textarea name="field_{{ key }}" aria-label="{{ label }}" rows="3">{{ reviewed.feedback_fields.get(key,'') }}</textarea></details>{% endfor %}
+{% endcall %}
+{% if open_review %}<section class="block" aria-labelledby="fb-uebernehmen"><h2 id="fb-uebernehmen">Übernehmen</h2>
+<p>Das Feedback kommt in die Sammlung der Führungskraft. Gebündelt und im Personaldossier abgelegt wird es erst später unter Feedbacks.</p>
+<label>Prüfnotiz {{ mark(false) }}<textarea name="reason" rows="3">{{ request.form.get('reason',reviewed.get('reason',item.review_note)) }}</textarea></label>
+<label><input type="checkbox" name="checked" value="yes" required> Ich habe Führungskraft, Rückblickjahr und erfasste Inhalte mit dem Original verglichen. {{ mark() }}</label>
+<div class="button-row">{% if not pdf_state.dismissed %}<button class="button button--primary" name="action" value="confirm">Feedback übernehmen</button>{% endif %}<button class="button button--quiet" name="action" value="draft" formnovalidate>Entwurf speichern</button></div>
+{% call more_info('Wann Entwurf, wann zurückstellen?') %}<p>Bei Unklarheit Entwurf speichern und Rückfrage halten. Einen falschen Eingang stellst du unter «Weitere Aktionen» zurück.</p>{% endcall %}
+</section>{% endif %}
 </fieldset></form>
-{% if submission and not submission.bundle_id %}<form method="post" action="{{ url_for('main.reopen_feedback',import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><label>Begründung der Korrektur<textarea name="reason"></textarea></label><button class="button">Zur Korrektur wieder öffnen</button><p>Das Feedback wird bis zur erneuten Bestätigung aus der Sammlung genommen.</p></form>{% elif submission and submission.bundle_id %}<p>Bereits gebündelt. Eine Korrektur der Ablage im Personaldossier muss mit der zuständigen Stelle abgestimmt werden; das abgelegte Original bleibt unverändert.</p>{% endif %}
-<details><summary>Ausgelesenen Originaltext anzeigen</summary><pre class="pdf-extracted-text">{{ parsed.text }}</pre></details>
+{% endset %}
+{% if open_review %}{{ feedback_form }}{% else %}{% call fold('Übernommene Angaben', 'angaben', 'Zuordnung, Kompetenzen, Textfelder – nur Anzeige') %}{{ feedback_form }}{% endcall %}{% endif %}
+
+{% if (open_review and not pdf_state.dismissed) or (submission and not submission.bundle_id) or (submission and submission.bundle_id) %}
+{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Zurückstellen, als Rückblick oder Ausblick prüfen' if open_review else 'Zur Korrektur wieder öffnen', open=posted and request.form.get('action') in ('dismiss','to_document')) %}
+  {% if open_review and not pdf_state.dismissed %}
+  {% call action('Zurückstellen', 'Nimmt den Eingang aus der offenen Prüfung. Wieder öffnen ist jederzeit möglich.', 'zurueckstellen') %}<p>Begründe es in der Prüfnotiz unter «Übernehmen».</p><button class="button button--quiet" form="feedback-form" name="action" value="dismiss" formnovalidate>Zurückstellen</button>{% endcall %}
+  {% call action('Als Rückblick/Ausblick prüfen', 'Das Dokument ist kein Feedback, sondern ein Rückblick oder Ausblick.', 'als-dokument') %}<button class="button button--quiet" form="feedback-form" name="action" value="to_document" formnovalidate>Als Rückblick/Ausblick prüfen</button>{% endcall %}
+  {% endif %}
+  {% if submission and not submission.bundle_id %}
+  {% call action('Zur Korrektur wieder öffnen', 'Das Feedback wird bis zur erneuten Bestätigung aus der Sammlung genommen.', 'korrektur') %}<form method="post" action="{{ url_for('main.reopen_feedback',import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><label>Begründung der Korrektur {{ mark(false) }}<textarea name="reason"></textarea></label><button class="button button--quiet">Zur Korrektur wieder öffnen</button></form>{% endcall %}
+  {% elif submission and submission.bundle_id %}
+  <p>Bereits gebündelt. Eine Korrektur der Ablage im Personaldossier musst du mit der zuständigen Stelle abstimmen; das abgelegte Original bleibt unverändert.</p>
+  {% endif %}
+{% endcall %}
+{% endif %}
+
+{% call fold('Verlauf und Details', 'details', 'Ausgelesener Text') %}<details class="more-info"><summary>Ausgelesenen Originaltext anzeigen</summary><pre class="pdf-extracted-text">{{ parsed.text }}</pre></details>{% endcall %}
 {% endblock %}

@@ -1,28 +1,31 @@
 {% extends 'uebung/_layout.html' %}
+{% from '_bausteine.html' import fold %}
 {% block uebung_title %}Übung{% endblock %}
 {% block uebung %}
-<section class="page-head"><h1>Übung für den Bedientest</h1>
-<p class="lead">Diese Übungs-App enthält nur erfundene Personen. Mails gehen nicht hinaus, sie landen im Übungs-Postausgang.</p></section>
+<section class="page-top">
+<div class="page-title"><h1>Übung für den Bedientest</h1></div>
+<p class="uebung-lead">In dieser Übung bedient eine Testperson die App mit erfundenen Personen; Mails gehen nicht hinaus, sie landen im Übungs-Postausgang.
+Die Testperson löst die acht Aufgaben des Aufgabenblatts der Reihe nach, die Moderation beobachtet.
+Zum Beginnen das Aufgabenblatt ausdrucken und der Testperson die App öffnen.</p>
+</section>
 
-<section class="content-section"><h2>Für die Testperson</h2>
-<ul>
-<li><a href="{{ url_for('uebung.assignments') }}">Aufgabenblatt</a> (zum Ausdrucken, eine Seite je Aufgabe)</li>
-<li><a href="{{ url_for('hr.start') }}">Zur App (Heute)</a></li>
+<section class="block"><h2>Für die Testperson</h2>
+<ul class="record-list">
+<li><div class="record-list__main"><a href="{{ url_for('uebung.assignments') }}">Aufgabenblatt</a><p class="detail-text">Zum Ausdrucken, eine Seite je Aufgabe.</p></div></li>
+<li><div class="record-list__main"><a href="{{ url_for('hr.start') }}">Zur App (Heute)</a><p class="detail-text">Hier beginnt die Testperson.</p></div></li>
+<li><div class="record-list__main"><a href="{{ url_for('uebung.sap_file') }}">{{ sap_file.name }} herunterladen</a><p class="detail-text">Die neue Stammdaten-Datei aus SAP für Aufgabe 1. Sie liegt auch im Übungsordner: <code>{{ sap_file }}</code></p></div></li>
 </ul></section>
 
-<section class="content-section"><h2>Datei für Aufgabe 1</h2>
-<p>Die neue Stammdaten-Datei aus SAP liegt im Übungsordner:</p>
-<p><code>{{ sap_file }}</code></p>
-<p><a href="{{ url_for('uebung.sap_file') }}">{{ sap_file.name }} herunterladen</a></p></section>
+<section class="block"><h2>Für die Moderation</h2>
+<ul class="record-list">
+<li><div class="record-list__main"><a href="{{ url_for('uebung.observation') }}">Beobachtungsbogen</a><p class="detail-text">Zum Ausdrucken, ein Block je Aufgabe.</p></div></li>
+<li><div class="record-list__main"><a href="{{ url_for('uebung.outbox') }}">Übungs-Postausgang</a><p class="detail-text">Was die App in der Übung «versendet» hat.</p></div></li>
+<li><div class="record-list__main"><a href="{{ url_for('uebung.progress') }}">Stand der Aufgaben</a><p class="detail-text">Welche Aufgaben erreicht sind. Nicht der Testperson zeigen.</p></div></li>
+</ul></section>
 
-<section class="content-section"><h2>Für die Moderation</h2>
-<ul>
-<li><a href="{{ url_for('uebung.observation') }}">Beobachtungsbogen</a> (zum Ausdrucken)</li>
-<li><a href="{{ url_for('uebung.outbox') }}">Übungs-Postausgang</a>: was «versendet» wurde</li>
-<li><a href="{{ url_for('uebung.progress') }}">Stand der Aufgaben</a> (nicht der Testperson zeigen)</li>
-</ul>
+{% call fold('Verlauf und Details', 'verlauf', 'Übungsordner und Daten des Übungsbestands') %}
 <p>Übungsordner: <code>{{ directory }}</code></p>
 {% if facts %}<p>Durchlauf {{ facts.review_year }}/{{ facts.review_year + 1 }} · Frist Rückblick {{ facts.review_due|datum }} · Frist Ausblick {{ facts.outlook_due|datum }} · Übung gestartet {{ facts.created|zeitpunkt }}</p>{% endif %}
-<p>Jeder Start mit MD-Uebung.bat legt einen neuen Übungsordner mit frischem Bestand an. Frühere Übungsordner bleiben unverändert.</p>
-</section>
+<p class="detail-text">Jeder Start mit MD-Uebung.bat legt einen neuen Übungsordner mit frischem Bestand an. Frühere Übungsordner bleiben unverändert.</p>
+{% endcall %}
 {% endblock %}

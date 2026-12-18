@@ -1,55 +1,118 @@
 {% extends 'base.html' %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, action_link %}
 {% set name = (subject.first_name ~ ' ' ~ subject.last_name)|trim or 'Name nicht hinterlegt' %}
 {% set states = {'open':'Offen','received':'Eingegangen','review':'Prüfung offen','scan_pending':'Scan erforderlich','complete':'Abgeschlossen','waived':'Entfällt','rejected':'Zu entscheiden'} %}
 {% macro part_label(row) %}{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }}{% if row.event_type=='probation_review' or row.event_type=='probation_outlook' %} Probezeit{% elif row.event_type and row.event_type!='annual' %} · {{ event_labels.get(row.event_type,'Weiteres Gespräch') }}{% endif %}{% endmacro %}
 {% macro year(row) %}{{ (row.assigned_period_end or '')[:4] or (row.outlook_year if row.document_kind=='outlook' else row.review_year) or '' }}{% endmacro %}
-{% macro state(row) %}{% if row.word_only and row.required %}Nur Word eingegangen{% else %}{{ states.get(row.status,'Unbekannt') }}{% endif %}{% endmacro %}
+{% macro is_open(row) %}{{ 'yes' if row.required and row.active and row.event_status!='cancelled' and row.status not in ['complete','waived'] else '' }}{% endmacro %}
+{% macro state(row) %}{% if row.word_only and row.required %}Nur Word eingegangen{% elif not row.active or row.event_status=='cancelled' %}Nicht mehr vorgesehen{% elif not row.required %}Entfällt{% else %}{{ states.get(row.status,'Unbekannt') }}{% endif %}{% if is_open(row) and row.due_date %}{% if row.due_date < today %} · <strong>überfällig seit {{ date_label(row.due_date) }}</strong>{% else %} · Frist {{ date_label(row.due_date) }}{% endif %}{% endif %}{% endmacro %}
 {% macro period(row) %}{% if row.part %}{{ date_label(row.part.period_start) }} – {{ date_label(row.part.period_end) }}{% endif %}{% endmacro %}
 {% macro open_link(row, anchor=none) %}{% if row.case_id %}<a href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(_anchor=anchor)) }}">Öffnen</a>{% else %}<a href="{{ url_for('main.dialogs',unassigned='yes') }}">Durchlauf zuordnen</a>{% endif %}{% endmacro %}
-{% macro pager(data, key, anchor, label) %}{% if data.pages>1 %}<nav aria-label="{{ label }}"><p>Seite {{ data.page }} von {{ data.pages }}{% if data.page>1 %} · <a href="{{ here(**{key:data.page-1,'_anchor':anchor}) }}">Zurück</a>{% endif %}{% if data.page<data.pages %} · <a href="{{ here(**{key:data.page+1,'_anchor':anchor}) }}">Weiter</a>{% endif %}</p></nav>{% endif %}{% endmacro %}
-{% block title %}{{ name }} · MD{% endblock %}{% block content %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück</a></nav>
-<section class="page-head"><h1>{{ name }}</h1><p>Personalnummer {{ pn }}</p>
-<ul>{% for a in assignments %}<li>{{ a.org_unit or 'OE offen' }}{% if a.position %} · {{ a.position }}{% endif %}{% for c in contexts.get(a.id,[]) %} · vorgesetzt: {% if c.manager_person_number %}<a href="{{ url_for('hr.person',pn=c.manager_person_number) }}">{{ c.manager_name }}</a>{% else %}Zuordnung offen{% endif %}{% endfor %}{% if not a.active %} · beendet{% endif %}</li>{% endfor %}</ul></section>
-
-<section class="content-section" aria-labelledby="rueckblicke"><h2 id="rueckblicke">Rückblicke und Ausblicke</h2>
-<details><summary>Filter</summary><form method="get" class="form-grid form-grid--three">
-{% if request.args.get('back') and back != url_for('hr.people') %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-<label>Jahr<input name="year" type="number" min="1900" max="2200" value="{{ own_filters.year or '' }}" placeholder="Alle"></label>
-<label>Ansicht<select name="state">{% for value,label in [('all','Alle'),('open','Offene')] %}<option value="{{ value }}"{% if own_filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-<button class="button">Anzeigen</button></form></details>
-<div class="table-wrap"><table><thead><tr><th>Jahr</th><th>Rückblick oder Ausblick</th><th>Zeitraum</th><th>Zuständig</th><th>Stand</th><th>Frist</th><th>Aktion</th></tr></thead><tbody>
-{% for row in own.rows %}<tr><td>{{ year(row) }}</td><td>{{ part_label(row) }}</td><td>{{ period(row) }}</td>
+{% macro pager(data, key, anchor, label) %}{% if data.pages>1 %}<nav aria-label="{{ label }}"><p class="detail-text">Seite {{ data.page }} von {{ data.pages }}{% if data.page>1 %} · <a href="{{ here(**{key:data.page-1,'_anchor':anchor}) }}">Zurück</a>{% endif %}{% if data.page<data.pages %} · <a href="{{ here(**{key:data.page+1,'_anchor':anchor}) }}">Weiter</a>{% endif %}</p></nav>{% endif %}{% endmacro %}
+{% macro own_rows(rows) %}
+<div class="table-wrap"><table><thead><tr><th>Rückblick oder Ausblick</th><th>Zuständig</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
+{% for row in rows %}<tr><td><strong>{{ part_label(row) }} {{ year(row) }}</strong>{% if row.part %}<br><span class="detail-text">{{ period(row) }}</span>{% endif %}</td>
 <td>{% set manager = row.part.manager_pn if row.part else row.manager_pn %}{% if manager %}<a href="{{ url_for('hr.person',pn=manager) }}">{{ row.part.manager_name if row.part else row.responsible_name }}</a>{% endif %}</td>
-<td>{{ state(row) }}</td><td>{{ date_label(row.due_date) if row.due_date }}</td>
-<td>{{ open_link(row) }}{% if (row.case_id,row.document_kind) in with_documents %} · <a class="muted" href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(),_anchor='dokumente') }}">Dokumente</a>{% endif %}{% if row.case_id and row.status=='open' and row.required and row.active and row.event_status!='cancelled' %} · <a class="muted" href="{{ url_for('main.person_word_correction',cycle_id=row.cycle_id,case_id=row.case_id,kind='probation' if row.event_type=='probation_review' and row.document_kind=='review' else row.document_kind,back=here()) }}">Unterlagen neu erstellen</a>{% endif %}</td></tr>
-{% else %}<tr><td colspan="7">Keine Rückblicke und Ausblicke.</td></tr>{% endfor %}
+<td>{{ state(row) }}</td>
+<td>{{ open_link(row) }}{% if (row.case_id,row.document_kind) in with_documents %} · <a href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(),_anchor='dokumente') }}">Dokumente</a>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-{{ pager(own,'page','rueckblicke','Seiten der Rückblicke und Ausblicke') }}
-{% if newest %}<p>Weitere Aktionen:
-{% if outlook %}<a href="{{ url_for('parts.additional',case_id=outlook.case_id,type='probation_review',back=here()) }}">Rückblick Probezeit erfassen</a>
- · <a href="{{ url_for('probation_requests.index',case_id=outlook.case_id,back=here()) }}">Probezeit-Unterlagen auf Anfrage</a>
-{% else %}<a href="{{ url_for('parts.additional',case_id=newest.case_id,back=here()) }}">Zusätzliches Gespräch erfassen</a>{% endif %}</p>{% endif %}
+{% endmacro %}
+{% macro team_table(rows) %}
+<div class="table-wrap"><table><thead><tr><th>Person</th><th>Rückblick oder Ausblick</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
+{% for row in rows %}<tr><td><a href="{{ url_for('hr.person',pn=row.employee_pn) }}">{{ row.first_name }} {{ row.last_name }}</a></td><td>{{ part_label(row) }} {{ year(row) }}{% if row.part %}<br><span class="detail-text">{{ period(row) }}</span>{% endif %}</td>
+<td>{{ state(row) }}</td><td>{{ open_link(row,'team') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endmacro %}
+
+{# The current assignment: the first active one, else the first one. #}
+{% set active_assignments = assignments|selectattr('active')|list %}
+{% set main = active_assignments[0] if active_assignments else (assignments[0] if assignments else none) %}
+{% set others = assignments|reject('equalto',main)|list %}
+{% macro managers(a) %}{% for c in contexts.get(a.id,[]) %}{% if not loop.first %}, {% endif %}{% if c.manager_person_number %}<a href="{{ url_for('hr.person',pn=c.manager_person_number) }}">{{ c.manager_name }}</a>{% else %}Zuordnung offen{% endif %}{% endfor %}{% endmacro %}
+{% set own_open = own.rows|selectattr('required')|selectattr('active')|rejectattr('event_status','equalto','cancelled')|rejectattr('status','in',['complete','waived'])|list %}
+{% set own_done = own.rows|reject('in',own_open)|list %}
+
+{% block title %}{{ name }} · MD{% endblock %}{% block content %}
+<nav class="breadcrumb"><a href="{{ back }}">Zurück</a><span>/</span><span>Akte</span></nav>
+
+<section class="page-top">
+  <div class="page-title"><h1>{{ name }}</h1>
+  {% if main %}
+    {% if not active_assignments %}{{ state_tag('Ausgetreten' ~ (' am ' ~ date_label(main.exit_date) if main.exit_date else ''),'muted') }}
+    {% elif main.exit_date and main.exit_date >= today %}{{ state_tag('Aktiv · Austritt am ' ~ date_label(main.exit_date),'warning') }}
+    {% elif main.exit_date %}{{ state_tag('Ausgetreten am ' ~ date_label(main.exit_date),'muted') }}
+    {% elif main.probation_end and main.probation_end >= today %}{{ state_tag('In Probezeit bis ' ~ date_label(main.probation_end),'open') }}
+    {% else %}{{ state_tag('Aktiv','done') }}{% endif %}
+  {% endif %}</div>
+  {% set manager_value %}{% if main and contexts.get(main.id) %}{{ managers(main) }}{% endif %}{% endset %}
+  {{ key_facts([('Personalnummer', pn), ('OE', main.org_unit or 'OE offen' if main else ''), ('Funktion', main.position if main else ''), ('Vorgesetzt', manager_value)]) }}
+  {% for a in others if a.active %}<p class="detail-text">Weitere Anstellung: {{ a.org_unit or 'OE offen' }}{% if a.position %} · {{ a.position }}{% endif %}{% if contexts.get(a.id) %} · vorgesetzt: {{ managers(a) }}{% endif %}</p>{% endfor %}
 </section>
 
-{% if team_rows %}<section class="content-section" aria-labelledby="team"><h2 id="team">Team</h2>
+{# «Zu tun»: only what HR has to do for this person. Waiting for a manager is no task. #}
+{% set open_returns = returns|rejectattr('complete')|rejectattr('waiting')|list %}
+{% set checks = own_open|selectattr('status','in',['review','rejected'])|list + own_open|selectattr('word_only')|rejectattr('status','in',['review','rejected'])|list %}
+{% if open_returns or checks %}
+{% call todo() %}
+  {% for row in open_returns %}<div class="todo__item"><h3>{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }} vom {{ date_label(row.received_at) }} bearbeiten</h3>
+    <p>{{ row.next_action }} <a href="{{ url_for('return_work.detail',document_id=row.id,back=here()) }}">Eingang öffnen</a></p></div>{% endfor %}
+  {% for row in checks %}<div class="todo__item"><h3>{{ part_label(row) }} {{ year(row) }}: {{ 'nur Word eingegangen' if row.word_only and row.status not in ['review','rejected'] else states.get(row.status) }}</h3>
+    <p>{{ 'Fordere das PDF nach.' if row.word_only and row.status not in ['review','rejected'] else 'Prüfe das eingegangene Dokument.' }} {{ open_link(row) }}</p></div>{% endfor %}
+{% endcall %}
+{% elif own_open %}
+{{ nothing_to_do('Gewartet wird auf ' ~ (own_open|length) ~ (' offenen Rückblick oder Ausblick' if own_open|length==1 else ' offene Rückblicke und Ausblicke') ~ ' der Führungskraft.') }}
+{% else %}
+{{ nothing_to_do('Für diese Person ist nichts offen.') }}
+{% endif %}
+
+<section class="block" aria-labelledby="rueckblicke"><h2 id="rueckblicke">Rückblicke und Ausblicke</h2>
+{% if own.total or own_filters.year or own_filters.state=='open' %}<form method="get" class="compact-filter" aria-label="Rückblicke und Ausblicke filtern">
+{% if request.args.get('back') and back != url_for('hr.people') %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+<div><label for="f-year">Jahr</label><input id="f-year" name="year" type="number" min="1900" max="2200" value="{{ own_filters.year or '' }}" placeholder="Alle"></div>
+<div><label for="f-state">Ansicht</label><select id="f-state" name="state">{% for value,label in [('all','Alle'),('open','Offene')] %}<option value="{{ value }}"{% if own_filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<button class="button button--small">Anzeigen</button></form>{% endif %}
+{% if own_open %}{{ own_rows(own_open) }}{% else %}<p>{{ 'Keine offenen Rückblicke und Ausblicke.' if own_done else 'Keine Rückblicke und Ausblicke.' }}</p>{% endif %}
+{% if own_done %}<details class="more-info" id="erledigte"><summary>{{ own_done|length }} {{ 'erledigten' if own_done|length==1 else 'erledigte' }} anzeigen</summary>{{ own_rows(own_done) }}</details>{% endif %}
+{{ pager(own,'page','rueckblicke','Seiten der Rückblicke und Ausblicke') }}
+</section>
+
+{% if team_rows %}
+{% set team_open = team_rows.rows|selectattr('required')|selectattr('active')|rejectattr('event_status','equalto','cancelled')|rejectattr('status','in',['complete','waived'])|list %}
+{% set team_done = team_rows.rows|reject('in',team_open)|list %}
+<section class="block" aria-labelledby="team"><h2 id="team">Team</h2>
 <p>{{ team.people }} {{ 'Person' if team.people==1 else 'Personen' }} · {{ team.open }} offene Rückblicke und Ausblicke{% if team.feedback %} · <a href="{{ url_for('main.feedback_collection',cycle_id=team.feedback,manager_pn=pn) }}">Feedbacks</a>{% endif %}</p>
-<div class="table-wrap"><table><thead><tr><th>Person</th><th>Jahr</th><th>Rückblick oder Ausblick</th><th>Zeitraum</th><th>Stand</th><th>Frist</th><th>Aktion</th></tr></thead><tbody>
-{% for row in team_rows.rows %}<tr><td><a href="{{ url_for('hr.person',pn=row.employee_pn) }}">{{ row.first_name }} {{ row.last_name }}</a></td><td>{{ year(row) }}</td><td>{{ part_label(row) }}</td><td>{{ period(row) }}</td>
-<td>{{ state(row) }}</td><td>{{ date_label(row.due_date) if row.due_date }}</td><td>{{ open_link(row,'team') }}</td></tr>{% endfor %}
-</tbody></table></div>
+{% if team_open %}{{ team_table(team_open) }}{% endif %}
+{% if team_done %}<details class="more-info"><summary>{{ team_done|length }} {{ 'erledigten' if team_done|length==1 else 'erledigte' }} anzeigen</summary>{{ team_table(team_done) }}</details>{% endif %}
 {{ pager(team_rows,'team_page','team','Seiten des Teams') }}
 </section>{% endif %}
 
-{% if returns %}<section class="content-section" aria-labelledby="eingaenge"><h2 id="eingaenge">Eingänge</h2>
-<div class="table-wrap"><table><thead><tr><th>Datum</th><th>Art</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
-{% for row in returns %}<tr><td>{{ date_label(row.received_at) }}</td><td>{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }}</td><td>{{ row.next_action }}</td>
-<td><a href="{{ url_for('return_work.detail',document_id=row.id,back=here()) }}">Öffnen</a></td></tr>{% endfor %}
-</tbody></table></div></section>{% endif %}
+{% set recreate = own_open|selectattr('case_id')|selectattr('status','equalto','open')|list %}
+{% call fold('Weitere Aktionen','weitere-aktionen','Unterlagen neu erstellen, zusätzliches Gespräch, Probezeit') %}
+  {% if recreate %}{% call action('Unterlagen neu erstellen','Neue Word-Unterlagen für einen offenen Rückblick oder Ausblick, zum Beispiel nach einer Korrektur.','neu-erstellen') %}
+    <ul class="record-list">{% for row in recreate %}<li><div class="record-list__main">{{ part_label(row) }} {{ year(row) }}{% if row.part %} <span class="detail-text">· {{ row.part.manager_name }}</span>{% endif %}</div>
+    <div class="record-list__links"><a href="{{ url_for('main.person_word_correction',cycle_id=row.cycle_id,case_id=row.case_id,kind='probation' if row.event_type=='probation_review' and row.document_kind=='review' else row.document_kind,back=here()) }}">Unterlagen neu erstellen</a></div></li>{% endfor %}</ul>
+  {% endcall %}{% endif %}
+  {% if newest %}
+  {% if outlook %}{{ action_link('Rückblick Probezeit erfassen','Legt zusätzlich einen Rückblick über die Probezeit an.',url_for('parts.additional',case_id=outlook.case_id,type='probation_review',back=here())) }}
+  {{ action_link('Probezeit-Unterlagen auf Anfrage','Unterlagen für die Probezeit vorbereiten, wenn die Führungskraft sie anfragt.',url_for('probation_requests.index',case_id=outlook.case_id,back=here())) }}
+  {% else %}{{ action_link('Zusätzliches Gespräch erfassen','Es braucht ein zusätzliches oder unterjähriges Gespräch.',url_for('parts.additional',case_id=newest.case_id,back=here())) }}{% endif %}
+  {% endif %}
+  {% if not recreate and not newest %}<p class="detail-text">Für diese Person gibt es keinen offenen Rückblick oder Ausblick, von dem eine Aktion ausgehen kann.</p>{% endif %}
+{% endcall %}
 
-<section class="content-section" aria-labelledby="verlauf"><h2 id="verlauf">Verlauf</h2>
-{% if history is none %}<p><a href="{{ here(verlauf=1,_anchor='verlauf') }}">Verlauf anzeigen</a></p>
-{% else %}<ul>{% for entry in history.rows %}<li>{{ date_label(entry.at) }} · {{ entry.text }}{% if entry.account %} <span class="muted">({{ entry.account }})</span>{% endif %}</li>{% else %}<li>Noch nichts erfasst.</li>{% endfor %}</ul>
-{% if history.more %}<p><a href="{{ here(verlauf=history.page+1,_anchor='verlauf') }}">Ältere</a></p>{% endif %}{% endif %}
-</section>
+{% call fold('Verlauf und Details','verlauf','Anstellungen, Eingänge, Verlauf', open=history is not none) %}
+  <h3>Anstellungen</h3>
+  {% if assignments %}<ul class="record-list">{% for a in assignments %}<li><div class="record-list__main">{{ a.org_unit or 'OE offen' }}{% if a.position %} · {{ a.position }}{% endif %}{% if contexts.get(a.id) %} · vorgesetzt: {{ managers(a) }}{% endif %}{% if not a.active %} · beendet{% endif %}
+    <br><span class="detail-text">Anstellung {{ a.assignment_number }}{% if a.entry_date %} · Eintritt {{ date_label(a.entry_date) }}{% endif %}{% if a.probation_end %} · Ende Probezeit {{ date_label(a.probation_end) }}{% endif %}{% if a.exit_date %} · Austritt {{ date_label(a.exit_date) }}{% endif %}</span></div></li>{% endfor %}</ul>
+  {% else %}<p>Keine Anstellung im Personalbestand.</p>{% endif %}
+  {% if returns %}<h3 id="eingaenge">Eingänge</h3>
+  <div class="table-wrap"><table><thead><tr><th>Datum</th><th>Art</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
+  {% for row in returns %}<tr><td>{{ date_label(row.received_at) }}</td><td>{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }}</td><td>{{ row.next_action }}</td>
+  <td><a href="{{ url_for('return_work.detail',document_id=row.id,back=here()) }}">Öffnen</a></td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+  <h3>Verlauf</h3>
+  {% if history is none %}<p><a href="{{ here(verlauf=1,_anchor='verlauf') }}">Verlauf anzeigen</a></p>
+  {% else %}<ul>{% for entry in history.rows %}<li>{{ date_label(entry.at) }} · {{ entry.text }}{% if entry.account %} <span class="muted">({{ entry.account }})</span>{% endif %}</li>{% else %}<li>Noch nichts erfasst.</li>{% endfor %}</ul>
+  {% if history.more %}<p><a href="{{ here(verlauf=history.page+1,_anchor='verlauf') }}">Ältere</a></p>{% endif %}{% endif %}
+{% endcall %}
 {% endblock %}

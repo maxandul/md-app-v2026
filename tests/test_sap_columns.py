@@ -66,7 +66,7 @@ class SapColumnsTest(unittest.TestCase):
         batch = self.preview(frame)
         row = self.row(batch)
         index = self.client.get('/stammdaten/abgleich', query_string={'batch_id': batch})
-        self.assertIn('Der Export ist unvollständig', index.text)
+        self.assertIn('Die Stammdaten-Datei ist unvollständig', index.text)
         self.assertIn('Anredeschlüssel', index.text)
         # Without the one confirmation of the file nothing is taken over.
         self.assertEqual(sap.apply_clear(self.db, batch).outcome, 'stopped')

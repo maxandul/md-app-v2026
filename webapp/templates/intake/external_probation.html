@@ -1,8 +1,11 @@
 {% extends 'base.html' %}
+{% from '_bausteine.html' import state_tag, key_facts, nothing_to_do, fold %}
 {% block title %}Probezeit weitergegeben · MD-Verwaltung{% endblock %}
 {% block content %}
-<section class="content-card"><h1>Probezeiteingang ans HR-Postfach übergeben</h1>
-<p>{{ item.original_filename }}: Die Postfachbetreuung übernimmt die Klärung, eine allfällige Nachforderung und die weitere Ablage im Personaldossier. Die Bearbeitung dieses Eingangs in der MD-App ist abgeschlossen.</p>
-<p>Diesem Formular wurde kein Gespräch zugeordnet. Die App hat keine Ablage im Personaldossier veranlasst.</p>
-<p><a href="{{ url_for('main.word_pdf_original',import_id=item.id) }}">Original öffnen</a> · <a href="{{ url_for('main.returns_overview',tab='mail') }}">Zum Postfachverlauf</a></p></section>
+<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Eingänge</a><span aria-hidden="true">/</span><span>Probezeit weitergegeben</span></nav>
+<section class="page-top"><div class="page-title"><h1>Probezeiteingang ans HR-Postfach übergeben</h1>{{ state_tag('In der MD-App abgeschlossen','done') }}</div>
+{{ key_facts([('Datei', item.original_filename)]) }}
+<p class="button-row"><a href="{{ url_for('main.word_pdf_original',import_id=item.id) }}">Original öffnen</a><a href="{{ url_for('main.returns_overview',tab='mail') }}">Zum Postfach</a></p></section>
+{{ nothing_to_do('Die Bearbeitung dieses Eingangs in der MD-App ist abgeschlossen. Die Postfachbetreuung übernimmt Klärung, allfällige Nachforderung und Ablage im Personaldossier.') }}
+{% call fold('Verlauf und Details', 'details') %}<p class="detail-text">Diesem Formular wurde kein Gespräch zugeordnet. Die App hat keine Ablage im Personaldossier veranlasst.</p>{% endcall %}
 {% endblock %}

@@ -1,6 +1,19 @@
 {% extends 'base.html' %}
 {% block title %}Auswertung und Export · MD{% endblock %}
-{% block content %}
-<section class="page-head"><h1>Auswertung und Export</h1></section>
-<section class="task-group">{% for endpoint,label in [('main.sap_exports','SAP-Datei'),('year_end.feedback','Feedbacks'),('hr.handoffs','Ablage im Personaldossier'),('main.analytics','Auswertungen'),('main.hr_clarifications','HR-Klärungen')] %}<a href="{{ url_for(endpoint) }}">{{ label }}</a>{% endfor %}</section>
+{% block content %}{% from '_bausteine.html' import state_tag %}
+<section class="page-head page-head--compact"><h1>Auswertung und Export</h1><p class="lead">Was du aus den Gesprächen weitergibst, ablegst oder auswertest.</p></section>
+{% set entries = [
+  ('main.sap_exports','SAP-Datei erstellen','Datei mit den Gesamtbeurteilungen für den Massenupload in SAP.',
+     (counts.sap ~ (' Rückblick bereit' if counts.sap==1 else ' Rückblicke bereit') ~ (' (Durchlauf ' ~ cycle.review_year ~ ')' if cycle else '')) if counts.sap else ''),
+  ('year_end.feedback','Feedbacks','Feedbacks an Führungskräfte bündeln und im Personaldossier ablegen.',
+     (counts.feedback ~ (' Führungskraft mit Feedbacks zum Bündeln' if counts.feedback==1 else ' Führungskräfte mit Feedbacks zum Bündeln')) if counts.feedback else ''),
+  ('hr.handoffs','Ablage im Personaldossier','Welche Dokumente im Personaldossier-Ausgang liegen und wo die Ablage noch offen ist.',
+     (counts.handoffs ~ (' Ablage offen' if counts.handoffs==1 else ' Ablagen offen')) if counts.handoffs else ''),
+  ('main.analytics','Auswertungen','Zahlen zu Gesprächen, Beurteilungen und Wünschen, auch als CSV.',''),
+  ('main.hr_clarifications','HR-Klärungen','Laufbahnwünsche und Gesprächswünsche, bei denen HR Kontakt aufnimmt.',''),
+] %}
+<ul class="record-list record-list--entries">
+{% for endpoint,label,text,count in entries %}<li><div class="record-list__main"><a href="{{ url_for(endpoint) }}"><strong>{{ label }}</strong></a><br><span class="detail-text">{{ text }}</span></div>
+<div class="record-list__links">{% if count %}{{ state_tag(count) }}{% endif %}</div></li>{% endfor %}
+</ul>
 {% endblock %}

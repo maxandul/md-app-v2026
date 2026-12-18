@@ -6,10 +6,10 @@
 .uebung-line { border-bottom: 1px solid #999; min-height: 1.8rem; margin: .4rem 0 .8rem; }
 .uebung-box { border: 1px solid #999; min-height: 4.5rem; margin: .3rem 0 .8rem; }
 .uebung-choices span { display: inline-block; margin-right: 1.5rem; }
-.uebung-state--reached { color: #1a7f37; font-weight: 650; }
-.uebung-state--open { color: #b42318; font-weight: 650; }
 .uebung-text { white-space: pre-wrap; }
 .uebung-head td { padding: .3rem 1rem .3rem 0; }
+.uebung-lead { max-width: 80ch; font-size: 17px; line-height: 1.55; }
+.uebung-tasks .more-info { margin: 4px 0 0; }
 @media print {
   @page { size: A4; margin: 16mm; }
   .practice-band, .skip-link, .messages, .page-chapters, .uebung-screen-only { display: none !important; }

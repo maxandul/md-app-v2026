@@ -412,7 +412,7 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
     def stand(self):
         page = self.browser.open('/uebung/stand')
         return {int(number): state for number, state in
-                re.findall(r'Aufgabe (\d) · [^·<]+ ·\s*<span[^>]*>(erreicht|offen|mündlich)</span>', page.html)}
+                re.findall(r'id="aufgabe-(\d)">.*?class="state-tag[^"]*">(erreicht|offen|mündlich)</span>', page.html, re.S)}
 
     def test_all_eight_tasks_through_the_real_pages(self):
         b = self.browser
@@ -454,7 +454,7 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         b.step = '3 Posteingang'
         b.click('Eingänge')
         b.click('Postfach 0 offen')
-        b.submit('Outlook-Postfach jetzt prüfen')
+        b.submit('Postfach jetzt lesen')
         b.expect(any('Postfach gelesen: 10 Mails.' in message for message in b.page.messages),
                  'all ten mails are read')
         b.click('Dokumente prüfen 2 offen')
@@ -495,8 +495,8 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         page = b.open('/suche?q=Mira+Steiner')
         b.expect(page.path == f'/mitarbeitende/{bestand.MIRA.pn}', 'the search opens the file of Mira Steiner')
         text = b.text()
-        b.expect('Ausblick 01.01.2027 – 31.12.2027 Luca Winter Offen' in text, 'outlook open with Luca Winter')
-        b.expect('Rückblick 01.01.2026 – 31.12.2026 Luca Winter Abgeschlossen' in text, 'review received')
+        b.expect('Ausblick 2027 01.01.2027 – 31.12.2027 Luca Winter Offen' in text, 'outlook open with Luca Winter')
+        b.expect('Rückblick 2026 01.01.2026 – 31.12.2026 Luca Winter Abgeschlossen' in text, 'review received (folded under the finished ones)')
         answer = b.open('/uebung/stand') and b.text()
         b.expect('Ausblick: offen, zuständig Luca Winter' in answer, 'the state shows the right answer')
 

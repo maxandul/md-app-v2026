@@ -1,6 +1,6 @@
-<details class="content-card"><summary>Absender, Postfach und Personaldossier-Ausgang</summary>
-<dl><dt>Absenderadresse von HR</dt><dd>{{ config.HR_MAILBOX_EMAIL or 'Nicht hinterlegt' }}</dd><dt>Postfach in Outlook</dt><dd>{{ config.OUTLOOK_MAILBOX_NAME or 'Nicht hinterlegt' }}</dd>
-<dt>Outlook-Ordner für erledigte Mails</dt><dd>{{ config.OUTLOOK_TARGET_FOLDER }}</dd>
-<dt>Personaldossier-Ausgang</dt><dd><code>{{ config.DOSSIER_HANDOFF_ROOT }}</code></dd></dl>
+<details class="more-info" id="einrichtung-kurz"><summary>Absender, Postfach und Personaldossier-Ausgang</summary><div class="more-info__body">
+<dl class="key-facts"><div><dt>Absenderadresse von HR</dt><dd>{{ config.HR_MAILBOX_EMAIL or 'Nicht hinterlegt' }}</dd></div><div><dt>Postfach in Outlook</dt><dd>{{ config.OUTLOOK_MAILBOX_NAME or 'Nicht hinterlegt' }}</dd></div>
+<div><dt>Outlook-Ordner für erledigte Mails</dt><dd>{{ config.OUTLOOK_TARGET_FOLDER }}</dd></div>
+<div><dt>Personaldossier-Ausgang</dt><dd><code>{{ config.DOSSIER_HANDOFF_ROOT }}</code></dd></div></dl>
 <p>Ändern unter <a href="{{ url_for('main.setup_guide', _anchor='absender') }}">Einrichtung</a>; Änderungen gelten sofort.</p>
-<p>Word-Unterlagen werden auf dem Server gespeichert und von dort an Outlook übergeben. ZIP-Dateien gehören nicht in den Personaldossier-Ausgang; dort legt die App Rücklauf-PDFs nach Prüfung und Freigabe ab.</p></details>
+<p class="detail-text">In den Personaldossier-Ausgang legt die App nur geprüfte und übernommene Rücklauf-PDFs, keine ZIP-Dateien.</p></div></details>

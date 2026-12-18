@@ -1,51 +1,52 @@
-<section class="content-card" aria-labelledby="scan-title" id="scan-texte" {% if scan %}data-mail-scan="{{ scan.id }}"{% endif %}>
-  <h2 id="scan-title">Mailtexte dieses Scans</h2>
-  <p>Offen stehen nur Mails mit einer Bitte, einer Frage oder einem offenen Schritt. Über Antworten oder Friständerungen entscheidest du selbst. Verarbeitete Mails ohne Entscheid sind darunter eingeklappt.</p>
-  {% if scans %}
-  <form method="get" class="compact-filter" action="{{ url_for('main.returns_overview') }}#scan-texte">
-    <input type="hidden" name="tab" value="mail">
-    {% if request.args.get('mail_before') %}<input type="hidden" name="mail_before" value="{{ request.args.get('mail_before') }}">{% endif %}
-    <label>Scanlauf auswählen<select name="mail_scan">{% for item in scans %}<option value="{{ item.id }}"{% if scan and item.id==scan.id %} selected{% endif %}>{{ date_label(item.started_at,true) }} · Scan {{ item.id }}{{ ' · unterbrochen' if not item.finished_at else '' }}</option>{% endfor %}</select></label>
-    <button class="button">Anzeigen</button>
-  </form>
-  <p><a href="{{ url_for('main.returns_overview',tab='mail') }}#scan-texte">Neuester Scan</a>{% if scans|length==50 %} · <a href="{{ url_for('main.returns_overview',tab='mail',mail_before=scans[-1].id) }}#scan-texte">Ältere Scanläufe</a>{% endif %} · <a data-resume-reading hidden>Lesen fortsetzen</a></p>
-  {% endif %}
+{# Mails of one pass through the mailbox («Durchgang»); the word «Scan» is kept for scanned paper. #}
+<section class="block" aria-labelledby="scan-title" id="scan-texte" {% if scan %}data-mail-scan="{{ scan.id }}"{% endif %}>
+  <h2 id="scan-title">Mails dieses Durchgangs{% if scan %} <span class="fold__hint">Postfach gelesen am {{ date_label(scan.started_at,true) }}</span>{% endif %}</h2>
   {% if scan %}
-    <h3>Scan {{ scan.id }} · {{ date_label(scan.started_at,true) }}</h3>
-    {% if not scan.finished_at %}<p class="message message--warning">Dieser Scan hat noch keinen protokollierten Abschluss. Bereits gesicherte Eingänge stehen unten.</p>{% endif %}
+    {% if not scan.finished_at %}<p class="message message--warning">Dieser Durchgang ist nicht abgeschlossen (läuft noch oder wurde unterbrochen). Bereits gesicherte Eingänge stehen unten.</p>{% endif %}
     {% if scan.error_message %}<p class="message message--error">{{ scan.error_message }}</p>{% endif %}
-    {% if scan.result %}
-      <details><summary>Zahlen dieses Scans</summary><p>{{ scan.result.get('read',0) }} Nachrichten gelesen · {{ scan.result.get('stored',0) }} neue Anhänge gesichert · {{ scan.result.get('moved',0) }} Mails verschoben · {{ scan.result.get('review',0) }} Mails zu entscheiden oder weiterzugeben · {{ scan.result.get('ignored',0) }} ignoriert · {{ scan.result.get('duplicates',0) }} bereits bekannt.</p></details>
-      {% for error in scan.result.get('errors',[]) %}<p class="message message--error">{{ error }}</p>{% endfor %}
-    {% endif %}
-    {% if not scan_total %}<p>In diesem Scan wurden keine neuen MD-Nachrichten aufgenommen. Bereits bekannte Nachrichten stehen im Postfachverlauf.</p>
-    {% elif not scan_open_total %}<p class="empty-state empty-state--success">{{ scan_processed_total }} {{ 'Mail' if scan_processed_total==1 else 'Mails' }} verarbeitet, nichts zu entscheiden.</p>
-    {% else %}<p><strong>{{ scan_open_total }} {{ 'Mail' if scan_open_total==1 else 'Mails' }} zum Lesen oder Entscheiden</strong>{% if scan_processed_total %} · {{ scan_processed_total }} verarbeitet, nichts zu entscheiden{% endif %}.{% if scan_pages>1 %} Seite {{ scan_page }} von {{ scan_pages }}.{% endif %}</p>{% endif %}
+    {% if scan.result %}{% for error in scan.result.get('errors',[]) %}<p class="message message--error">{{ error }}</p>{% endfor %}{% endif %}
+    {% if not scan_total %}<p class="todo todo--none"><strong>Nichts zu lesen.</strong> <span>In diesem Durchgang kamen keine neuen MD-Mails dazu.</span></p>
+    {% elif not scan_open_total %}<p class="todo todo--none"><strong>Nichts zu lesen.</strong> <span>{{ scan_processed_total }} {{ 'Mail' if scan_processed_total==1 else 'Mails' }} verarbeitet, nichts zu entscheiden.</span></p>
+    {% else %}<p><strong>{{ scan_open_total }} {{ 'Mail' if scan_open_total==1 else 'Mails' }} zum Lesen oder Entscheiden</strong>{% if scan_processed_total %} · {{ scan_processed_total }} verarbeitet, nichts zu entscheiden{% endif %}.{% if scan_pages>1 %} Seite {{ scan_page }} von {{ scan_pages }}.{% endif %}</p>
+    <p class="detail-text">Offen stehen nur Mails mit einer Bitte, einer Frage oder einem offenen Schritt. Über Antworten oder Friständerungen entscheidest du selbst.</p>{% endif %}
     {% set processed = scan_messages|rejectattr('needs_reading')|list %}
     {% for message in scan_messages if message.needs_reading %}
-      <article class="content-card" id="mail-text-{{ message.id }}">
+      <article class="mail-read" id="mail-text-{{ message.id }}">
         <h3>{{ message.subject or 'Ohne Betreff' }}</h3>
-        <p>{{ message.sender_email }} · {{ date_label(message.received_at,true) }}<br>Original in Outlook: {{ message.original_location }} · {{ message.status_label }}</p>
+        <p>{{ message.sender_email }} · {{ date_label(message.received_at,true) }}<br><span class="detail-text">Original in Outlook: {{ message.original_location }} · {{ message.status_label }}</span></p>
         {% include 'intake/_forward.html' %}
         {% include 'intake/_scan_text.html' %}
         <button type="button" class="button button--small" data-read-through="{{ message.id }}" hidden>Bis hier gelesen</button>
       </article>
     {% endfor %}
     {% if processed %}
-    <details id="verarbeitete-mails"><summary>{{ processed|length }} verarbeitete {{ 'Mail' if processed|length==1 else 'Mails' }} anzeigen{% if scan_pages>1 %} (diese Seite){% endif %}</summary>
-      <p class="muted">Diese Mails sind verarbeitet und in Outlook abgelegt. Ihr Text enthält keine erkennbare Bitte oder Frage.</p>
+    <details class="more-info" id="verarbeitete-mails"><summary>{{ processed|length }} verarbeitete {{ 'Mail' if processed|length==1 else 'Mails' }} anzeigen{% if scan_pages>1 %} (diese Seite){% endif %}</summary><div class="more-info__body">
+      <p class="detail-text">Diese Mails sind verarbeitet und in Outlook abgelegt. Ihr Text enthält keine erkennbare Bitte oder Frage.</p>
       {% for message in processed %}
       <div class="mail-attachment" id="mail-text-{{ message.id }}">
-        <p><strong>{{ message.subject or 'Ohne Betreff' }}</strong><br>{{ message.sender_email }} · {{ date_label(message.received_at,true) }} · {{ message.status_label }}<br>Original in Outlook: {{ message.original_location }}</p>
+        <p><strong>{{ message.subject or 'Ohne Betreff' }}</strong><br>{{ message.sender_email }} · {{ date_label(message.received_at,true) }} · {{ message.status_label }}<br><span class="detail-text">Original in Outlook: {{ message.original_location }}</span></p>
         {% include 'intake/_forward.html' %}
         {% include 'intake/_scan_text.html' %}
       </div>
       {% endfor %}
-    </details>
+    </div></details>
     {% endif %}
-    <nav aria-label="Seiten der Mailtexte">
-      {% if scan_page>1 %}<a class="button" href="{{ url_for('main.returns_overview',tab='mail',mail_scan=scan.id,mail_text_page=scan_page-1,mail_before=request.args.get('mail_before','')) }}#scan-texte">Vorherige Texte</a>{% endif %}
-      {% if scan_page<scan_pages %}<a class="button" href="{{ url_for('main.returns_overview',tab='mail',mail_scan=scan.id,mail_text_page=scan_page+1,mail_before=request.args.get('mail_before','')) }}#scan-texte">Weitere Texte</a>{% endif %}
+    <nav aria-label="Seiten der Mailtexte" class="button-row">
+      {% if scan_page>1 %}<a href="{{ url_for('main.returns_overview',tab='mail',mail_scan=scan.id,mail_text_page=scan_page-1,mail_before=request.args.get('mail_before','')) }}#scan-texte">Vorherige Mails</a>{% endif %}
+      {% if scan_page<scan_pages %}<a href="{{ url_for('main.returns_overview',tab='mail',mail_scan=scan.id,mail_text_page=scan_page+1,mail_before=request.args.get('mail_before','')) }}#scan-texte">Weitere Mails</a>{% endif %}
+      <a data-resume-reading hidden>Lesen fortsetzen</a>
     </nav>
-  {% else %}<p>Noch kein Scan protokolliert. Starte oben die Postfachprüfung.</p>{% endif %}
+    {% if scan.result %}<details class="more-info"><summary>Zahlen dieses Durchgangs</summary><div class="more-info__body"><p>{{ scan.result.get('read',0) }} Nachrichten gelesen · {{ scan.result.get('stored',0) }} neue Anhänge gesichert · {{ scan.result.get('moved',0) }} Mails verschoben · {{ scan.result.get('review',0) }} Mails zu entscheiden oder weiterzugeben · {{ scan.result.get('ignored',0) }} ignoriert · {{ scan.result.get('duplicates',0) }} bereits bekannt.</p></div></details>{% endif %}
+  {% else %}<p>Das Postfach wurde noch nie gelesen. Starte oben mit «Postfach jetzt lesen».</p>{% endif %}
+  {% if scans %}
+  <details class="more-info" id="fruehere-durchgaenge"{% if request.args.get('mail_scan') or request.args.get('mail_before') %} open{% endif %}><summary>Früheren Durchgang anzeigen</summary><div class="more-info__body">
+  <form method="get" class="compact-filter" action="{{ url_for('main.returns_overview') }}#scan-texte">
+    <input type="hidden" name="tab" value="mail">
+    {% if request.args.get('mail_before') %}<input type="hidden" name="mail_before" value="{{ request.args.get('mail_before') }}">{% endif %}
+    <div><label for="mail-scan-select">Postfach gelesen am</label><select id="mail-scan-select" name="mail_scan">{% for item in scans %}<option value="{{ item.id }}"{% if scan and item.id==scan.id %} selected{% endif %}>{{ date_label(item.started_at,true) }}{{ ' · nicht abgeschlossen' if not item.finished_at else '' }}</option>{% endfor %}</select></div>
+    <button class="button button--small">Anzeigen</button>
+  </form>
+  <p class="detail-text"><a href="{{ url_for('main.returns_overview',tab='mail') }}#scan-texte">Neuester Durchgang</a>{% if scans|length==50 %} · <a href="{{ url_for('main.returns_overview',tab='mail',mail_before=scans[-1].id) }}#scan-texte">Ältere Durchgänge</a>{% endif %}</p>
+  </div></details>
+  {% endif %}
 </section>

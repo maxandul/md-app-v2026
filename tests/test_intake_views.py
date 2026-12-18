@@ -32,7 +32,7 @@ class IntakeViewsTest(unittest.TestCase):
         self.stage()
         tables=('dialog_cases','document_obligations','word_pdf_imports','official_documents')
         before={t:[tuple(r) for r in self.db.execute('SELECT * FROM '+t)] for t in tables}
-        for tab,title in [('documents','Dokumente zuordnen'),('returns','Nachweise und Ablage'),('mail','Postfachprüfung ist')]:
+        for tab,title in [('documents','Dokumente zuordnen'),('returns','Nachweise und Ablage'),('mail','Postfach jetzt lesen')]:
             page=self.client.get('/ruecklaeufe?tab='+tab)
             self.assertEqual(page.status_code,200)
             self.assertIn(title,page.text)
@@ -59,7 +59,7 @@ class IntakeViewsTest(unittest.TestCase):
         back='/ruecklaeufe?tab=documents&pdf_q=Eingang&pdf_page=2'
         response=self.client.post(path,data={'csrf_token':self.csrf,'revision':'0','action':'not_md','back':back},follow_redirects=True)
         self.assertIn('Als kein MD-Dokument ausgeschlossen',response.text)
-        self.assertIn('Zurück zur aufrufenden Auswahl',response.text)
+        self.assertIn('Zurück zur Liste',response.text)
         self.assertIn('pdf_q=Eingang&amp;pdf_page=2',response.text)
         self.assertEqual(intake_views.counts(self.db)['pdf'],0)
         self.assertEqual(intake_views.documents(self.db,status='not_md')['pdf_total'],1)

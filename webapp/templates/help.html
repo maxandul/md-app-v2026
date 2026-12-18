@@ -1,6 +1,26 @@
-{% extends 'base.html' %}{% block title %}Hilfe · MD{% endblock %}{% block content %}
-<section class="page-head"><h1>Anleitung und Fehlerhilfe</h1><p>Wähle den Schritt, bei dem du gerade arbeitest. Nach einer Unterbrechung führt dich die vollständige Arbeitsliste zu den offenen Aufgaben.</p></section>
-<p><a class="button" href="{{ url_for('main.setup_guide') }}">Einrichtung prüfen</a> <a class="button" href="{{ url_for('main.worklist') }}">Offene Aufgaben</a> <a class="button" href="{{ url_for('main.help_document',name='BUEROTEST.md') }}">Windows-Testanleitung herunterladen</a></p>
-{% for title,body in help_sections %}<details class="content-card" id="{{ loop.index }}"><summary>{{ title }}</summary><p>{{ body }}</p></details>{% endfor %}
-<section class="content-card"><h2>Dokumentation zum Nachschlagen</h2><ul>{% for name,label in [('HR_BETREUUNG.md','HR-Betreuung von Anfang bis Folgejahr'),('BUEROTEST.md','Durchgehender Test und Einrichtung'),('PLAN_B_WORD_PDF.md','Funktionsumfang und Vorlagenkonfiguration'),('BETRIEBSKONZEPT.md','Rollen, Sicherung und Wiederherstellung'),('FLASK_SQLITE_MVP.md','Serverstart und Netzwerkadresse'),('ANFORDERUNGEN.md','Fachliche Regeln und Grenzen')] %}<li><a href="{{ url_for('main.help_document',name=name) }}">{{ label }} (Markdown-Datei)</a></li>{% endfor %}</ul></section>
+{% extends 'base.html' %}{% block title %}Hilfe · MD{% endblock %}
+{% from '_bausteine.html' import more_info, fold %}
+{% block content %}
+<section class="page-top">
+  <div class="page-title"><h1>Hilfe</h1></div>
+  <p>Wähle die Aufgabe, bei der du gerade bist. Je Aufgabe stehen die Schritte; Hintergründe unter «Mehr dazu».</p>
+  <p class="button-row"><a href="{{ url_for('main.worklist') }}">Offene Aufgaben</a> <a href="{{ url_for('main.setup_guide') }}">Einrichtung prüfen</a></p>
+</section>
+
+<section class="block" id="aufgaben"><h2>Aufgaben Schritt für Schritt</h2>
+{% for title, body in help_sections %}
+{# A body is lines: first what the task is about, then the steps; «Mehr dazu: » lines are folded. The earlier help is one paragraph. #}
+{% set lines = body.split('\n') %}
+{% set steps, more = [], [] %}{% for line in lines[1:] %}{% if line.startswith('Mehr dazu: ') %}{% set _ = more.append(line[11:]) %}{% else %}{% set _ = steps.append(line) %}{% endif %}{% endfor %}
+{% call fold(title, 'hilfe-' ~ loop.index, lines[0] if steps else '') %}
+  {% if steps %}<ol>{% for step in steps %}<li>{{ step }}</li>{% endfor %}</ol>{% else %}<p>{{ body }}</p>{% endif %}
+  {% for line in more %}{% call more_info() %}<p>{{ line }}</p>{% endcall %}{% endfor %}
+{% endcall %}
+{% endfor %}
+</section>
+
+<section class="block" id="nachschlagen"><h2>Zum Nachschlagen</h2>
+<p class="detail-text">Ausführliche Beschreibungen als Textdateien (Markdown), zum Herunterladen.</p>
+<ul>{% for name,label in [('HR_BETREUUNG.md','HR-Betreuung von Anfang bis Folgejahr'),('BUEROTEST.md','Durchgehender Test und Einrichtung (Windows-Testanleitung)'),('PLAN_B_WORD_PDF.md','Funktionsumfang und Vorlagen'),('BETRIEBSKONZEPT.md','Rollen, Sicherung und Wiederherstellung'),('FLASK_SQLITE_MVP.md','Serverstart und Adresse der App'),('ANFORDERUNGEN.md','Fachliche Regeln und Grenzen')] %}<li><a href="{{ url_for('main.help_document',name=name) }}">{{ label }}</a></li>{% endfor %}</ul>
+</section>
 {% endblock %}

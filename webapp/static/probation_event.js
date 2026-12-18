@@ -29,7 +29,7 @@
         if (probation) disposition.value = 'keep';
       }
       outlookDue.disabled = probation;
-      if (submit) submit.textContent = probation ? 'Rückblick Probezeit erfassen und Vorlage öffnen' : 'Dialogereignis anlegen';
+      if (submit) submit.textContent = probation ? 'Rückblick Probezeit erfassen und Vorlage öffnen' : 'Ereignis anlegen';
       form.querySelector('[data-probation-note]').hidden = !probation;
     };
     let wasProbation = isProbation();

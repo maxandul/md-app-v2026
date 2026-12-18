@@ -406,7 +406,7 @@ class PagesTest(ScanFixture, unittest.TestCase):
         state = self.state(item)
         cycle = state['cycle_id']
         pages = {
-            'year_end': ('/arbeit/jahresabschluss/%d' % cycle, '1 × Scan erforderlich'),
+            'year_end': ('/arbeit/jahresabschluss/%d' % cycle, '<dt>Scan erforderlich</dt><dd>1</dd>'),
             'analytics': ('/auswertungen?cycle_id=%d' % cycle, 'Scan erforderlich: 1'),
             'detail': ('/arbeit/ruecklaeufe/%d' % state['id'], 'Scan erforderlich'),
             'work': ('/arbeit?kind=R%C3%BCcklauf&state=waiting', 'Scan erforderlich'),

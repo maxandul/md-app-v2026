@@ -87,16 +87,16 @@ ERROR_CODES = {
 STOPPING = ('outlook_unavailable', 'encryption_unverified', 'outlook_error')
 PAUSE_CODES = {
     '': '',
-    'outlook_unavailable': 'Outlook ist nicht erreichbar. Der Stapel ist angehalten. '
+    'outlook_unavailable': 'Outlook ist nicht erreichbar. Der Versand der Erinnerungen ist angehalten. '
                            'Bitte Outlook starten und dann «Weiter» wählen.',
-    'encryption_unverified': 'Outlook hat die Verschlüsselung nicht bestätigt. Der Stapel ist angehalten. '
+    'encryption_unverified': 'Outlook hat die Verschlüsselung nicht bestätigt. Der Versand der Erinnerungen ist angehalten. '
                              'Bitte die Verschlüsselung in Outlook prüfen und dann «Weiter» wählen.',
-    'outlook_error': 'Outlook meldete einen unerwarteten Fehler. Der Stapel ist angehalten. '
+    'outlook_error': 'Outlook meldete einen unerwarteten Fehler. Der Versand der Erinnerungen ist angehalten. '
                      'Bitte den Ausgang der letzten Mail in Outlook prüfen und unten klären.',
-    'technical_error': 'Ein technischer Fehler ist aufgetreten. Der Stapel ist angehalten. '
+    'technical_error': 'Ein technischer Fehler ist aufgetreten. Der Versand der Erinnerungen ist angehalten. '
                        'Bitte später «Weiter» wählen.',
 }
-STOP_CODES = {'': '', 'cancelled': 'Der Stapel wurde beendet, bevor alle Führungskräfte erinnert waren.'}
+STOP_CODES = {'': '', 'cancelled': 'Der Versand der Erinnerungen wurde beendet, bevor alle Führungskräfte erinnert waren.'}
 UNCLEAR_TEXT = 'Ausgang unklar – bitte in Outlook prüfen'
 
 
@@ -552,7 +552,7 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, subje
     if not db.execute('SELECT 1 FROM cycles WHERE id=?', (cycle_id,)).fetchone():
         raise ValueError('Bitte einen Durchlauf wählen.')
     if active(db):
-        raise ValueError('Ein Erinnerungsstapel läuft bereits. Bitte diesen zuerst fortsetzen oder beenden.')
+        raise ValueError('Ein Versand der Erinnerungen läuft bereits. Bitte ihn zuerst fortsetzen oder beenden.')
     current = plan(db, cycle_id, gap_days=days)
     if not current['messages']:
         raise ValueError('Es gibt niemanden zu erinnern.')
@@ -569,7 +569,7 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, subje
             return known['id']
         if db.execute("SELECT 1 FROM hr_reminder_batches WHERE finished_at=''").fetchone():
             db.rollback()
-            raise ValueError('Ein Erinnerungsstapel läuft bereits. Bitte diesen zuerst fortsetzen oder beenden.')
+            raise ValueError('Ein Versand der Erinnerungen läuft bereits. Bitte ihn zuerst fortsetzen oder beenden.')
         batch_id = db.execute('''INSERT INTO hr_reminder_batches(cycle_id,user_id,mode,sender_email,subject_template,
             body_template,gap_days,request_key,excluded_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
                               (cycle_id, user_id, mode, sender_email, subject, body, days, request_key,

@@ -63,7 +63,7 @@ class SapOverviewTest(SapGroupsFixture, unittest.TestCase):
         page = self.client.get('/stammdaten/abgleich').text
         self.assertIn('Nichts zu entscheiden.', page)
         self.assertIn('Verlauf und Suche', page)
-        self.assertLess(page.index('Zu entscheiden'), page.index('Neue Datei hochladen'))
+        self.assertLess(page.index('id="zu-entscheiden"'), page.index('Neue Datei hochladen'))
         self.assertLess(page.index('Neue Datei hochladen'), page.index('Verlauf und Suche'))
         self.assertNotIn('Was steht als Nächstes an?', page)
 

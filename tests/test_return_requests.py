@@ -233,7 +233,7 @@ class BatchTest(RequestFixture, unittest.TestCase):
         item = self.missing('first', '111113', '111116')
         self.start('draft')
         html = self.post(f'/ruecklaeufe/regeln/nachfordern/{item}/freigeben', ausgang='requested').get_data(as_text=True)
-        self.assertIn('Wird beim nächsten Stapel wieder nachgefordert.', html)
+        self.assertIn('Wird beim nächsten Versand der Nachforderungen wieder nachgefordert.', html)
         self.assertIsNone(self.state(item))
         self.assertIn('1 Nachforderung an 1 Führungskraft vorbereiten', self.page())
         self.start('send')
@@ -266,7 +266,7 @@ class FailureTest(RequestFixture, unittest.TestCase):
         html = self.start('send')
         self.assertEqual(len(self.outlook.calls), 1)
         self.assertIn('1 fehlgeschlagen: Outlook nicht verfügbar.', html)
-        self.assertIn('Outlook ist nicht verfügbar. Der Stapel wurde angehalten.', html)
+        self.assertIn('Outlook ist nicht verfügbar. Der Versand der Nachforderungen wurde angehalten.', html)
         self.assert_nothing_requested(*ids)
         self.assertEqual([(row['status'], row['error_code']) for row in self.messages()],
                          [('failed', 'outlook_unavailable')])

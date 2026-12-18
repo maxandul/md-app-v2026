@@ -58,7 +58,7 @@ class MailScansTest(TestCase):
         self.assertIn('Angaben übernommen', item['attachments'][0]['progress'])
         page = self.client.get('/ruecklaeufe?tab=mail')
         self.assertEqual(page.status_code, 200)
-        self.assertIn('Mailtexte dieses Scans', page.text)
+        self.assertIn('Mails dieses Durchgangs', page.text)
         self.assertIn('&lt;script&gt;', page.text)
         self.assertNotIn('<script>alert(1)</script>', page.text)
         self.assertIn('Stand der 1 Anhänge', page.text)

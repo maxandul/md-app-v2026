@@ -133,8 +133,8 @@ class EventsPageTest(unittest.TestCase):
         self.assertNotIn('main.add_cycle', self.app.view_functions)
         self.assertIn(self.client.post('/cycles', data={'csrf_token': self.csrf, 'review_year': 2026}).status_code, (404, 405))
         # Capturing an event stays; it opens when asked for.
-        self.assertRegex(html, r'<details class="legacy-box" id="manual-event">')
-        self.assertRegex(self.page('/dialoge', erfassen='yes'), r'<details class="legacy-box" id="manual-event" open>')
+        self.assertRegex(html, r'<details class="fold" id="manual-event">')
+        self.assertRegex(self.page('/dialoge', erfassen='yes'), r'<details class="fold" id="manual-event" open>')
 
     def test_links_to_the_event_page_lead_to_the_right_place(self):
         self.orphan()

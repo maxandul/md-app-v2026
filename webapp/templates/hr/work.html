@@ -1,10 +1,12 @@
 {% extends 'base.html' %}{% from 'hr/_filters.html' import search with context %}
+{% from '_bausteine.html' import state_tag, more_info %}
 {% block title %}Arbeitsvorrat · MD{% endblock %}{% block content %}
-<section class="page-head"><h1>Arbeitsvorrat</h1><p>Offene Arbeit aus allen Jahren. Jede Zeile führt zum bestehenden Vorgang. Eine erledigte Mail schliesst offene Entscheide nicht ab.</p></section>
-{% if filters.cycle_id %}<p>Durchlauf {{ filters.cycle_id }} ausgewählt. <a href="{{ url_for("hr.work") }}">Alle Durchläufe öffnen</a></p>{% endif %}
-<p><a href="{{ url_for('main.hr_clarifications',cycle_id=filters.cycle_id,org_unit=filters.org_unit) }}">HR-Klärungen und Kontaktaufnahme öffnen</a></p>
-<details><summary>Durchläufe planen und Einrichtung</summary><p><a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a> · <a href="{{ url_for('main.setup_guide') }}">Einrichtung prüfen</a> · <a href="{{ url_for('parts.index') }}">Alle Rückblicke und Ausblicke</a></p></details>
+<section class="page-top">
+  <div class="page-title"><h1>Arbeitsvorrat</h1>{{ state_tag(total ~ ' ' ~ ({'open':'zu bearbeiten','waiting':'warten auf Rückmeldung'}.get(filters.state,'Treffer')), 'open' if total else 'done') }}</div>
+  <p>Offene Arbeit aus allen Jahren. Jede Zeile führt zum Vorgang, in dem du sie erledigst.</p>
+  {% call more_info() %}<p>Gezählt werden Aufgaben zu Quellen, Rückblicken und Ausblicken, Rückläufen oder Sammlungen, keine Personen. Ein leeres Jahr schliesst offene Aufgaben aus früheren Jahren ein.</p><p>Eine erledigte Mail schliesst offene Entscheide nicht ab.</p>{% endcall %}
+  <p class="detail-text">{% if filters.cycle_id %}Durchlauf {{ filters.cycle_id }} ausgewählt · <a href="{{ url_for("hr.work") }}">Alle Durchläufe öffnen</a> · {% endif %}<a href="{{ url_for('main.hr_clarifications',cycle_id=filters.cycle_id,org_unit=filters.org_unit) }}">HR-Klärungen und Kontaktaufnahme öffnen</a> · <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a> · <a href="{{ url_for('parts.index') }}">Alle Rückblicke und Ausblicke</a> · <a href="{{ url_for('main.setup_guide') }}">Einrichtung prüfen</a></p>
+</section>
 {{ search(filters,years=true,kinds=kinds,org=true,manager=true,due=true,states=states) }}
-<p>Zähleinheit: Aufgaben zu Quellen, Rückblicken und Ausblicken, Rückläufen oder Sammlungen; keine Personenzahl. Ein leerer Jahresfilter schliesst offene Altjahre ein.</p>
 {% include 'hr/_pager.html' %}
 {% include 'hr/_tasks.html' %}{% endblock %}

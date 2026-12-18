@@ -1,50 +1,84 @@
 {% extends 'base.html' %}
-{% block title %}Erinnern · MD{% endblock %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
+{% block title %}Führungskräfte erinnern · MD{% endblock %}
 {% block content %}
-<section class="page-head"><h1>Erinnern</h1><p>Führungskräfte mit überfälligen Unterlagen in einem Schritt erinnern: eine Mail je Führungskraft mit allen Unterlagen, die nach Ablauf der Frist noch fehlen. Die Mails sind immer verschlüsselt.</p></section>
-{% if cycles %}<form method="get" class="content-card"><label>Durchlauf<select name="cycle_id"{% if running %} disabled{% endif %}>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id==cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></label>{% if not running %} <button class="button">Anzeigen</button>{% endif %}</form>{% else %}<div class="empty-state">Es gibt noch keinen Durchlauf.</div>{% endif %}
+{% macro gap_form() %}<details class="more-info" id="abstand"{% if confirm.gap_error %} open{% endif %}><summary>Mindestabstand: {{ confirm.gap }} Tage</summary><form method="get" action="{{ url_for('reminder_batches.index') }}#abstand" class="more-info__body"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><label>Mindestabstand zur letzten Erinnerung an dieselbe Führungskraft (Tage) {{ mark() }}<input name="abstand" value="{{ confirm.gap }}" inputmode="numeric" pattern="[0-9]+" required></label> <button class="button button--quiet">Liste aktualisieren</button><p class="detail-text">Wer in dieser Zeit schon erinnert wurde, wird ausgelassen. 0 heisst: kein Abstand.</p>{% if confirm.gap_error %}<p class="message message--error" role="alert">{{ confirm.gap_error }}</p>{% endif %}</form></details>{% endmacro %}
+{% set cycle = cycles|selectattr('id','equalto',cycle_id)|first if cycles else None %}
+{% set c = confirm %}{% set p = c.plan if c else None %}
+{% set ready = p.messages if p else 0 %}
+{% set left_out = p.reasons|sum(attribute='rows', start=[])|length if p and p.reasons else 0 %}
+{% set sent_documents = sent|sum(attribute='documents') %}
+<section class="page-top">
+  <div class="page-title"><h1>Führungskräfte erinnern{% if cycle %} {{ cycle.review_year }}/{{ cycle.outlook_year }}{% endif %}</h1>
+  {% if running %}{{ state_tag('Versand der Erinnerungen läuft','open') }}
+  {% elif unclear or legacy %}{{ state_tag('Outlook klären','warning') }}
+  {% elif ready %}{{ state_tag(ready ~ (' Führungskraft' if ready==1 else ' Führungskräfte') ~ ' zu erinnern','open') }}
+  {% elif cycles %}{{ state_tag('Niemand zu erinnern','done') }}{% endif %}</div>
+  <p>Eine verschlüsselte Mail je Führungskraft mit allen Unterlagen, die nach Ablauf der Frist noch fehlen.</p>
+  {{ key_facts([('Zu erinnern', (ready ~ (' Führungskraft, ' if ready==1 else ' Führungskräfte, ') ~ p.documents ~ (' Unterlage' if p.documents==1 else ' Unterlagen')) if ready else ''),
+                ('Ausgelassen', (left_out ~ (' Unterlage' if left_out==1 else ' Unterlagen')) if left_out else ''),
+                ('Bereits erinnert', (sent|length ~ (' Mail' if sent|length==1 else ' Mails')) if sent else ''),
+                ('Absender', c.sender if c else '')]) }}
+  {% if cycles|length > 1 %}<form method="get" class="compact-filter"><div><label for="erinnern-durchlauf">Durchlauf</label><select id="erinnern-durchlauf" name="cycle_id"{% if running %} disabled{% endif %}>{% for item in cycles %}<option value="{{ item.id }}"{% if item.id==cycle_id %} selected{% endif %}>{{ item.review_year }}/{{ item.outlook_year }}</option>{% endfor %}</select></div>{% if not running %}<button class="button button--small">Anzeigen</button>{% endif %}</form>{% endif %}
+</section>
+{% if not cycles %}<div class="empty-state">Es gibt noch keinen Durchlauf.</div>{% endif %}
 {% if not available %}<div class="message message--error" role="alert">Die Datenbank kennt diese Funktion noch nicht. Bitte die App einmal neu starten.</div>{% endif %}
 {% if result %}<div class="message message--success" role="status"><strong>Erinnern beendet.</strong>{% for line in result %} {{ line }}{% endfor %}</div>{% endif %}
 
-{% if running %}<section class="content-card" id="stapel"><h2>Stapel läuft</h2>
+{% if running %}{% call todo('Versand der Erinnerungen läuft','lauf') %}
 <p><strong>{{ running_text }}</strong></p>
 {% if pause_text %}<p class="message message--error" role="alert">{{ pause_text }}</p>{% endif %}
-<form action="{{ url_for('reminder_batches.proceed') }}" method="post"{% if not pause_text %} data-auto-continue="{{ 5000 if waiting else '' }}"{% endif %}><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="batch_id" value="{{ running.id }}"><input type="hidden" name="cycle_id" value="{{ running.cycle_id }}"><button class="button button--primary">Weiter</button></form>
-{% if not pause_text %}<p class="muted">Die Seite macht automatisch weiter. Bitte das Fenster offen lassen.</p>{% endif %}
-<form action="{{ url_for('reminder_batches.end') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="batch_id" value="{{ running.id }}"><input type="hidden" name="cycle_id" value="{{ running.cycle_id }}"><button class="button button--small">Stapel beenden</button></form>
-</section>{% endif %}
+<form action="{{ url_for('reminder_batches.proceed') }}" method="post"{% if not pause_text %} data-auto-continue="{{ 5000 if waiting else '' }}"{% endif %} data-busy="Die nächsten Erinnerungen werden an Outlook übergeben. Lass die Seite offen."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="batch_id" value="{{ running.id }}"><input type="hidden" name="cycle_id" value="{{ running.cycle_id }}"><button class="button button--primary">Weiter</button></form>
+{% if not pause_text %}<p class="detail-text">Die Seite macht automatisch weiter. Bitte das Fenster offen lassen.</p>{% endif %}
+<form action="{{ url_for('reminder_batches.end') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="batch_id" value="{{ running.id }}"><input type="hidden" name="cycle_id" value="{{ running.cycle_id }}"><button class="button button--quiet">Versand der Erinnerungen beenden</button></form>
+{% endcall %}{% endif %}
 
-{% if unclear %}<section class="content-card" id="unklar"><h2>Ausgang unklar: {{ unclear|length }}</h2>
+{% if c and c.sender_error %}{% call important('Erinnern nicht möglich') %}{{ c.sender_error }}{% endcall %}{% endif %}
+
+{% if unclear or legacy or ready or (p and p.not_sent) %}
+{% call todo() %}
+{% if unclear %}<div class="todo__item" id="unklar"><h3>Ausgang unklar: {{ unclear|length }}</h3>
 <p>{{ unclear_text }}. Bis zur Klärung erhält diese Führungskraft keine weitere Erinnerung.</p>
 <form action="{{ url_for('reminder_batches.resolve') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id or '' }}">
 <ul>{% for mail in unclear %}<li><label><input type="checkbox" name="message_id" value="{{ mail.id }}" checked> {{ mail.manager_name }} · {{ mail.documents }} {{ 'Unterlage' if mail.documents==1 else 'Unterlagen' }} · {{ 'Entwurf' if mail.mode=='draft' else 'Senden' }}</label></li>{% endfor %}</ul>
-<p><button class="button" name="outcome" value="sent">Gesendet bzw. Entwurf vorhanden</button> <button class="button" name="outcome" value="not_sent">Nicht gesendet</button></p>
-<p class="muted">«Nicht gesendet»: Die Führungskraft wird beim nächsten Stapel wieder erinnert.</p></form></section>{% endif %}
+<div class="button-row"><button class="button button--primary" name="outcome" value="sent">Gesendet bzw. Entwurf vorhanden</button> <button class="button button--quiet" name="outcome" value="not_sent">Nicht gesendet</button></div>
+<p class="detail-text">«Nicht gesendet»: Die Führungskraft wird beim nächsten Versand der Erinnerungen wieder erinnert.</p></form></div>{% endif %}
 
-{% if legacy %}<section class="content-card" id="frueher"><h2>Frühere Erinnerungen nicht bestätigt: {{ legacy|length }}</h2>
-<p>Diese Erinnerungen wurden früher einzeln als Entwurf vorbereitet. Ihre Rückblicke und Ausblicke bleiben im Stapel aussen vor, bis sie erledigt sind. Bitte zuerst in Outlook nicht gesendete Entwürfe senden oder löschen.</p>
+{% if legacy %}<div class="todo__item" id="frueher"><h3>Frühere Erinnerungen nicht bestätigt: {{ legacy|length }}</h3>
+<p>Sende oder lösche diese früheren Entwürfe zuerst in Outlook. Bis dahin bleiben ihre Rückblicke und Ausblicke bei den Erinnerungen aussen vor.</p>
 <form action="{{ url_for('reminder_batches.settle_legacy') }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}">
-<p>Verschlüsselt erstellte Entwürfe gelten danach als gesendet, die übrigen als verworfen.</p>
-<label>Begründung<input name="reason" required placeholder="In Outlook geprüft"></label>
+<label>Begründung {{ mark() }}<input name="reason" required placeholder="In Outlook geprüft"></label>
 <label><input type="checkbox" name="checked" value="yes" required> Ich habe den Stand in Outlook geprüft.</label>
-<button class="button">Alle {{ legacy|length }} erledigen</button></form></section>{% endif %}
+<div class="button-row"><button class="button button--primary">Alle {{ legacy|length }} erledigen</button></div>
+<p class="detail-text">Verschlüsselt erstellte Entwürfe gelten danach als gesendet, die übrigen als verworfen.</p></form></div>{% endif %}
 
-{% if confirm %}{% set c = confirm %}{% set p = c.plan %}<section class="content-card" id="bestaetigen"><h2>Erinnerungen vorbereiten</h2>
-<form method="get" action="{{ url_for('reminder_batches.index') }}#bestaetigen"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><label>Mindestabstand zur letzten Erinnerung an dieselbe Führungskraft (Tage)<input name="abstand" value="{{ c.gap }}" inputmode="numeric" pattern="[0-9]+" required></label> <button class="button button--small">Liste aktualisieren</button><p class="muted">Wer in dieser Zeit schon erinnert wurde, wird ausgelassen. 0 heisst: kein Abstand.</p>{% if c.gap_error %}<p class="message message--error" role="alert">{{ c.gap_error }}</p>{% endif %}</form>
-{% if p.messages %}<p><strong>{{ p.messages }} {{ 'Führungskraft' if p.messages==1 else 'Führungskräfte' }}, {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }}</strong> · Absender: {{ c.sender or 'nicht konfiguriert' }}</p>
-{% if p.messages>10 %}<details><summary>Alle {{ p.messages }} Führungskräfte einzeln ansehen (freiwillig)</summary>{% endif %}
-{% for g in p.groups %}<details><summary>{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</summary><ul>{% for part in g.parts %}<li>{{ part.person }} · {{ part.document }}</li>{% endfor %}</ul></details>{% endfor %}
-{% if p.messages>10 %}</details>{% endif %}
-{% else %}<p>Zurzeit gibt es niemanden zu erinnern.</p>{% endif %}
-{% if p.not_sent %}<p data-not-sent>{{ p.not_sent }} überfällige {{ 'Unterlage wurde' if p.not_sent==1 else 'Unterlagen wurden' }} noch nie versendet. <a href="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}">Zum Versand</a></p>{% endif %}
-{% if p.reasons %}<h3>Ausgelassen</h3>{% for reason in p.reasons %}<details><summary>{{ reason.text }}: {{ reason.rows|length }} {{ 'Unterlage' if reason.rows|length==1 else 'Unterlagen' }}</summary><ul>{% for row in reason.rows %}<li>{{ row.manager_name }} · {{ row.person }} · {{ row.document }}</li>{% endfor %}</ul></details>{% endfor %}{% endif %}
-{% if c.sender_error %}<p class="message message--error" role="alert">{{ c.sender_error }}</p>
-{% elif p.messages %}<form action="{{ url_for('reminder_batches.start') }}" method="post" data-busy="Die Mails werden erstellt und an Outlook übergeben. Das kann einige Minuten dauern. Lass die Seite offen."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><input type="hidden" name="request_key" value="{{ c.request_key }}"><input type="hidden" name="preview_manager_pn" value="{{ p.groups[0].manager_pn }}"><input type="hidden" name="gap_days" value="{{ p.gap_days }}">
-<details><summary>Nachricht bearbeiten</summary><p class="muted">Platzhalter: {% for name in c.placeholders %}{{ '{' ~ name ~ '}' }}{% if not loop.last %}, {% endif %}{% endfor %}. Gilt nur für diesen Stapel.</p><label>Betreff<input name="subject_template" value="{{ c.subject }}" maxlength="200" required></label><label>Text<textarea name="body_template" rows="14" required>{{ c.body }}</textarea></label><button type="button" class="button" data-mail-preview="{{ url_for('reminder_batches.preview') }}">Vorschau aktualisieren</button></details>
-<p data-preview-status role="status"></p>
-<details open><summary>Vorschau: Mail an {{ p.groups[0].manager_name }}</summary><div data-preview-result class="info-box">{% if c.preview %}<h3>{{ c.preview.subject }}</h3><div>{{ c.preview.body_html|safe }}</div>{% else %}<p>{{ c.preview_error }}</p>{% endif %}</div></details>
-<p><button class="button button--primary" name="mode" value="send">Jetzt senden</button> <button class="button" name="mode" value="draft">Als Entwürfe in Outlook ablegen</button></p>
-<p class="muted">Eine gesendete Mail und ein in Outlook abgelegter Entwurf gelten als Erinnerung; eine einzelne Bestätigung ist nicht nötig.</p></form>{% endif %}
-</section>{% endif %}
+{% if ready %}<div class="todo__item" id="bestaetigen"><h3>Erinnerungen an {{ p.messages }} {{ 'Führungskraft' if p.messages==1 else 'Führungskräfte' }}, {{ p.documents }} {{ 'Unterlage' if p.documents==1 else 'Unterlagen' }}</h3>
+<p>Prüfe bei Bedarf den Text und sende dann alle Erinnerungen mit einem Klick.</p>
+<details class="more-info"><summary>{{ 'Alle ' ~ p.messages ~ ' Führungskräfte einzeln ansehen' if p.messages>10 else 'Führungskräfte ansehen' }}</summary>
+<div class="more-info__body">{% for g in p.groups %}<details><summary>{{ g.manager_name }} · {{ g.parts|length }} {{ 'Unterlage' if g.parts|length==1 else 'Unterlagen' }}</summary><ul>{% for part in g.parts %}<li>{{ part.person }} · {{ part.document }}</li>{% endfor %}</ul></details>{% endfor %}</div></details>
+{{ gap_form() }}
+{% endif %}
+{% if ready and not c.sender_error %}<form action="{{ url_for('reminder_batches.start') }}" method="post" data-busy="Die Mails werden erstellt und an Outlook übergeben. Das kann einige Minuten dauern. Lass die Seite offen."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><input type="hidden" name="request_key" value="{{ c.request_key }}"><input type="hidden" name="preview_manager_pn" value="{{ p.groups[0].manager_pn }}"><input type="hidden" name="gap_days" value="{{ p.gap_days }}">
+<details class="more-info"><summary>Nachricht bearbeiten</summary><div class="more-info__body"><p class="detail-text">Gilt nur für diesen Versand der Erinnerungen. Platzhalter: {% for name in c.placeholders %}{{ '{' ~ name ~ '}' }}{% if not loop.last %}, {% endif %}{% endfor %}.</p><label>Betreff {{ mark() }}<input name="subject_template" value="{{ c.subject }}" maxlength="200" required></label><label>Text {{ mark() }}<textarea name="body_template" rows="14" required>{{ c.body }}</textarea></label><button type="button" class="button button--quiet" data-mail-preview="{{ url_for('reminder_batches.preview') }}">Vorschau aktualisieren</button></div></details>
+<details class="more-info"><summary>Vorschau: Mail an {{ p.groups[0].manager_name }}</summary><div class="more-info__body"><p data-preview-status role="status"></p><div data-preview-result class="info-box">{% if c.preview %}<h3>{{ c.preview.subject }}</h3><div>{{ c.preview.body_html|safe }}</div>{% else %}<p>{{ c.preview_error }}</p>{% endif %}</div></div></details>
+<div class="button-row"><button class="button button--primary" name="mode" value="send">Jetzt senden</button> <button class="button button--quiet" name="mode" value="draft">Als Entwürfe in Outlook ablegen</button></div>
+<p class="detail-text">Eine gesendete Mail und ein in Outlook abgelegter Entwurf gelten als Erinnerung; eine einzelne Bestätigung ist nicht nötig.</p></form>{% endif %}
+{% if ready %}</div>{% endif %}
+
+{% if p and p.not_sent %}<div class="todo__item" id="nie-versandt"><h3>Noch nie versandt: {{ p.not_sent }} {{ 'Unterlage' if p.not_sent==1 else 'Unterlagen' }}</h3>{% if not ready %}<p>Zurzeit gibt es niemanden zu erinnern.</p>{% endif %}<p data-not-sent>{{ p.not_sent }} überfällige {{ 'Unterlage wurde' if p.not_sent==1 else 'Unterlagen wurden' }} noch nie versendet. Erinnert wird erst nach dem Versand. <a href="{{ url_for('dispatch_stages.index',cycle_id=cycle_id) }}">Zum Versand</a></p></div>{% endif %}
+{% endcall %}
+{% elif not running and c and not c.sender_error %}
+{{ nothing_to_do('Zurzeit gibt es niemanden zu erinnern. Erinnert wird, wer nach Ablauf der Frist noch Unterlagen schuldet.') }}
+{% endif %}
+{% if c and not ready and not running %}{{ gap_form() }}{% endif %}
+
+{% if p and p.reasons %}{% call fold('Ausgelassen: ' ~ left_out ~ (' Unterlage' if left_out==1 else ' Unterlagen'), 'ausgelassen', 'Diese Unterlagen sind überfällig, gehen aber nicht mit. Der Grund steht je Gruppe.', open=False) %}
+{% for reason in p.reasons %}<details class="more-info"><summary>{{ reason.text }}: {{ reason.rows|length }} {{ 'Unterlage' if reason.rows|length==1 else 'Unterlagen' }}</summary><ul>{% for row in reason.rows %}<li>{{ row.manager_name }} · {{ row.person }} · {{ row.document }}</li>{% endfor %}</ul></details>{% endfor %}
+{% endcall %}{% endif %}
+
+{% if sent %}{% call fold('Bereits erinnert: ' ~ sent|length ~ (' Mail' if sent|length==1 else ' Mails'), 'erinnert', sent_documents ~ (' Unterlage' if sent_documents==1 else ' Unterlagen') ~ ' in diesem Durchlauf nachgefordert') %}
+<ul class="record-list">{% for mail in sent[:50] %}<li><div class="record-list__main">{{ mail.manager_name }} · {{ mail.documents }} {{ 'Unterlage' if mail.documents==1 else 'Unterlagen' }}<p class="detail-text">{{ 'Gesendet' if mail.status=='sent_confirmed' else 'Als Entwurf in Outlook abgelegt' }} am {{ date_label(mail.created_at) }}</p></div></li>{% endfor %}</ul>
+{% if sent|length > 50 %}<p class="detail-text">Angezeigt werden die letzten 50 Erinnerungen.</p>{% endif %}
+{% endcall %}{% endif %}
 {% endblock %}
 {% block scripts %}{% if running %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if confirm and confirm.plan.messages and not confirm.sender_error %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}

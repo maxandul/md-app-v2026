@@ -298,7 +298,8 @@ def add_dialog_event():
         )
     except (TypeError, ValueError) as exc:
         flash(str(exc), "error")
-        return redirect(url_for("main.dialogs", cycle_id=cycle_id,back=_planning_back()))
+        # The form is folded: it comes back open, so the message and the form are seen together.
+        return redirect(url_for("main.dialogs", cycle_id=cycle_id,back=_planning_back(),erfassen="yes",_anchor="manual-event"))
     audit(
         "dialog_event_created", "dialog_event", str(event_id),
         cycle_id=cycle_id, event_type=request.form.get("event_type", ""),
@@ -322,7 +323,7 @@ def mark_leading_sap_event(event_id: int):
     except ValueError as exc:
         flash(str(exc), "error")
     else:
-        flash("Das führende SAP-Ereignis wurde festgelegt.", "success")
+        flash("Dieser Rückblick ist jetzt für die SAP-Datei ausgewählt. Eine frühere Auswahl derselben Anstellung und desselben Jahres ist aufgehoben.", "success")
     return redirect(request.referrer or url_for("main.dialogs"))
 
 
@@ -518,7 +519,7 @@ def analytics():
 
 
 FOLLOWUP_TOPICS={'career':'Laufbahnentwicklung','higher_manager':'Gespräch nächsthöhere Führungskraft','permissions':'Bewilligungen klären'}
-FOLLOWUP_STATES={'offen':'Offen','kontaktiert':'Kontaktiert','abgeschlossen':'Abgeschlossen'}
+FOLLOWUP_STATES={'offen':'Offen','kontaktiert':'Kontaktiert','abgeschlossen':'Erledigt'}
 FOLLOWUP_DONE='abgeschlossen'
 FOLLOWUP_DONE_SHOWN=25
 
@@ -560,7 +561,7 @@ def save_hr_followup(case_id,topic):
         db.commit();audit('hr_followup_updated','dialog_case',case_id,topic=topic,status=status)
         was_done=bool(previous) and previous['status']==FOLLOWUP_DONE
         if status==FOLLOWUP_DONE and not was_done:
-            flash(f'Erledigt: {FOLLOWUP_TOPICS[topic]} von {name} ist abgeschlossen. Das Anliegen steht jetzt unter den erledigten.','success')
+            flash(f'Erledigt: {FOLLOWUP_TOPICS[topic]} von {name}. Das Anliegen steht jetzt unter den erledigten.','success')
         elif was_done and status!=FOLLOWUP_DONE:
             flash(f'Wieder offen: {FOLLOWUP_TOPICS[topic]} von {name} steht wieder in der Liste der offenen Anliegen.','success')
         else:
@@ -830,12 +831,12 @@ def _mail_return_url():
 def configure_mail_schedule():
     enabled = request.form.get('enabled') == '1'
     if enabled and not current_app.config.get('OUTLOOK_MAILBOX_NAME'):
-        flash('Bitte zuerst das Outlook-Postfach konfigurieren.', 'error')
+        flash('Automatik nicht eingeschaltet: Zuerst das Outlook-Postfach unter «Einrichtung» hinterlegen.', 'error')
     else:
         get_db().execute('UPDATE mail_scan_schedule SET enabled=? WHERE id=1', (int(enabled),))
         get_db().commit()
         audit('mail_scan_schedule_changed', 'mail_scan_schedule', '1', enabled=enabled)
-        flash('Automatische Postfachprüfung aktiviert.' if enabled else 'Automatische Postfachprüfung deaktiviert.', 'success')
+        flash('Automatik eingeschaltet: Das Postfach wird werktags stündlich von 07:30 bis 17:30 gelesen.' if enabled else 'Automatik ausgeschaltet: Das Postfach wird nur noch gelesen, wenn du es startest.', 'success')
     return redirect(_mail_return_url())
 
 
@@ -850,7 +851,7 @@ def retry_mail_message(message_id):
                 raise ValueError('Nur unterbrochene Verarbeitungen können erneut gestartet werden.')
             db.execute("UPDATE inbound_mail_messages SET status='failed' WHERE id=?",(message_id,));db.commit()
         run_scan(current_app)
-        flash('Postfach erneut geprüft. Bereits gesicherte Anhänge wurden beibehalten.','success')
+        flash('Postfach erneut gelesen. Bereits gesicherte Anhänge wurden beibehalten.','success')
     except (ValueError,OSError,RuntimeError) as exc:
         flash(str(exc),'error')
     return redirect(_mail_return_url())
@@ -876,7 +877,7 @@ def reconcile_mail_forward(message_id):
             mail_forwards.reconcile(get_db(), message_id,
                 submitted=request.form['outcome']=='submitted', note=request.form.get('note',''))
         audit('mail_forward_reconciled','inbound_mail_message',str(message_id),outcome=request.form['outcome'])
-        flash('Versandstand festgehalten. Der nächste Postfachscan setzt beim offenen Schritt fort.', 'success')
+        flash('Versandstand festgehalten. Beim nächsten Lesen des Postfachs geht es beim offenen Schritt weiter.', 'success')
     except (ValueError,OSError,RuntimeError) as exc:
         flash(str(exc), 'error')
     return redirect(_mail_return_url())
@@ -1089,6 +1090,22 @@ def _reviewed_word_form(form):
     return result
 
 
+def _rules_row(connection, import_id):
+    """The line of this intake in the list «Zu prüfen» (why it waits, the one question), or None.
+
+    Only what the list shows already: the stored decisions are read, nothing is evaluated again.
+    """
+    from .services import return_decisions, return_overview, return_requests
+    if return_decisions.mode(connection)=='off' or not return_decisions.available(connection):
+        return None
+    entries=return_decisions.resolved_decisions(connection)
+    entry=next((e for e in entries if e.import_id==import_id),None)
+    if entry is None:
+        return None
+    states=return_requests.request_state(connection) if return_requests.available(connection) else {}
+    return return_overview._rows(connection,[entry],request_states=states,everything=entries)[0]
+
+
 @bp.route('/word-pdf-imports/<int:import_id>', methods=['GET','POST'])
 def word_pdf_review(import_id):
     connection=get_db()
@@ -1272,7 +1289,8 @@ def word_pdf_review(import_id):
     if return_review.available(connection) and item['status']=='pending' and parsed.get('shared_scan_person') and not parsed.get('multiple_people'):
         evidence_targets=[return_review.view(connection,d['id'],include_history=False) for d in connection.execute(
             "SELECT id FROM official_documents WHERE employee_pn=? AND variant='digital' AND is_current=1 AND document_kind IN ('review','outlook')",(parsed['shared_scan_person'],))]
-    return render_template('word_pdf_review.html',active_nav='returns',employment_choices=choices,selected_employment=selected_employment,selected_case=selected_case,manager_choice=manager_choice,goal_back=goal_back,item=item,parsed=parsed,reviewed=reviewed,pdf_state=state,candidates=candidates,evidence_targets=evidence_targets,return_document_id=return_document_id,assignments=assignments,competencies=COMPETENCY_TAGS,narrative_fields=NARRATIVE_FIELDS, scan_cases=connection.execute("SELECT d.case_id,d.cycle_id,e.first_name,e.last_name,d.employee_pn,c.employment_assignment,c.period_start,c.period_end FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id JOIN employees e ON e.pn=d.employee_pn WHERE d.is_current=1 AND d.variant='digital' AND d.scan_required=1 AND d.handoff_status='waiting_scan'").fetchall())
+    rules_row=_rules_row(connection,import_id) if item['status']=='pending' and not state['dismissed'] else None
+    return render_template('word_pdf_review.html',active_nav='returns',rules_row=rules_row,employment_choices=choices,selected_employment=selected_employment,selected_case=selected_case,manager_choice=manager_choice,goal_back=goal_back,item=item,parsed=parsed,reviewed=reviewed,pdf_state=state,candidates=candidates,evidence_targets=evidence_targets,return_document_id=return_document_id,assignments=assignments,competencies=COMPETENCY_TAGS,narrative_fields=NARRATIVE_FIELDS, scan_cases=connection.execute("SELECT d.case_id,d.cycle_id,e.first_name,e.last_name,d.employee_pn,c.employment_assignment,c.period_start,c.period_end FROM official_documents d JOIN dialog_cases c ON c.case_id=d.case_id JOIN employees e ON e.pn=d.employee_pn WHERE d.is_current=1 AND d.variant='digital' AND d.scan_required=1 AND d.handoff_status='waiting_scan'").fetchall())
 
 
 @bp.post('/word-pdf-imports/<int:import_id>/scan')
@@ -1521,6 +1539,7 @@ def legacy_goal_preview(batch_id):
             for item in result['items']:
                 goal_review.stage(get_db(),item['path'],filename=item['filename'],batch_id=group,
                     origin_key=f'legacy-file:{batch_id}:{item["file_id"] or item["sha256"]}',goal_year=year)
+            flash(f"{len(result['items'])} gesicherte {'Ausblick' if len(result['items'])==1 else 'Ausblicke'} in die Zielprüfung übernommen. Prüfe jetzt die Ziele.",'success')
             return redirect(url_for('goal_work.index',batch_id=group,state='all'))
         return render_template('goal_work/legacy_bridge.html',active_nav='goal_work',batch_id=batch_id)
     if request.method == 'POST':
@@ -1582,6 +1601,7 @@ def feedback_review(import_id):
                 connection.execute("UPDATE word_pdf_imports SET parsed_json=?,reviewed_json='' WHERE id=?",(json.dumps(inspect_word_pdf(Path(item['stored_path'])),ensure_ascii=False),import_id))
                 workflow.advance_pdf(connection,import_id); connection.commit()
                 audit('feedback_reclassified','word_pdf_import',str(import_id))
+                flash('Kein Feedback: Das Dokument wird jetzt als Rückblick oder Ausblick geprüft.','success')
                 return redirect(url_for('main.word_pdf_review',import_id=import_id))
             if action in ('draft','dismiss','reopen'):
                 reviewed['reason']=reason
@@ -1589,7 +1609,9 @@ def feedback_review(import_id):
                 workflow.advance_pdf(connection,import_id,dismissed=int(action=='dismiss'),reason=reason)
                 connection.commit()
                 audit('feedback_'+action,'word_pdf_import',str(import_id))
-                flash('Gespeichert: Zwischenstand dieses Feedbacks. Übernommen ist noch nichts.','success')
+                flash({'draft':'Gespeichert: Zwischenstand dieses Feedbacks. Übernommen ist noch nichts.',
+                       'dismiss':'Feedback zurückgestellt. Das Original bleibt erhalten; du kannst die Prüfung wieder öffnen.',
+                       'reopen':'Prüfung wieder geöffnet.'}[action],'success')
             elif action=='confirm':
                 if request.form.get('checked')!='yes': raise ValueError('Bitte Führungskraft, Jahr und Inhalte am Original prüfen und bestätigen.')
                 late_bundle=word_feedback.confirm_feedback(connection,import_id,cycle_id=int(reviewed['cycle_id']),manager_pn=reviewed['manager_pn'],fields=reviewed['feedback_fields'],reason=reason,user_id=g.user['id'] if g.user else None,handoff_dir=_handoff_dir(),archive_dir=_storage_dir('feedback_bundles'))
@@ -1623,6 +1645,7 @@ def feedback_collection(cycle_id,manager_pn):
             audit('feedback_bundle_created','feedback_bundle',str(bundle_id),cycle_id=cycle_id,manager_pn=manager_pn)
             from .services import feedback_workflow as feedback_flow
             if feedback_flow.available(connection):
+                flash('Feedbacks gebündelt. Den Stand der Ablage siehst du unter «Verlauf und Details».','success')
                 return redirect(url_for('year_end.feedback',cycle_id=cycle_id))
             flash('Feedback-Sammel-PDF im Personaldossier-Ausgang abgelegt.','success')
             return redirect(url_for('main.returns_overview',cycle_id=cycle_id)+'#feedbacks')
@@ -1733,7 +1756,9 @@ def person_correction_action(correction_id):
     try:
         act(get_db(),correction_id=correction_id,action=request.form.get('action'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],subject=request.form.get('subject',''),body=request.form.get('body',''),checked=request.form.get('checked')=='yes')
         audit('person_word_correction_action','word_correction',str(correction_id),action_taken=request.form.get('action'))
-        flash('Outlook-Entwurf erstellt; in Outlook prüfen und versenden.' if request.form.get('action')=='draft' else 'Outlook-Stand der Unterlagen dokumentiert.','success')
+        flash({'draft':'Outlook-Entwurf erstellt. Prüfe ihn in Outlook, versende ihn und bestätige danach hier den Versand.',
+               'sent_confirmed':'Versand dieser Unterlagen bestätigt.',
+               'cancelled':'Outlook-Vorgang verworfen. Die Unterlagen gelten als nicht versendet.'}.get(request.form.get('action'),'Outlook-Stand der Unterlagen dokumentiert.'),'success')
     except (ValueError,OSError) as exc: flash(str(exc),'error')
     else:
         # Everything settled (sent or discarded): back to where the recreation started, by default the file.

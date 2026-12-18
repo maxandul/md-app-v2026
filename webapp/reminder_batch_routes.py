@@ -42,7 +42,7 @@ def _exclusive(stack: ExitStack) -> bool:
     try:
         stack.enter_context(package_lock(Path(current_app.config['DATABASE']).with_suffix('.reminders')))
     except ValueError:
-        flash('Der Stapel wird gerade in einem anderen Fenster bearbeitet. Bitte kurz warten.', 'info')
+        flash('Der Versand der Erinnerungen wird gerade in einem anderen Fenster bearbeitet. Bitte kurz warten.', 'info')
         return False
     return True
 
@@ -81,10 +81,24 @@ def index():
              'result': service.result_lines(finished) if finished and finished['finished_at'] else None,
              'unclear': service.unclear(db), 'unclear_text': service.UNCLEAR_TEXT,
              'legacy': service.legacy_open(db, cycle_id) if service.available(db) else [],
-             'confirm': None}
+             'confirm': None, 'sent': _sent(db, cycle_id)}
     if state['available'] and not running and cycle_id is not None:
         state['confirm'] = _confirmation(db, cycle_id)
     return render_template('reminders/batch.html', active_nav='dialogs', **state)
+
+
+def _sent(db, cycle_id) -> list[dict]:
+    """Reminders of the cycle sent or left as drafts, newest first, for the folded part «Bereits erinnert»."""
+    if cycle_id is None or not service.available(db):
+        return []
+    return [dict(row) for row in db.execute('''SELECT m.id,m.status,m.created_at,
+            COALESCE(NULLIF(TRIM(COALESCE(e.first_name,'')||' '||COALESCE(e.last_name,'')),''),'Führungskraft ohne Namen')
+                AS manager_name,
+            (SELECT COUNT(*) FROM hr_reminder_message_parts p WHERE p.message_id=m.id) AS documents
+        FROM hr_reminder_messages m JOIN hr_reminder_batches b ON b.id=m.batch_id
+        LEFT JOIN employees e ON e.pn=m.manager_pn
+        WHERE b.cycle_id=? AND m.status IN ('sent_confirmed','draft_created')
+        ORDER BY m.created_at DESC,m.id DESC''', (cycle_id,))]
 
 
 def _confirmation(db, cycle_id) -> dict:
@@ -173,11 +187,11 @@ def _step(db, batch_id):
     try:
         batch = service.step(db, batch_id, user_id=actor(), time_budget=_budget(), limit=_limit())
     except LockBusyError:
-        flash('Ein anderer Outlook-Vorgang läuft gerade. Der Stapel macht in einigen Sekunden von selbst weiter.',
+        flash('Ein anderer Outlook-Vorgang läuft gerade. Der Versand der Erinnerungen macht in einigen Sekunden von selbst weiter.',
               'info')
         return _page(warten=1)
     if batch is None:
-        flash('Dieser Stapel ist bereits beendet.', 'info')
+        flash('Dieser Versand der Erinnerungen ist bereits beendet.', 'info')
         return _page(_cycle_id())
     if batch['finished_at']:
         session[RESULT_SESSION_KEY] = batch['id']
@@ -200,7 +214,7 @@ def end():
     if ended:
         session[RESULT_SESSION_KEY] = batch_id
     else:
-        flash('Dieser Stapel ist bereits beendet.', 'info')
+        flash('Dieser Versand der Erinnerungen ist bereits beendet.', 'info')
     return _page(_cycle_id())
 
 
@@ -219,7 +233,7 @@ def resolve():
         flash(str(exc), 'error')
     else:
         flash(f'{count} als erinnert vermerkt.' if outcome == 'sent'
-              else f'{count} als nicht gesendet vermerkt; beim nächsten Stapel wieder dabei.', 'success')
+              else f'{count} als nicht gesendet vermerkt; beim nächsten Versand der Erinnerungen wieder dabei.', 'success')
     return _page(_cycle_id())
 
 

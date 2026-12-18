@@ -1,8 +1,36 @@
-{% extends 'base.html' %}{% block title %}Gespeicherte Unterlagen nochmals zustellen{% endblock %}
-{% block content %}<p><a href="{{ source_href }}">Zur Ausgangsausgabe und aktuellen Formularen</a></p><section class="page-head"><p class="kicker">Versand · Unveränderte Wiederzustellung</p><h1>Gespeicherte Unterlagen nochmals zustellen</h1><p>Diese Vorbereitung übernimmt die gespeicherten Dateien unverändert. Lokale Ergänzungen der Führungskraft sind darin nicht enthalten. Bereits bearbeitete Unterlagen sollen weiterverwendet werden.</p></section>
-{% if existing %}<section class="content-card"><h2>Vorbereiteter Vorgang liegt vor</h2><a class="button button--primary" href="{{ existing }}">Bestehende Wiederzustellung fortsetzen</a></section>{% endif %}
-{% if error %}<section class="content-card"><h2>Zuerst klären</h2><p>{{ error }}</p><p>Es wurde kein neuer Versand ausgelöst. Aktuelle Formulare oder die konkreten Eingänge prüfen.</p></section>{% endif %}
-{% if plan %}<section class="content-card"><h2>Empfänger und gespeicherter Umfang</h2><p><strong>{{ plan.manager_name }}</strong> · {{ plan.recipient_email }}<br>{{ 'Unterlagen für eine Person' if kind=='person' else 'Vorjahresziele' }} vom {{ date_label(plan.created_at,True) }} · Formulare: {{ plan.documents|length }}</p><p>Die Zustellung umfasst alle gewählten gespeicherten Unterlagen. Die Seiten begrenzen nur die Anzeige.</p><div class="table-wrap"><table data-server-paginated><thead><tr><th>Person / Rückblick oder Ausblick</th><th>Gespeicherte Datei</th></tr></thead><tbody>{% for doc in documents %}<tr><td><strong>{{ doc.person_name }}</strong><br>{{ 'Ausblick' if doc.kind=='outlook' else 'Rückblick' }} · {{ date_label(doc.period_start) }} bis {{ date_label(doc.period_end) }}</td><td>{{ doc.filename }}<br><a href="{{ person_file_url(doc.case_id) }}">Akte dieser Person öffnen</a></td></tr>{% endfor %}</tbody></table></div>{% for a in plan.attachments %}<p>Beilage: {{ a.filename }}</p>{% endfor %}<p>Seite {{ page }} von {{ pages }}</p>{% if page>1 %}<a href="{{ url_for('redelivery.saved',kind=kind,source_id=source_id,page=page-1) }}">Vorherige Seite</a>{% endif %} {% if page<pages %}<a href="{{ url_for('redelivery.saved',kind=kind,source_id=source_id,page=page+1) }}">Nächste Seite</a>{% endif %}</section>
-{% for b in plan.blockers %}<section class="content-card"><h2>{{ b.name }} · zuerst klären</h2><p>{{ b.message }}</p>{% for e in b.evidence if e.href %}<p><a href="{{ e.href }}">{{ e.label }}</a></p>{% endfor %}</section>{% endfor %}
-{% if token %}<form class="content-card" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="request_token" value="{{ token }}"><label>Anlass der erneuten Zustellung<textarea name="reason" required>{{ reason }}</textarea></label><label><input type="checkbox" name="checked" value="yes" required>Ich habe die gespeicherten Unterlagen, alle enthaltenen Personen und den Empfänger geprüft. Lokale Bearbeitungen sind im Anhang nicht enthalten.</label><button class="button button--primary">Unveränderte Unterlagen für erneute Zustellung bereitstellen</button><p>Danach Nachricht und Anhang prüfen und einen Outlook-Entwurf erstellen. Diese Vorbereitung verschickt keine Nachricht.</p></form>{% endif %}{% endif %}
+{% extends 'base.html' %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
+{% block title %}Gespeicherte Unterlagen nochmals zustellen{% endblock %}
+{% block content %}
+<nav class="breadcrumb"><a href="{{ source_href }}">Zu den früher versandten Unterlagen</a><span>/</span><span>Erneut zustellen</span></nav>
+<section class="page-top">
+  <div class="page-title"><h1>Gespeicherte Unterlagen nochmals zustellen{% if plan %} · {{ plan.manager_name }}{% endif %}</h1>{% if existing %}{{ state_tag('Bereits vorbereitet','open') }}{% elif error or (plan and plan.blockers) %}{{ state_tag('Zuerst klären','warning') }}{% elif token %}{{ state_tag('Vorschau','open') }}{% endif %}</div>
+  {% if plan %}{{ key_facts([('Empfänger', plan.recipient_email), ('Art', 'Unterlagen für eine Person' if kind=='person' else 'Vorjahresziele'), ('Inhalt', plan.documents|length ~ (' Formular' if plan.documents|length==1 else ' Formulare') ~ ((' und ' ~ plan.attachments|length ~ (' Beilage' if plan.attachments|length==1 else ' Beilagen')) if plan.attachments else '')), ('Früher erstellt am', date_label(plan.created_at,True))]) }}{% endif %}
+</section>
+
+{% if existing %}
+{% call todo() %}<div class="todo__item"><h3>Vorbereiteter Vorgang liegt vor</h3><p>Setze diesen Vorgang fort. Es wird keine weitere Kopie angelegt.</p><div class="button-row"><a class="button button--primary" href="{{ existing }}">Bestehende Wiederzustellung fortsetzen</a></div></div>{% endcall %}
+{% endif %}
+{% if error or (plan and plan.blockers) %}{% call todo('Zuerst klären','klaeren') %}
+{% if error %}<div class="todo__item"><p>{{ error }}</p><p class="detail-text">Es wurde kein neuer Versand ausgelöst. Prüfe die aktuellen Formulare oder die genannten Eingänge.</p></div>{% endif %}
+{% for b in (plan.blockers if plan else []) %}<div class="todo__item"><h3>{{ b.name }}</h3><p>{{ b.message }}</p>{% for e in b.evidence if e.href %}<p><a href="{{ e.href }}">{{ e.label }}</a></p>{% endfor %}</div>{% endfor %}
+{% endcall %}{% endif %}
+
+{% if token %}{% call todo('Erneute Zustellung bereitstellen','bereitstellen') %}<div class="todo__item">
+<p>Beim Bestätigen werden die gespeicherten Dateien unverändert bereitgestellt. Es wird noch keine Mail versendet; Nachricht und Outlook-Entwurf folgen im nächsten Schritt.</p>
+<form method="post" data-busy="Die gespeicherten Unterlagen werden bereitgestellt."><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="request_token" value="{{ token }}">
+<label>Anlass der erneuten Zustellung {{ mark() }}<textarea name="reason" rows="3" required>{{ reason }}</textarea></label>
+<label><input type="checkbox" name="checked" value="yes" required> Ich habe die gespeicherten Unterlagen, alle enthaltenen Personen und den Empfänger geprüft. Lokale Bearbeitungen sind im Anhang nicht enthalten.</label>
+<div class="button-row"><button class="button button--primary">Unveränderte Unterlagen für erneute Zustellung bereitstellen</button> <a href="{{ source_href }}">Abbrechen</a></div></form>
+{% call more_info() %}<p>Lokale Ergänzungen der Führungskraft sind im Anhang nicht enthalten. Bereits bearbeitete Unterlagen soll sie weiterverwenden.</p>{% endcall %}
+</div>{% endcall %}{% endif %}
+
+{% if plan %}<section class="block" id="umfang"><h2>Enthaltene Rückblicke und Ausblicke</h2>
+<p>Die Zustellung umfasst alle gespeicherten Unterlagen, auch auf weiteren Seiten.</p>
+<div class="table-wrap"><table data-server-paginated><thead><tr><th>Person</th><th>Rückblick oder Ausblick</th><th>Aktion</th></tr></thead><tbody>{% for doc in documents %}<tr><td><strong>{{ doc.person_name }}</strong></td><td>{{ 'Ausblick' if doc.kind=='outlook' else 'Rückblick' }}<br><span class="detail-text">{{ date_label(doc.period_start) }} bis {{ date_label(doc.period_end) }}</span></td><td><a href="{{ person_file_url(doc.case_id) }}">Akte dieser Person öffnen</a></td></tr>{% endfor %}</tbody></table></div>
+{% if pages > 1 %}<p class="detail-text">Seite {{ page }} von {{ pages }}. {% if page>1 %}<a href="{{ url_for('redelivery.saved',kind=kind,source_id=source_id,page=page-1) }}">Vorherige Seite</a>{% endif %} {% if page<pages %}<a href="{{ url_for('redelivery.saved',kind=kind,source_id=source_id,page=page+1) }}">Nächste Seite</a>{% endif %}</p>{% endif %}
+</section>
+{% call fold('Verlauf und Details','verlauf','Gespeicherte Dateien und Beilagen') %}
+<ul>{% for doc in documents %}<li class="detail-text">{{ doc.filename }}</li>{% endfor %}{% for a in plan.attachments %}<li class="detail-text">Beilage: {{ a.filename }}</li>{% endfor %}</ul>
+{% endcall %}{% endif %}
 {% endblock %}

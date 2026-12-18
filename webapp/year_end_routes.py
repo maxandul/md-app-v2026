@@ -65,8 +65,10 @@ def feedback(cycle_id):
                 if saved['target']!=str(paths()['handoff_dir'].resolve()):raise ValueError('Der Ablageort hat sich geändert. Vorschau erneut prüfen.')
                 action=service.prepare(db,cycle_id,**saved['proposal'],expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest(),user_id=actor(),**paths())
                 service.resume(db,action)
+                flash('Feedbacks gebündelt. Der Stand der Ablage je Führungskraft steht unten.','success')
                 return redirect(url_for('year_end.action',action_id=action))
             preview=service.plan(db,cycle_id,mode=mode,manager_pn=manager,reason=reason)
+            flash('Vorschau erstellt. Prüfe den Umfang und bestätige unten.','info')
             review_token=token('release',cycle_id,proposal=dict(mode=mode,manager_pn=manager,reason=reason),fingerprint=preview['fingerprint'],target=str(paths()['handoff_dir'].resolve()))
         except (BadSignature,ValueError,KeyError,TypeError,OSError) as exc:db.rollback();flash(str(exc),'error')
     if request.method=='GET' and mode=='individual' and manager:

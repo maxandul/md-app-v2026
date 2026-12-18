@@ -38,11 +38,11 @@ def comparison(before,after):
         left,right=old.get(assignment,{}),new.get(assignment,{})
         if not right:
             result.append(dict(label='Anstellung '+assignment,before='Im bisherigen Bestand',
-                               after='Fehlt im Export; bleibt erhalten',changed=True))
+                               after='Fehlt in der Stammdaten-Datei; bleibt erhalten',changed=True))
             continue
         if not left:
             result.append(dict(label='Anstellung '+assignment,before='nicht erfasst',
-                               after='neu im Export',changed=True))
+                               after='neu in der Stammdaten-Datei',changed=True))
         for key in EMPLOYMENT_FIELDS:
             default=None if key=='active' else ''
             add(key,left.get(key,default),right.get(key,default),'Ans. '+assignment+' · '+LABELS[key],left,right)

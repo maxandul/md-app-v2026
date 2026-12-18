@@ -1,9 +1,21 @@
-{% extends 'base.html' %}{% from 'hr/_filters.html' import search with context %}
+{% extends 'base.html' %}{% from '_bausteine.html' import more_info %}
 {% block title %}Ablage im Personaldossier · MD{% endblock %}{% block content %}
-<section class="page-head"><h1>Ablage im Personaldossier</h1><p>Ablage im Personaldossier und SAP-Datei sind getrennte Schritte. Eine lokale Datei bestätigt keine externe Verarbeitung.</p></section>
-<p><a class="button" href="{{ url_for('main.sap_exports') }}">SAP-Datei erstellen und frühere SAP-Dateien</a> · <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a></p>
-{{ search(filters,years=true,states={'open':'Ablage offen','done':'Im Personaldossier-Ausgang abgelegt','all':'Alle'}) }}
+{% set kinds = {'review':'Rückblick','outlook':'Ausblick','feedback':'Feedback-Sammlung','no_md':'Kein MD'} %}
+<section class="page-head page-head--compact"><p class="kicker"><a href="{{ url_for('hr.data_hub') }}">Auswertung und Export</a></p><h1>Ablage im Personaldossier</h1>
+<p class="lead">Welche Dokumente und Feedback-Sammlungen im Personaldossier-Ausgang liegen und wo die Ablage noch offen ist.</p>
+{% call more_info() %}<p>Die Ablage im Personaldossier und die <a href="{{ url_for('main.sap_exports') }}">SAP-Datei</a> sind getrennte Schritte. Eine Datei im Personaldossier-Ausgang bestätigt nicht, dass sie im Personaldossier verarbeitet wurde.</p><p>Zum Stand des Durchlaufs: <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a>.</p>{% endcall %}
+</section>
+<form method="get" class="content-card compact-filter">
+<div class="compact-filter__wide"><label for="h-q">Name oder Datei</label><input id="h-q" name="q" value="{{ filters.q }}"></div>
+<div><label for="h-state">Ansicht</label><select id="h-state" name="state">{% for value,label in {'open':'Ablage offen','done':'Im Personaldossier-Ausgang abgelegt','all':'Alle'}.items() %}<option value="{{ value }}"{% if filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="h-year">Jahr</label><input id="h-year" name="year" type="number" min="1900" max="2200" value="{{ filters.year or '' }}" placeholder="Alle Jahre"></div>
+<div><label for="h-size">Pro Seite</label><select id="h-size" name="page_size">{% for n in [25,50,100] %}<option{% if filters.page_size==n %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+<button class="button button--small">Anzeigen</button>
+</form>
 {% include 'hr/_pager.html' %}
-<div class="table-wrap"><table><thead><tr><th>Person / Art</th><th>Dokument</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
-{% for row in rows %}<tr><td>{{ row.subject }} · PN {{ row.pn }}<br>{{ {'review':'Rückblick','outlook':'Ausblick','feedback':'Feedback','no_md':'Kein MD'}.get(row.kind,row.kind) }} · {{ row.year }}</td><td>{{ row.filename or 'Noch kein Ablagename' }}<br>{{ row.stamp|zeitpunkt }}</td><td>{{ row.label }}</td><td><a href="{{ row.href }}">{{ 'Bündel herunterladen' if row.target=='feedback_bundle' else 'Nachweis / Verlauf öffnen' }}</a></td></tr>{% else %}<tr><td colspan="4">Keine passenden Einträge.</td></tr>{% endfor %}
-</tbody></table></div>{% endblock %}
+<div class="table-wrap"><table><thead><tr><th>Person · Dokument</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
+{% for row in rows %}<tr><td><strong>{{ row.subject }}</strong> · {{ kinds.get(row.kind,row.kind) }} {{ row.year }}<br><span class="detail-text">{{ row.filename or 'Noch kein Ablagename' }} · {{ row.stamp|zeitpunkt }} · PN {{ row.pn }}</span></td><td>{{ row.label }}</td><td><a href="{{ row.href }}">{{ 'Sammlung herunterladen' if row.target=='feedback_bundle' else 'Nachweis und Verlauf öffnen' }}</a></td></tr>
+{% else %}<tr><td colspan="3">{% if filters.state=='open' and not filters.q and not filters.year %}Nichts offen: Alle Dokumente liegen im Personaldossier-Ausgang.{% else %}Keine passenden Einträge.{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if filters.state=='open' %}<p class="detail-text"><a href="{{ filter_url(state='done') }}">Bereits abgelegte anzeigen</a></p>{% endif %}
+{% endblock %}

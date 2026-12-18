@@ -1,10 +1,17 @@
 {% extends 'base.html' %}
+{% from '_bausteine.html' import state_tag, fold %}
 {% block title %}Heute · MD-Verwaltung{% endblock %}
 {% block content %}
-<section class="page-head"><p class="kicker">Mitarbeitenden-Dialog</p><h1>Heute</h1><p>Was du entscheiden musst, worauf wir warten und was mit einem Schritt erledigt ist.</p></section>
+{% set decide = blocks|selectattr('key','equalto','decide')|first %}
+{# Lines count different things (documents, managers, files): the tag counts the lines. #}
+{% set decide_count = decide.lines|rejectattr('sub')|list|length if decide else 0 %}
+<section class="page-top">
+  <div class="page-title"><h1>Heute</h1>{{ state_tag(decide_count ~ (' Punkt' if decide_count==1 else ' Punkte') ~ ' zu entscheiden','warning') if decide_count else state_tag('Nichts zu entscheiden','done') }}</div>
+  <p>Links: was du entscheidest. Mitte: worauf du wartest. Rechts: was mit einem Sammelschritt erledigt ist.</p>
+</section>
 <div class="task-groups today-blocks">
 {% for block in blocks %}
-  <section class="task-group" data-today="{{ block.key }}"><h2>{{ block.title }}</h2>
+  <section class="task-group{% if block.key=='decide' and block.lines %} task-group--todo{% endif %}" data-today="{{ block.key }}"><h2>{{ block.title }}</h2>
   {% if block.lines %}<ul class="today-lines">
   {% for item in block.lines %}<li{% if item.sub %} class="today-sub"{% endif %}><a href="{{ url_for(item.endpoint, **item.args) }}">{% if item.prefix %}{{ item.prefix }} {% endif %}<strong>{{ item.count_text }}</strong> {{ item.text }}</a>{% if item.note %}<br><span class="muted">{{ item.note }}</span>{% endif %}</li>
   {% endfor %}</ul>
@@ -12,5 +19,9 @@
   </section>
 {% endfor %}
 </div>
-<section class="content-card"><div class="section-heading"><h2>Zu bearbeiten</h2><a href="{{ url_for('hr.work', state='open') }}">Alle {{ total }} anzeigen</a></div><p class="muted">Einzelne Aufgaben über alle Jahre, bis zu {{ page_size }} angezeigt.</p>{% include 'hr/_tasks.html' %}</section>
+{# The same open tasks as the lines above, one row per task: folded, so nothing is shown twice. #}
+{% call fold('Einzelne Aufgaben', 'aufgaben', ('Dieselben offenen Aufgaben wie oben, je Vorgang eine Zeile' ~ (' · ' ~ total if total else ''))) %}
+<p class="detail-text">Über alle Jahre, bis zu {{ page_size }} angezeigt. <a href="{{ url_for('hr.work', state='open') }}">Alle {{ total }} anzeigen</a></p>
+{% include 'hr/_tasks.html' %}
+{% endcall %}
 {% endblock %}

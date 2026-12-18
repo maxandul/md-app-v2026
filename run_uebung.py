@@ -34,9 +34,10 @@ def main() -> int:
     except Exception as exc:  # pragma: no cover - Meldung für den Arbeitsplatz
         print(f"Die Übung konnte nicht vorbereitet werden: {type(exc).__name__}: {exc}", flush=True)
         if isinstance(exc, OSError):
-            print("Ein Ordner oder eine Datei liess sich nicht schreiben. Liegt die App in einem synchronisierten "
-                  "Ordner (OneDrive, Netzlaufwerk)? Dann die Übung mit einem lokalen Ordner starten, zum Beispiel: "
-                  "MD-Uebung.bat --ordner C:\\Temp\\md-uebung", flush=True)
+            print("Ein Ordner oder eine Datei liess sich nicht schreiben. Oft hält ein Virenscanner eine frisch "
+                  "geschriebene Datei kurz fest: Dann die Übung einfach nochmals starten. Liegt die App in einem "
+                  "synchronisierten Ordner (OneDrive, Netzlaufwerk), die Übung mit einem lokalen Ordner starten, "
+                  "zum Beispiel: MD-Uebung.bat --ordner C:\\Temp\\md-uebung", flush=True)
         return 1
     print(f"Übungsordner: {directory}", flush=True)
     if args.nur_aufbauen:

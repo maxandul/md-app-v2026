@@ -58,6 +58,10 @@ Listen zeigen Offenes. Erledigtes eingeklappt mit Anzahl:
 - Schweizer Schreibweise: kein ß, immer ss; Umlaute ä, ö, ü normal schreiben.
 - Nicht «SAP-Export»: eingehend «Stammdaten-Datei aus SAP», ausgehend «SAP-Datei».
 - Nicht «Fassung»: je nach Sinn «Version» oder «Dokument».
+- «Scan» heisst nur das eingescannte Papier. Das Postfach wird «gelesen»; ein Lauf heisst «Durchgang».
+- «Stammdaten-Abgleich» und «Stammdaten aus SAP», nicht «SAP-Abgleich» oder «SAP-Daten».
+- Nicht «Stapel»: «Erinnerungen an N Führungskräfte», «Versand der Nachforderungen».
+- Ein Anliegen oder ein Rückblick ist «erledigt»; «abgeschlossen» wird nur der Durchlauf.
 - Weitere ersetzte Begriffe: `REPLACED` in `tests/test_terms.py`.
 
 ## 8. Kapitelleiste

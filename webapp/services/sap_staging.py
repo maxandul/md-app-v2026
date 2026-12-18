@@ -129,7 +129,7 @@ def parse(path, frame=None):
             for col in ('Rufname','Nachname','lange ID/Nummer'):
                 if col not in frame:continue
                 if len({legacy.clean(v) for v in rows[col]})>1:errors.append('Widersprüchliche Personenangabe: '+col)
-            if not assignment or any(not legacy.clean(v) for v in rows[assignment]):errors.append('Anstellungsnummer fehlt; bitte im Export klären.')
+            if not assignment or any(not legacy.clean(v) for v in rows[assignment]):errors.append('Anstellungsnummer fehlt; bitte in SAP klären.')
             for col in ('Eintritt','Austritt','Ende Probezeit'):
                 # Unformatted Excel serial numbers are ambiguous. Timestamp
                 # treats numbers as epoch offsets, not Excel calendar dates.
@@ -271,7 +271,7 @@ def check_source(batch):
     """
     source=Path(batch['stored_path'])
     if not source.is_file() or legacy.file_sha256(source)!=batch['sha256']:
-        raise ValueError('Der Originalexport fehlt oder wurde verändert. Vor Übernahme die Quelle klären.')
+        raise ValueError('Die hochgeladene Originaldatei fehlt oder wurde verändert. Vor Übernahme die Quelle klären.')
     # Also protect previews created before the required-column check existed.
     missing=preview_frame(source).attrs['missing_columns']
     summary=json.loads(batch['summary_json'])

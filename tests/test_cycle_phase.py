@@ -22,7 +22,7 @@ class CyclePhaseTest(unittest.TestCase):
     def head(self):
         """The phase word in the head of the cycle page."""
         html = self.client.get(f'/durchlauf?cycle_id={self.cycle_id}').get_data(as_text=True)
-        return re.search(r'<h1>[^<]*<span class="status" data-phase="(\w+)">([^<]*)</span></h1>', html).groups()
+        return re.search(r'<h1>[^<]*</h1><span class="state-tag state-tag--\w+" data-phase="(\w+)">([^<]*)</span>', html).groups()
 
     def step(self, number):
         html = self.client.get(f'/durchlauf?cycle_id={self.cycle_id}').get_data(as_text=True)

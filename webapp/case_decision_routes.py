@@ -53,6 +53,7 @@ def requirement(case_id,kind):
         try:
             if request.form.get('phase') in ('apply','edit'):
                 saved=proof(case_id,kind);proposal=saved['proposal']
+                if request.form['phase']=='edit':flash('Deine Eingaben stehen wieder zur Bearbeitung bereit. Gespeichert ist noch nichts.','info')
                 if request.form['phase']=='apply':
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den Fallentscheid und seine Auswirkungen bestätigen.')
                     service.apply(db,case_id,kind,**proposal,expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['decision_token'].encode()).hexdigest(),user_id=actor())
@@ -79,6 +80,7 @@ def probation(case_id):
         try:
             if request.form.get('phase') in ('apply','edit'):
                 saved=proof(case_id,'probation');proposal=saved['proposal']
+                if request.form['phase']=='edit':flash('Deine Eingaben stehen wieder zur Bearbeitung bereit. Gespeichert ist noch nichts.','info')
                 if request.form['phase']=='apply':
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den Entscheid zum Ausblick ausdrücklich bestätigen.')
                     target=service.decide_probation(db,case_id,**proposal,expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['decision_token'].encode()).hexdigest(),user_id=actor())

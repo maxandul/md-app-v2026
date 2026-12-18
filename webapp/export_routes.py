@@ -27,7 +27,7 @@ def proof(kind,cycle_id):
     return value
 
 
-def render(template,**values):return render_template(template,active_nav='sap_export',csrf_token=session['goal_csrf'],**values)
+def render(template,active_nav='sap_export',**values):return render_template(template,active_nav=active_nav,csrf_token=session['goal_csrf'],**values)
 
 
 def page(plan=None,**values):
@@ -102,5 +102,6 @@ def close(cycle_id):
     except LookupError:abort(404)
     record=db.execute('SELECT * FROM workflow_cycle_closures WHERE cycle_id=?',(cycle_id,)).fetchone()
     saved_summary=json.loads(record['summary_json']) if record else None
-    return render('export_work/closure.html',plan=plan,record=record,saved_summary=saved_summary,reason=reason,owner=owner,
+    # Closing is the last step of the cycle: the menu shows «Durchlauf», not «Auswertung und Export».
+    return render('export_work/closure.html',active_nav='cycle',plan=plan,record=record,saved_summary=saved_summary,reason=reason,owner=owner,
         review_token=token('close',cycle_id,plan['fingerprint']))

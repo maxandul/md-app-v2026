@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 import importlib
+import io
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ import tempfile
 import types
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from flask import Flask
 
@@ -24,7 +26,7 @@ import run_uebung
 from tests.test_date_format import iso_dates
 from tests.test_end_to_end_walkthrough import WalkthroughBrowser
 from tests.test_terms import replaced_terms
-from uebung import bestand
+from uebung import bestand, dateien
 from uebung.app import create_practice_app, new_directory
 from webapp import create_app
 from webapp.adapters import outlook
@@ -224,6 +226,69 @@ class BuildTest(PracticeFixture, unittest.TestCase):
         response = self.app.test_client().get('/start')
         names = [header.split('=', 1)[0] for header in response.headers.getlist('Set-Cookie')]
         self.assertEqual(names, ['md_uebung_session'])
+
+
+class WatchedFolderTest(unittest.TestCase):
+    """A synchronised or scanned folder locks a file just written for a moment (Windows: «Invalid argument»)."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        pause = patch.object(dateien, 'PAUSE', 0)
+        pause.start()
+        self.addCleanup(pause.stop)
+
+    def test_a_write_refused_at_first_is_tried_again(self):
+        target = self.root / 'datei.bin'
+        real, calls = Path.write_bytes, []
+
+        def refused_twice(path, content):
+            calls.append(path.name)
+            if len(calls) <= 2:
+                raise OSError(22, 'Invalid argument')
+            return real(path, content)
+
+        with patch.object(Path, 'write_bytes', refused_twice):
+            dateien.write_bytes(target, b'inhalt')
+        self.assertEqual((calls, target.read_bytes()), (['datei.bin'] * 3, b'inhalt'))
+
+    def test_a_write_refused_every_time_fails_with_the_error(self):
+        with patch.object(Path, 'write_bytes', side_effect=OSError(22, 'Invalid argument')) as write:
+            with self.assertRaises(OSError):
+                dateien.write_bytes(self.root / 'datei.bin', b'inhalt')
+        self.assertEqual(write.call_count, dateien.ATTEMPTS)
+
+    def test_templates_are_written_once_and_never_opened_again_while_building(self):
+        # Writing a template, reading it back and overwriting it failed on a workstation (third file).
+        from uebung.dokumente import write_templates
+        opened, real = [], io.open
+
+        def watched(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and str(self.root) in str(file):
+                opened.append(Path(file).name)
+            return real(file, *args, **kwargs)
+
+        with patch('io.open', watched):
+            paths = write_templates(self.root / 'vorlagen')
+        self.assertEqual(sorted(opened), ['outlook.docx', 'probation.docx', 'review.docx'])
+        for kind, path in paths.items():
+            with zipfile.ZipFile(path) as archive:
+                self.assertIn('word/document.xml', archive.namelist(), kind)
+
+    def test_stock_builds_although_every_file_is_refused_once(self):
+        refused, real = set(), Path.write_bytes
+
+        def refused_once(path, content):
+            if path not in refused:
+                refused.add(path)
+                raise OSError(22, 'Invalid argument')
+            return real(path, content)
+
+        with patch.object(Path, 'write_bytes', refused_once):
+            app = create_practice_app(self.root / 'uebung', today=TODAY, testing=True)
+        self.assertTrue((self.root / 'uebung' / bestand.NEW_SAP_FILE).is_file())
+        self.assertEqual(len(app.config['OUTLOOK_STAND_IN'].inbox_mails()), 18)
 
 
 class WithoutPracticeTest(unittest.TestCase):

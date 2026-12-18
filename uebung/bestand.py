@@ -14,6 +14,8 @@ import uuid
 
 import pandas as pd
 
+from .dateien import read_bytes, write_bytes
+
 DOMAIN = 'example.invalid'
 HR_MAILBOX = 'hr-uebung@' + DOMAIN
 NEW_SAP_FILE = 'Personaldaten_neu.xlsx'
@@ -132,9 +134,11 @@ def sap_row(person: Person, *, manager: str | None = None, unit: str | None = No
     }
 
 
-def write_export(target: Path, rows: list[dict]) -> Path:
-    pd.DataFrame(rows).to_excel(target, index=False)
-    return target
+def export_bytes(rows: list[dict]) -> bytes:
+    """Ein SAP-Export als XLSX im Arbeitsspeicher."""
+    buffer = BytesIO()
+    pd.DataFrame(rows).to_excel(buffer, index=False)
+    return buffer.getvalue()
 
 
 def first_export(today: date) -> list[dict]:
@@ -200,27 +204,22 @@ INBOX_RETURNS = (
 )
 
 
-def form_file(item: Return, directory: Path, review_year: int) -> tuple[str, bytes]:
-    from .dokumente import feedback_pdf, form_pdf
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / (uuid.uuid4().hex + '.pdf')
+def form_file(item: Return, review_year: int) -> tuple[str, bytes]:
+    from .dokumente import feedback_pdf, form_pdf, pdf_bytes
     person = item.person
     if item.kind == 'feedback':
-        feedback_pdf(target, name=person.name, pn=item.manager.pn, text='Mehr Zeit für Rückfragen')
-        name = f'Feedback_{person.last}_{person.first}.pdf'
-    else:
-        year = review_year if item.kind == 'review' else review_year + 1
-        form_pdf(target, kind=item.kind, rating=item.rating, pn=item.pn or person.pn, manager=item.manager.pn,
-                 year=year, employee_name=person.name)
-        label = 'Rückblick' if item.kind == 'review' else 'Ausblick'
-        name = f'{label}_{year}_{person.last}_{person.first}_{item.pn or person.pn}.pdf'
-    content = target.read_bytes()
-    target.unlink()
-    return name, content
+        content = pdf_bytes(lambda target: feedback_pdf(target, name=person.name, pn=item.manager.pn,
+                                                        text='Mehr Zeit für Rückfragen'))
+        return f'Feedback_{person.last}_{person.first}.pdf', content
+    year = review_year if item.kind == 'review' else review_year + 1
+    content = pdf_bytes(lambda target: form_pdf(target, kind=item.kind, rating=item.rating, pn=item.pn or person.pn,
+                                                manager=item.manager.pn, year=year, employee_name=person.name))
+    label = 'Rückblick' if item.kind == 'review' else 'Ausblick'
+    return f'{label}_{year}_{person.last}_{person.first}_{item.pn or person.pn}.pdf', content
 
 
-def deliver(outlook, item: Return, directory: Path, review_year: int, received: datetime) -> None:
-    name, content = form_file(item, directory, review_year)
+def deliver(outlook, item: Return, review_year: int, received: datetime) -> None:
+    name, content = form_file(item, review_year)
     label = {'review': 'Rückblick', 'outlook': 'Ausblick', 'feedback': 'Feedback'}[item.kind]
     sender = item.manager.address or f'{item.manager.pn}@{DOMAIN}'
     outlook.deliver(sender_email=sender, subject=f'{label} {item.person.name}', received_at=received,
@@ -234,8 +233,11 @@ def deadlines(today: date) -> tuple[str, str]:
     return (today - timedelta(days=10)).isoformat(), (today + timedelta(days=21)).isoformat()
 
 
-def _take_over(db, path: Path):
+def _take_over(db, path: Path, rows: list[dict]):
+    """Einen SAP-Export einmal in den Übungsordner schreiben und über den Stammdaten-Abgleich übernehmen."""
     from webapp.services import sap_staging
+    write_bytes(path, export_bytes(rows))
+    read_bytes(path)  # wartet, bis die neue Datei wieder lesbar ist (Synchronisation, Virenscanner)
     batch = sap_staging.stage(db, path, original_filename=path.name)
     result = sap_staging.apply_clear(db, batch)
     if result.outcome != 'applied':
@@ -281,29 +283,23 @@ def build(app, outlook, directory: Path, today: date) -> dict:
         db = get_db()
         outlook.phase = 'bestand'
         return_decisions.set_mode(db, 'apply')
-        first = _take_over(db, write_export(sources / 'Personaldaten_Stand_1.xlsx', first_export(today)))
+        first = _take_over(db, sources / 'Personaldaten_Stand_1.xlsx', first_export(today))
         cycle_id = create_cycle(db, review_year=year, sap_import_id=first.import_id,
                                 review_due_date=review_due, outlook_due_date=outlook_due)
         _send_everything_ready(app, db, cycle_id)
         # Ein Eintritt nach dem Hauptversand: aufgenommen, seine Unterlagen sind für den Nachversand bereit.
-        _take_over(db, write_export(sources / 'Personaldaten_Stand_2.xlsx', second_export(today)))
+        _take_over(db, sources / 'Personaldaten_Stand_2.xlsx', second_export(today))
         keys = {candidate.key
                 for candidate in cycle_additions.proposal(db, cycle_id)}
         if keys:
             cycle_additions.take_up(db, cycle_id, keys)
         received = datetime.combine(today - timedelta(days=20), time(9, 0)).astimezone()
         for index, item in enumerate(EARLIER_RETURNS):
-            deliver(outlook, item, sources / 'pdf', year, received + timedelta(hours=index))
+            deliver(outlook, item, year, received + timedelta(hours=index))
         _scan(app, db)
         received = datetime.combine(today - timedelta(days=2), time(8, 0)).astimezone()
         for index, item in enumerate(INBOX_RETURNS):
-            deliver(outlook, item, sources / 'pdf', year, received + timedelta(minutes=37 * index))
-        write_export(directory / NEW_SAP_FILE, new_export(today))
+            deliver(outlook, item, year, received + timedelta(minutes=37 * index))
+        write_bytes(directory / NEW_SAP_FILE, export_bytes(new_export(today)))
         outlook.phase = 'uebung'
     return {'cycle_id': cycle_id, 'review_year': year, 'review_due': review_due, 'outlook_due': outlook_due}
-
-
-def export_bytes(rows: list[dict]) -> bytes:
-    buffer = BytesIO()
-    pd.DataFrame(rows).to_excel(buffer, index=False)
-    return buffer.getvalue()

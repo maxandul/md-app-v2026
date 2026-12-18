@@ -21,6 +21,8 @@ from threading import Lock
 
 from webapp.adapters.outlook import DraftResult, InboundAttachment, InboundMessage
 
+from .dateien import read_bytes, read_text, write_bytes, write_text
+
 OUTBOX = 'postausgang'
 INBOX = 'posteingang'
 INBOX_FOLDER = 'Posteingang'
@@ -66,7 +68,7 @@ class PracticeOutlook:
                       'phase': self.phase, 'absender': sender_email, 'empfaenger': recipient_email,
                       'betreff': subject, 'text': body, 'anhaenge': [Path(str(item)).name for item in attachments]}
             target = self.outbox / f'{number:05d}.json'
-            target.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding='utf-8')
+            write_text(target, json.dumps(record, ensure_ascii=False, indent=2))
         return entry_id
 
     def _message(self, kind, *, sender_email, recipient_email, subject, body_html, attachments) -> DraftResult:
@@ -90,7 +92,7 @@ class PracticeOutlook:
         records = []
         for path in sorted(self.outbox.glob('*.json')):
             try:
-                records.append(json.loads(path.read_text(encoding='utf-8')))
+                records.append(json.loads(read_text(path)))
             except (OSError, ValueError):
                 continue
         return records
@@ -106,19 +108,19 @@ class PracticeOutlook:
             folder.mkdir()
             names = []
             for index, (filename, content) in enumerate(attachments, 1):
-                (folder / f'{index:02d}.bin').write_bytes(content)
+                write_bytes(folder / f'{index:02d}.bin', content)
                 names.append(filename)
             mail = {'entry_id': entry_id, 'internet_message_id': f'<{entry_id.lower()}@example.invalid>',
                     'absender': sender_email, 'betreff': subject, 'empfangen': received_at.isoformat(timespec='seconds'),
                     'text': body, 'anhaenge': names, 'ordner': INBOX_FOLDER, 'verschoben': ''}
-            (folder / 'mail.json').write_text(json.dumps(mail, ensure_ascii=False, indent=2), encoding='utf-8')
+            write_text(folder / 'mail.json', json.dumps(mail, ensure_ascii=False, indent=2))
         return entry_id
 
     def _mails(self):
         for folder in sorted(path for path in self.inbox.iterdir() if path.is_dir()):
             path = folder / 'mail.json'
             if path.is_file():
-                yield folder, json.loads(path.read_text(encoding='utf-8'))
+                yield folder, json.loads(read_text(path))
 
     def inbox_mails(self) -> list[dict]:
         return [mail for _folder, mail in self._mails()]
@@ -129,7 +131,7 @@ class PracticeOutlook:
         for folder, mail in self._mails():
             if mail['ordner'] != INBOX_FOLDER:
                 continue
-            attachments = tuple(InboundAttachment(index, name, (folder / f'{index:02d}.bin').read_bytes())
+            attachments = tuple(InboundAttachment(index, name, read_bytes(folder / f'{index:02d}.bin'))
                                 for index, name in enumerate(mail['anhaenge'], 1))
             messages.append(InboundMessage(
                 entry_id=mail['entry_id'], internet_message_id=mail['internet_message_id'],
@@ -151,7 +153,7 @@ class PracticeOutlook:
             mail['ordner'] = target_folder
             mail['verschoben'] = _now()
             mail['verschoben_id'] = mail['entry_id'] + '-VERSCHOBEN'
-            (folder / 'mail.json').write_text(json.dumps(mail, ensure_ascii=False, indent=2), encoding='utf-8')
+            write_text(folder / 'mail.json', json.dumps(mail, ensure_ascii=False, indent=2))
         return mail['verschoben_id']
 
     def forward_for_processing(self, *, mailbox_name='', entry_id, recipient_email, subject, body_text,

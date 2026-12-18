@@ -1,0 +1,65 @@
+# Seitenregeln
+
+Gilt für jede Arbeitsseite. Bausteine: Klassen in `webapp/static/app.css` (Abschnitt «Page building blocks»),
+Makros in `webapp/templates/_bausteine.html`. Musterseiten: `parts/detail.html`, `returns/detail.html`.
+
+## 1. Reihenfolge
+Brotkrumen → Titel mit Stand-Etikett → Kopfangaben (3–5) → «Zu tun» → Inhaltsblöcke (höchstens drei offen)
+→ «Weitere Aktionen» (eingeklappt) → «Verlauf und Details» (eingeklappt).
+
+```html
+<section class="page-top">
+  <div class="page-title"><h1>Ausblick 2027 · Lena Meier</h1>{{ state_tag('Offen · Frist 31.01.2027') }}</div>
+  {{ key_facts([('Führungskraft', 'Eva Sommer'), ('Zeitraum', '01.01.2027 bis 31.12.2027')]) }}
+</section>
+{% call todo() %}<div class="todo__item"><h3>Eingang zuerst klären</h3><p>…</p></div>{% endcall %}
+{{ nothing_to_do('Gewartet wird auf das PDF von Eva Sommer bis 31.01.2027.') }}  {# wenn nichts zu tun ist #}
+<section class="block"><h2>Unterlagen und Dokumente</h2>…</section>
+{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Zuständigkeit ändern, …') %}
+  {% call action('Zuständigkeit ändern', 'Andere Führungskraft oder anderer Zeitraum.', 'aendern') %}<form>…</form>{% endcall %}
+  {{ action_link('Teil entfallen lassen', 'Nimmt nur diesen Teil aus den offenen Pflichten.', url) }}
+{% endcall %}
+{% call fold('Verlauf und Details', 'verlauf') %}…{% endcall %}
+```
+«Zu tun» erscheint nur, wenn hier etwas zu entscheiden oder zu erledigen ist; sonst genau eine Zeile «Nichts zu tun.»
+mit dem, worauf gewartet wird. Stand-Etikett: `state_tag(text, tone)` mit `open`, `warning`, `done`, `muted`.
+
+## 2. Je Block
+- Der Titel sagt, was man hier tut oder sieht («Unterlagen und Dokumente»), keine Aufzählung von Fällen.
+- Höchstens zwei Sätze Fliesstext. Erklärungen hinter «Mehr dazu»: `{% call more_info() %}<p>…</p>{% endcall %}`.
+- Technische Angaben (Pfade, Prüfsummen, Herkunft einer Prüfung) nur unter «Verlauf und Details».
+
+## 3. Drei Textstufen
+- Wichtig: `{% call important() %}…{% endcall %}` (gelber Kasten) – nur wenn eine Handlung nötig ist oder etwas schiefgehen kann.
+- Normal: gewöhnlicher Text.
+- Detail: `<p class="detail-text">…</p>` (grau, kleiner).
+
+## 4. Bearbeitbar oder Anzeige
+- Eingabefelder nur für Bearbeitbares; Anzeige nie als Feld, sondern als Text oder `key_facts`.
+- Beschriftung über dem Feld, mit Marke: `<label>Zeitraum von {{ mark() }}<input …></label>` → «(Pflicht)»,
+  `{{ mark(false) }}` → «(freiwillig)».
+- Je Block höchstens ein gefüllter Hauptknopf `button button--primary`; Nebenaktionen `button button--quiet`;
+  reine Navigation als Link (`<a href>`), nicht als Knopf.
+
+## 5. Erledigtes
+Listen zeigen Offenes. Erledigtes eingeklappt mit Anzahl:
+`<details class="more-info"><summary>3 erledigte anzeigen</summary>…</details>`.
+
+## 6. Rückmeldung
+- Nach jedem Klick eine Meldung (`flash(text, 'success'|'error'|'info')`); `base.html` zeigt sie oben mit
+  «Erledigt», «Fehler» oder «Hinweis». Liegt die Meldung ausserhalb des sichtbaren Bereichs, bleibt sie unten rechts stehen.
+- Beim Absenden sperrt `busy.js` den geklickten Knopf («Bitte warten …»). Lange Vorgänge erhalten einen Text:
+  `<form method="post" data-busy="Das Postfach wird gelesen. Das kann eine Minute dauern.">`.
+- Formulare, deren Antwort eine Datei ist (Download), erhalten `data-busy="off"`.
+- Öffnet ein Link einen Anker in einem eingeklappten Teil (`#aendern`), klappt `page_open.js` ihn auf.
+
+## 7. Sprache
+- Du-Form, kurze Sätze, HR-Wörter statt Systemwörter («Automatisch übernommen, nicht von HR gegengelesen»).
+- Schweizer Schreibweise: kein ß, immer ss; Umlaute ä, ö, ü normal schreiben.
+- Nicht «SAP-Export»: eingehend «Stammdaten-Datei aus SAP», ausgehend «SAP-Datei».
+- Nicht «Fassung»: je nach Sinn «Version» oder «Dokument».
+- Weitere ersetzte Begriffe: `REPLACED` in `tests/test_terms.py`.
+
+## 8. Kapitelleiste
+«Auf dieser Seite» (`page_chapters.js`) erscheint nur auf Hilfe und Einrichtung (`data-chapters="on"`).
+Arbeitsseiten werden stattdessen nach diesen Regeln kurz gehalten.

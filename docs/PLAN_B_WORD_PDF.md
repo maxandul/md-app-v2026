@@ -169,7 +169,7 @@ Produktivpostfach und Zertifikaten bleibt Teil des Bürotests.
 1. Echte alte PDF-Vorlagen sowie ausgefüllte Ausblick- und Probezeit-PDFs beider
    Microsoft-Exportwege für die Layoutfreigabe prüfen. Bis dahin bleibt die
    Kontrolle am Original verpflichtend. Unbekannte Vorlagen werden manuell ergänzt.
-2. Gemeinsamer fachlicher Abnahmetest von Versand bis Dossier und SAP-Export.
+2. Gemeinsamer fachlicher Abnahmetest von Versand bis Dossier und SAP-Datei.
 
 ## Oberfläche und Serveradresse (9. Oktober 2026)
 

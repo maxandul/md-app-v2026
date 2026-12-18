@@ -80,7 +80,7 @@ class PartChangeTest(unittest.TestCase):
         self.assertEqual(parts.resolve(self.db,self.case_id,'outlook')['period_start'],'2026-03-01')
         self.assertEqual([r[0] for r in self.db.execute("SELECT reason FROM hr_part_responsibilities")],[''])
         page=self.client.get(response.location);self.assertEqual(page.status_code,200)
-        self.assertIn('Begründung (freiwillig)',page.text);self.assertNotIn('<textarea name="reason" required',page.text)
+        self.assertIn('Begründung <span class="field-mark">(freiwillig)</span>',page.text);self.assertNotIn('<textarea name="reason" required',page.text)
         history=self.client.get('/mitarbeitende/111113?verlauf=1').text
         self.assertEqual(history.count('Zuständigkeit für den Ausblick 2026 geändert'),2)
 

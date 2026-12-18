@@ -148,7 +148,7 @@ class WebAppIntegrationTest(unittest.TestCase):
         response = self.client.get("/", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         self.assertIn("SAP-Datenstände", response.get_data(as_text=True))
-        self.assertIn("Vollständige SAP-Exporte importieren", response.get_data(as_text=True))
+        self.assertIn("Vollständige Stammdaten-Dateien aus SAP einlesen", response.get_data(as_text=True))
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertEqual(response.headers["X-Frame-Options"], "DENY")
 
@@ -326,7 +326,7 @@ class WebAppIntegrationTest(unittest.TestCase):
             "/stammdaten": "SAP-Datenstände",
             "/dialoge": "<h1>Ereignisse</h1>",
             "/ruecklaeufe": "PDFs prüfen und verarbeiten",
-            "/sap-export": "SAP-Export vorbereiten",
+            "/sap-export": "SAP-Datei erstellen",
             "/auswertungen": "Prozess- und Organisationsauswertungen",
         }
         for path, heading in pages.items():

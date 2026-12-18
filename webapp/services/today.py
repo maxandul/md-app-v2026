@@ -81,7 +81,7 @@ def master_data_lines(counts) -> list:
     page = 'sap_work.index'
     return [line('sap_decisions', counts['decisions'], ('Entscheid im Stammdaten-Abgleich', 'Entscheide im Stammdaten-Abgleich'),
                  page, _anchor='zu-entscheiden'),
-            line('sap_waiting', 1 if counts['waiting'] else 0, 'SAP-Datei wartet auf deine Bestätigung', page)]
+            line('sap_waiting', 1 if counts['waiting'] else 0, 'Stammdaten-Datei wartet auf deine Bestätigung', page)]
 
 
 def reminder_counts(db, cycles, today=None) -> dict:

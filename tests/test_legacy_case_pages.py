@@ -86,11 +86,14 @@ class LegacyCasePagesTest(unittest.TestCase):
         self.assertEqual(docs.count('>Original öffnen</a>'), 2)
         self.assertIn('Aktuell', docs)
         self.assertIn('Ersetzt', docs)
-        self.assertIn('Ersetzt die frühere Fassung: Unterschrift fehlte in der ersten Fassung', docs)
+        self.assertIn('Ersetzt die frühere Version: Unterschrift fehlte in der ersten Fassung', docs)
         self.assertIn('05.01.2026', docs)
-        self.assertEqual(docs.count('<summary>Prüfsumme</summary>'), 2)
+        # The checksums are technical details: folded under «Verlauf und Details», one per version.
+        page = self.part_page()
+        sums = page[page.index('id="pruefsummen"'):]
+        self.assertEqual(sums.count('<summary>Prüfsumme</summary>'), 2)
         self.assertIn(f'href="/arbeit/ruecklaeufe/{doc}?back=', docs)  # the current return can be opened
-        self.assertIn('Eingereichte Fassung nicht übernommen', docs)
+        self.assertIn('Eingereichtes Dokument nicht übernommen', docs)
         self.assertIn(f'href="/word-pdf-imports/{incoming}"', docs)
         self.assertIn('25.01.2026', docs)
         self.assertNotIn('ß', docs)
@@ -108,6 +111,20 @@ class LegacyCasePagesTest(unittest.TestCase):
         html = self.part_page()
         self.assertNotIn('id="dokumente"', html)
         self.assertNotIn('Original öffnen', html)
+
+    def test_open_part_names_the_deadline_and_says_when_it_is_overdue(self):
+        def due(value):
+            self.db.execute("UPDATE document_obligations SET due_date=? WHERE document_kind='review'", (value,))
+            self.db.commit()
+        due('2999-01-31')
+        html = self.part_page()
+        self.assertIn('<span class="state-tag state-tag--open">Offen · Frist 31.01.2999</span>', html)
+        self.assertIn('Gewartet wird auf das ausgefüllte PDF', html)
+        due('2000-01-31')
+        html = self.part_page()
+        self.assertIn('<span class="state-tag state-tag--warning">Überfällig seit 31.01.2000</span>', html)
+        self.assertIn('ist seit 31.01.2000 überfällig', html)
+        self.assertNotIn('Gewartet wird auf das ausgefüllte PDF', html)
 
     def test_file_link_documents_leads_to_the_section(self):
         doc, _ = self.imported()
@@ -145,7 +162,7 @@ class LegacyCasePagesTest(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE employees SET org_unit='Später geändert' WHERE pn='111118'")
         head = self.page(f'/arbeit/dialogteile/{case}/review').split('</section>', 1)[0]
-        self.assertIn(f'OE: {unit}</p>', head)  # saved, not the later master data
+        self.assertIn(f'<dt>OE</dt><dd>{unit}</dd>', head)  # saved, not the later master data
         self.assertNotIn('Später geändert', head)
 
     # -- redirects of the former pages ---------------------------------------

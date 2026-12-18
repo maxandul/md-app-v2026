@@ -101,7 +101,7 @@ REASONS = {
     'no_matching_part': (ASSIGN, 'Kein passender Gesprächsteil und keine eindeutige Anstellung'),
     'entry_date_missing': (ASSIGN, 'Eintrittsdatum einer möglichen Anstellung fehlt'),
     'not_conducted_contradiction': (ASSIGN, 'Als nicht durchgeführt markiert, aber Beurteilung oder Entscheid ausgefüllt'),
-    'competing_version': (ASSIGN, 'Weitere, inhaltlich abweichende Fassung für denselben Gesprächsteil'),
+    'competing_version': (ASSIGN, 'Weitere, inhaltlich abweichende Version für denselben Rückblick oder Ausblick'),
     'rating_conflict': (ASSIGN, 'PDF und Scan desselben Gesprächsteils weichen in Beurteilung oder Entscheid ab'),
     'feedback_manager_unclear': (ASSIGN, 'Führungskraft des Feedbacks fehlt, ist unbekannt oder widersprüchlich'),
     'feedback_cycle_unclear': (ASSIGN, 'Durchlauf des Feedbacks nicht eindeutig'),
@@ -114,7 +114,7 @@ REASONS = {
     # Dublette
     'duplicate_file': (DUPLICATE, 'Identische Datei bereits vorhanden'),
     'duplicate_content': (DUPLICATE, 'Inhaltlich identisch mit einem anderen Eingang'),
-    'superseded_incomplete': (DUPLICATE, 'Unvollständige Fassung; die vollständige ist übernommen'),
+    'superseded_incomplete': (DUPLICATE, 'Unvollständige Version; die vollständige ist übernommen'),
     # Kein MD-Dokument
     'not_md_document': (NOT_MD, 'Kein MD-Formular erkannt'),
     # Datei fehlt oder defekt

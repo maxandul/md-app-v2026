@@ -32,7 +32,7 @@ def prepare(package_id):
             signed=request.form.get('request_token','')
             proof=signer().loads(signed,max_age=3600)
             if proof['owner']!=session['redelivery_owner'] or proof['package_id']!=package_id or proof['case_id']!=case_id:raise ValueError('Diese Vorschau gehört zu einer anderen Auswahl oder Sitzung.')
-            if request.form.get('checked')!='yes':raise ValueError('Bitte die unveränderte Fassung, den Umfang und den Empfänger ausdrücklich prüfen.')
+            if request.form.get('checked')!='yes':raise ValueError('Nicht bereitgestellt: Bitte die unveränderten Unterlagen, den Umfang und den Empfänger prüfen und das Häkchen setzen.')
             result=service.prepare(db,package_id,case_id=case_id,expected_fingerprint=proof['fingerprint'],request_key=hashlib.sha256(signed.encode()).hexdigest(),
                 reason=request.form.get('reason',''),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],output_dir=Path(current_app.config['STORAGE_ROOT'])/'redeliveries')
             audit('word_redelivery_prepared','word_package',str(package_id),output=result)
@@ -77,7 +77,7 @@ def saved(kind,source_id):
         try:
             signed=request.form.get('request_token','');proof=signer().loads(signed,max_age=3600)
             if proof['owner']!=session['redelivery_owner'] or proof['kind']!=kind or proof['source_id']!=source_id:raise ValueError('Diese Vorschau gehört zu einer anderen Auswahl oder Sitzung.')
-            if request.form.get('checked')!='yes':raise ValueError('Bitte Umfang, Empfänger und unveränderte Fassung prüfen.')
+            if request.form.get('checked')!='yes':raise ValueError('Nicht bereitgestellt: Bitte Umfang, Empfänger und unveränderte Unterlagen prüfen und das Häkchen setzen.')
             result=saved_service.prepare(db,kind,source_id,**options,output_dir=Path(current_app.config['STORAGE_ROOT'])/'redeliveries',
                 expected=proof['fingerprint'],request_key=hashlib.sha256(signed.encode()).hexdigest(),reason=request.form.get('reason',''),user_id=actor())
             audit('saved_word_redelivery_prepared','saved_word_source',kind+':'+str(source_id),output=result)

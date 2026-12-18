@@ -78,7 +78,7 @@ def analyse_pdf(connection, path: Path, *, filename: str, recognised_text: str |
         parsed['data'].update({k:block[k] for k in ('pn','manager_pn','ans','period_start','period_end','dialog_date','rating') if k in block})
         parsed['data']['document_kind']='review' if block['document'].upper()=='RUECKBLICK' else 'outlook'
         parsed['scope']=block.get('scope','')
-        parsed['issues'].append('Frühere Arbeitsmappenfassung: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
+        parsed['issues'].append('Frühere Version der Arbeitsmappe: Angaben, Durchführung und alle Inhalte vollständig am Original prüfen.')
     if parsed.get('data', {}).get('document_kind') != 'feedback':
         from .return_identity import supplement_identity, check_form_name, check_multiple_people
         check_form_name(connection, parsed)
@@ -228,7 +228,7 @@ def confirm_import(connection, import_id: int, *, reviewed: dict, assignment: st
                 expected=int(part['period_end'][:4])
             case={**dict(case),'manager_pn':part['manager_pn']}
             if original.get('data',{}).get('manager_pn') and original['data']['manager_pn'] != part['manager_pn'] and not reason.strip():
-                raise ValueError('Abweichende Führungskraft: Übernahme der eingereichten Fassung bitte begründen.')
+                raise ValueError('Abweichende Führungskraft: Übernahme der eingereichten Version bitte begründen.')
         if kind!='review' or data.get('probation')=='ja':
             context=part or {'period_start':case['period_start'] if kind=='review' and case['period_start'] else f'{expected}-01-01',
                             'period_end':case['period_end'] if kind=='review' and case['period_end'] else f'{expected}-12-31'}

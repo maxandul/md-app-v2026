@@ -25,7 +25,7 @@ def source(connection,package_id,template_paths,*,case_id='',allowed_latest=None
     if row['discarded_at'] or row['delivery_status']!='sent_confirmed':
         raise ValueError('Nur als versandt bestätigte, nicht verworfene Unterlagen können erneut zugestellt werden. Den bestehenden Versand zuerst fortsetzen oder klären.')
     latest=connection.execute("SELECT MAX(id) FROM word_dispatch_packages WHERE cycle_id=? AND manager_pn=? AND discarded_at='' AND COALESCE(json_extract(manifest_json,'$.stage_key'),'')=?",(row['cycle_id'],row['manager_pn'],json.loads(row['manifest_json']).get('stage_key',''))).fetchone()[0]
-    if latest not in (package_id,allowed_latest):raise ValueError('Neuere Unterlagen liegen vor. Diese zuerst prüfen; die alte Fassung wird nicht erneut zugestellt.')
+    if latest not in (package_id,allowed_latest):raise ValueError('Neuere Unterlagen liegen vor. Diese zuerst prüfen; die alten Unterlagen werden nicht erneut zugestellt.')
     manifest=json.loads(row['manifest_json'])
     if dispatch._hash(row['stored_path'])!=row['sha256']:raise ValueError('Die gespeicherte Versanddatei wurde verändert. Original und aktuelle Unterlagen zuerst klären.')
     documents=[d for d in manifest['documents'] if not case_id or d['case_id']==case_id]
@@ -132,7 +132,7 @@ def prepare(connection,package_id,*,case_id='',expected_fingerprint,request_key,
             cur=connection.execute('''INSERT INTO word_person_corrections(case_id,stored_path,manifest_json,recipient_email,subject,body_text,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?,?)''',(case_id,str(target),json.dumps(manifest,ensure_ascii=False),plan['recipient_email'],
                 'Erneut: MD-Unterlagen für '+plan['documents'][0]['person_name'],
-                'Hallo '+plan['manager_first_name']+'\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du deine erste Fassung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR',now,now))
+                'Hallo '+plan['manager_first_name']+'\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du die Formulare der ersten Zustellung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR',now,now))
         else:
             cur=connection.execute('''INSERT INTO word_dispatch_packages(export_id,cycle_id,manager_pn,stored_path,sha256,source_fingerprint,manifest_json,created_at)
                 VALUES (?,?,?,?,?,?,?,?)''',('REDELIVERY-'+uuid.uuid4().hex,plan['cycle_id'],plan['manager_pn'],str(target),manifest['sha256'],plan['source_fingerprint'],json.dumps(manifest,ensure_ascii=False),now))

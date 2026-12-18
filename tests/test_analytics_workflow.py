@@ -203,7 +203,7 @@ class AnalyticsWorkflowTest(unittest.TestCase):
         self.assertEqual(page.text.count('HR-Klärungen und Kontaktaufnahme öffnen'),1)
         self.assertIn('1105',page.text)
         contact=self.client.get(f'/hr-klaerungen?cycle_id={self.cycle_id}&org_unit=Scale+OE&page=2')
-        self.assertIn('1105 Anliegen · Seite 2 von 45',contact.text);self.assertEqual(contact.text.count('name="note"'),25)
+        self.assertIn('1105 offene Anliegen · Seite 2 von 45',contact.text);self.assertEqual(contact.text.count('name="note"'),25)
         people=self.client.get('/mitarbeitende?q=Scale&state=all&page=2');self.assertEqual(people.status_code,200)
         parts_page=self.client.get(f'/arbeit/dialogteile?cycle_id={self.cycle_id}&org_unit=Scale+OE&state=all&page=2')
         self.assertEqual(parts_page.status_code,200)

@@ -128,7 +128,7 @@ class ReturnAutomationTest(unittest.TestCase):
         item=self.db.execute('SELECT * FROM word_pdf_imports').fetchone()
         self.assertEqual(item['status'],'imported',item['parsed_json'])
         page=self.client.get('/arbeit/ruecklaeufe/'+str(item['official_document_id']))
-        self.assertIn('automatisch anhand'.encode(),page.data)
+        self.assertIn('Automatisch übernommen, nicht von HR gegengelesen'.encode(),page.data)
 
     def test_mail_text_does_not_block_validated_attachment_or_change_deadline(self):
         path=form_pdf(self.root/'mail.pdf')

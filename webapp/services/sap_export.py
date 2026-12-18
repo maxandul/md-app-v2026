@@ -265,7 +265,7 @@ def inspect_sap_upload(connection, cycle_id, *, today=None):
             if prior:
                 item.update(batch_id=prior[0]['batch_id'],exported_rating=prior[0]['overall_rating'],exported_version=prior[0]['source_version'])
             if same:
-                item.update(state='exported',batch_id=same['batch_id'],reason='Diese Fassung ist bereits in der gespeicherten SAP-Datei enthalten. Kein Nachweis einer Übernahme in SAP.')
+                item.update(state='exported',batch_id=same['batch_id'],reason='Diese Version des Rückblicks ist bereits in der gespeicherten SAP-Datei enthalten. Kein Nachweis einer Übernahme in SAP.')
             else:
                 item.update(state='ready',export_row=row,correction=bool(prior),
                     reason='Korrektur für Massenupload bereit.' if prior else 'Rückblick für SAP bereit; Ausblick und Scan werden separat verfolgt.')
@@ -458,11 +458,11 @@ def get_sap_export_batch(connection: sqlite3.Connection, batch_id: int) -> sqlit
         "SELECT * FROM sap_export_batches WHERE id = ?", (batch_id,)
     ).fetchone()
     if not row:
-        raise LookupError("SAP-Exportbatch nicht gefunden.")
+        raise LookupError("Diese SAP-Datei ist nicht vorhanden.")
     if not Path(row["stored_path"]).is_file():
-        raise ValueError("Die Datei dieses Exportbatches wurde lokal nicht gefunden.")
+        raise ValueError("Die gespeicherte SAP-Datei wurde nicht gefunden. Wende dich an die Betreuung der App.")
     if hashlib.sha256(Path(row['stored_path']).read_bytes()).hexdigest()!=row['sha256']:
-        raise ValueError('Die gespeicherte Exportdatei stimmt nicht mehr mit ihrem Nachweis überein. Bitte die Datei separat klären.')
+        raise ValueError('Die gespeicherte SAP-Datei stimmt nicht mehr mit ihrem Nachweis überein. Sie wurde nicht geliefert. Wende dich an die Betreuung der App.')
     return row
 
 

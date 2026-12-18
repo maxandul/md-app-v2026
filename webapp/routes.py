@@ -310,7 +310,8 @@ def add_dialog_event():
         if saved and saved['legacy_case_id'] and current_app.config.get('HR_GOAL_WORKFLOW'):
             flash('Rückblick Probezeit erfasst. Ein bestehender Ausblick bleibt als eigener Auftrag bestehen. In der Akte kannst du die Unterlagen erstellen.', 'success')
             return redirect(person_file(saved['legacy_case_id']))
-    flash(f"Dialogereignis {event_id} wurde angelegt.", "success")
+    person = get_db().execute("SELECT first_name||' '||last_name FROM employees WHERE pn=?", (employee_pn,)).fetchone()
+    flash(f"Ereignis für {person[0] if person else 'die Person'} angelegt. Es steht jetzt in der Liste der Ereignisse.", "success")
     return redirect(_planning_back() or (url_for("main.dialogs", cycle_id=cycle_id) if cycle_id else url_for("main.dialogs")))
 
 
@@ -414,7 +415,7 @@ def dispatch_package(package_id):
     return render_template('shipping/package.html',active_nav='dispatch',package=package,candidate=candidate,latest_id=latest,
         manifest=manifest,documents=manifest['documents'][(doc_page-1)*50:doc_page*50],doc_page=doc_page,doc_pages=doc_pages,
         doc_page_url=lambda page:url_for('main.dispatch_package',package_id=package_id,back=_dispatch_back(),doc_page=page),delivery=delivery,status=delivery['status'] if delivery else ('cancelled' if package['discarded_at'] else 'prepared'),labels=LABELS,last_sent=sent,
-        back=_dispatch_back(),default_word_subject=('Erneut: MD-Unterlagen Durchlauf {years}' if manifest.get('redelivery') else DEFAULT_WORD_SUBJECT),default_word_body=('{greeting}\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du die erste Fassung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR' if manifest.get('redelivery') else DEFAULT_WORD_BODY),hr_sender=current_app.config['HR_MAILBOX_EMAIL'])
+        back=_dispatch_back(),default_word_subject=('Erneut: MD-Unterlagen Durchlauf {years}' if manifest.get('redelivery') else DEFAULT_WORD_SUBJECT),default_word_body=('{greeting}\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Wenn du die Formulare der ersten Zustellung bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter. Der Anhang enthält diese lokalen Ergänzungen nicht.\n\nFreundliche Grüsse\nHR' if manifest.get('redelivery') else DEFAULT_WORD_BODY),hr_sender=current_app.config['HR_MAILBOX_EMAIL'])
 
 
 @bp.post('/versand/pakete/<int:package_id>/vorschau')
@@ -516,35 +517,58 @@ def analytics():
         visible_form_fields=data['form_fields'][(page-1)*25:page*25],**analysis_options(connection),**data)
 
 
+FOLLOWUP_TOPICS={'career':'Laufbahnentwicklung','higher_manager':'Gespräch nächsthöhere Führungskraft','permissions':'Bewilligungen klären'}
+FOLLOWUP_STATES={'offen':'Offen','kontaktiert':'Kontaktiert','abgeschlossen':'Abgeschlossen'}
+FOLLOWUP_DONE='abgeschlossen'
+FOLLOWUP_DONE_SHOWN=25
+
+
 @bp.get('/hr-klaerungen')
 def hr_clarifications():
+    """Open requests first; finished ones folded below (or as their own filtered list)."""
     cycle_id=request.args.get('cycle_id',type=int);org_unit=request.args.get('org_unit','');event_type=request.args.get('event_type','')
+    show_done=request.args.get('ansicht')=='erledigt'
     try:data=analytics_data(get_db(),cycle_id=cycle_id,org_unit=org_unit,event_type=event_type,minimum_group_size=current_app.config['ANALYTICS_MIN_GROUP_SIZE'])
     except ValueError as exc:abort(400,str(exc))
-    rows=data['followups'];pages=max(1,(len(rows)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
+    open_rows=[r for r in data['followups'] if r['contact_status']!=FOLLOWUP_DONE]
+    done_rows=[r for r in data['followups'] if r['contact_status']==FOLLOWUP_DONE]
+    rows=done_rows if show_done else open_rows
+    pages=max(1,(len(rows)+24)//25);page=min(max(request.args.get('page',1,type=int),1),pages)
     return render_template('hr_clarifications.html',active_nav='clarifications',rows=rows[(page-1)*25:page*25],page=page,pages=pages,
-        total=len(rows),selected_cycle_id=cycle_id,selected_org_unit=org_unit,selected_event_type=event_type,**analysis_options(get_db()))
+        total=len(rows),open_total=len(open_rows),done_total=len(done_rows),show_done=show_done,
+        done_rows=[] if show_done else done_rows[:FOLLOWUP_DONE_SHOWN],states=FOLLOWUP_STATES,
+        selected_cycle_id=cycle_id,selected_org_unit=org_unit,selected_event_type=event_type,**analysis_options(get_db()))
 
 
 @bp.post('/hr-followups/<case_id>/<topic>')
 def save_hr_followup(case_id,topic):
     status=request.form.get('status','')
-    if topic not in ('career','higher_manager','permissions') or status not in ('offen','kontaktiert','abgeschlossen'): abort(400)
+    if topic not in FOLLOWUP_TOPICS or status not in FOLLOWUP_STATES: abort(400)
     db=get_db()
-    if not db.execute('SELECT 1 FROM dialog_cases WHERE case_id=?',(case_id,)).fetchone(): abort(404)
+    person=db.execute('''SELECT e.first_name,e.last_name FROM dialog_cases c LEFT JOIN employees e ON e.pn=c.employee_pn
+        WHERE c.case_id=?''',(case_id,)).fetchone()
+    if not person: abort(404)
+    name=' '.join(part for part in (person['first_name'],person['last_name']) if part) or 'dieser Person'
     try:
         db.execute('BEGIN IMMEDIATE')
-        previous=db.execute('SELECT updated_at FROM hr_followups WHERE case_id=? AND topic=?',(case_id,topic)).fetchone()
+        previous=db.execute('SELECT status,updated_at FROM hr_followups WHERE case_id=? AND topic=?',(case_id,topic)).fetchone()
         if (previous['updated_at'] if previous else '') != request.form.get('revision',''):
-            raise ValueError('Der Kontaktstatus wurde inzwischen geändert. Bitte neu laden.')
+            raise ValueError(f'Nicht gespeichert: Der Kontaktstatus von {name} wurde inzwischen geändert. Lade die Seite neu und speichere nochmals.')
         db.execute("""INSERT INTO hr_followups(case_id,topic,status,note,updated_at) VALUES (?,?,?,?,?)
             ON CONFLICT(case_id,topic) DO UPDATE SET status=excluded.status,note=excluded.note,updated_at=excluded.updated_at""",
             (case_id,topic,status,request.form.get('note','').strip(),workflow.stamp()))
         db.commit();audit('hr_followup_updated','dialog_case',case_id,topic=topic,status=status)
-        flash('Kontaktstatus gespeichert.','success')
+        was_done=bool(previous) and previous['status']==FOLLOWUP_DONE
+        if status==FOLLOWUP_DONE and not was_done:
+            flash(f'Erledigt: {FOLLOWUP_TOPICS[topic]} von {name} ist abgeschlossen. Das Anliegen steht jetzt unter den erledigten.','success')
+        elif was_done and status!=FOLLOWUP_DONE:
+            flash(f'Wieder offen: {FOLLOWUP_TOPICS[topic]} von {name} steht wieder in der Liste der offenen Anliegen.','success')
+        else:
+            flash(f'Gespeichert: Kontaktstatus von {name} ({FOLLOWUP_TOPICS[topic]}) ist jetzt {FOLLOWUP_STATES[status]}.','success')
     except ValueError as exc:
         db.rollback();flash(str(exc),'error')
-    return redirect(url_for('main.hr_clarifications',cycle_id=request.form.get('cycle_id'),org_unit=request.form.get('org_unit',''),event_type=request.form.get('event_type',''),page=request.form.get('page',1,type=int)))
+    return redirect(url_for('main.hr_clarifications',cycle_id=request.form.get('cycle_id'),org_unit=request.form.get('org_unit',''),event_type=request.form.get('event_type',''),
+        ansicht=request.form.get('ansicht') or None,page=request.form.get('page',1,type=int)))
 
 
 @bp.get("/administration")
@@ -858,6 +882,28 @@ def reconcile_mail_forward(message_id):
     return redirect(_mail_return_url())
 
 
+def _scan_summary(result):
+    """What a scan did, in short sentences; parts without anything to report are left out."""
+    def count(number, one, many):
+        return f"{number} {one if number == 1 else many}"
+    lines = [f"Postfach gelesen: {count(result['read'], 'Mail', 'Mails')}."]
+    if result['moved']:
+        lines.append(f"{count(result['moved'], 'Mail', 'Mails')} verarbeitet und in Outlook abgelegt.")
+    if result['review']:
+        lines.append(f"{count(result['review'], 'Mail braucht', 'Mails brauchen')} deinen Entscheid; sie {'steht' if result['review'] == 1 else 'stehen'} unten offen.")
+    if result['ignored']:
+        lines.append(f"{count(result['ignored'], 'Mail', 'Mails')} ohne MD-Bezug im Posteingang gelassen.")
+    if result['duplicates']:
+        lines.append(f"{count(result['duplicates'], 'Mail war', 'Mails waren')} schon bekannt.")
+    if result['feedback_bundles']:
+        lines.append(f"{count(result['feedback_bundles'], 'Feedback-Sammlung', 'Feedback-Sammlungen')} erstellt.")
+    if result['failed']:
+        lines.append(f"{count(result['failed'], 'Schritt', 'Schritte')} nicht gelungen; die Meldung darunter sagt, was zu tun ist.")
+    if not result['read']:
+        lines.append('Es lagen keine neuen MD-Mails im Posteingang.')
+    return ' '.join(lines)
+
+
 @bp.post("/mail-inbox/scan")
 def scan_mail_inbox():
     try:
@@ -865,14 +911,7 @@ def scan_mail_inbox():
     except Exception as exc:
         flash(str(exc), "error")
     else:
-        flash(
-            f"Postfach gelesen: {result['read']} Nachricht(en), "
-            f"{result['stored']} neue Anhänge gesichert, "
-            f"{result['moved']} verarbeitet und verschoben, "
-            f"{result['review']} zur HR-Prüfung, {result['ignored']} ohne MD-Bezug ignoriert, "
-            f"{result['duplicates']} bereits bekannt, "
-            f"{result['feedback_bundles']} Feedback-Sammel-PDF(s) erstellt, "
-            f"{result['failed']} Nachricht(en)/Verarbeitungsschritt(e) fehlgeschlagen.",
+        flash(_scan_summary(result),
             "warning" if result["errors"] else "success",
         )
         if result["errors"]:
@@ -893,13 +932,15 @@ def resolve_mail_message(message_id: int):
     except (LookupError, ValueError, RuntimeError) as exc:
         flash(str(exc), "error")
     else:
+        row = get_db().execute("SELECT subject FROM inbound_mail_messages WHERE id=?", (message_id,)).fetchone()
+        subject = (row["subject"] if row else "") or "ohne Betreff"
         if result["status"] == "review_completed":
             audit(
                 "inbound_mail_review_completed",
                 "inbound_mail_message",
                 str(message_id),
             )
-            flash("Die E-Mail-Prüfung wurde als erledigt markiert.", "success")
+            flash(f"Erledigt: Mail «{subject}» ist geprüft und steht nicht mehr unter «Zu bearbeiten».", "success")
         else:
             audit(
                 "inbound_mail_moved",
@@ -907,7 +948,7 @@ def resolve_mail_message(message_id: int):
                 str(message_id),
                 target_folder=result["target_folder"],
             )
-            flash("Die Nachricht wurde in Outlook verschoben.", "success")
+            flash(f"Erledigt: Mail «{subject}» ist in Outlook verschoben und steht nicht mehr unter «Zu bearbeiten».", "success")
     return redirect(_mail_return_url())
 
 
@@ -928,8 +969,9 @@ def file_too_large(_error):
 def upload_word_pdfs():
     uploads = [item for item in request.files.getlist('word_pdf_files') if item and item.filename]
     if not uploads:
-        flash('Bitte mindestens ein PDF auswählen.', 'error')
+        flash('Keine Datei ausgewählt. Wähle mindestens ein PDF oder einen Word-Rückblick aus.', 'error')
     ids = []
+    duplicates = 0
     for upload in uploads:
         temporary = _storage_dir('word_pdf_preview') / _stored_name(upload.filename)
         try:
@@ -947,11 +989,17 @@ def upload_word_pdfs():
             item_id, duplicate = stage_pdf(get_db(), temporary, filename=upload.filename, directory=_storage_dir('word_pdf_imports'), auto_handoff_dir=_handoff_dir())
             ids.append(item_id)
             if duplicate:
+                duplicates += 1
                 flash(f'{upload.filename}: bereits vorhanden; vorhandene Prüfung geöffnet.', 'info')
         except ValueError as exc:
             flash(f'{upload.filename}: {exc}', 'error')
         finally:
             temporary.unlink(missing_ok=True)
+    new = len(ids) - duplicates
+    if new > 1:
+        flash(f'{new} Dokumente eingelesen. Das Ergebnis steht in der Liste.', 'success')
+    elif new == 1 and len(ids) > 1:
+        flash('1 Dokument eingelesen. Das Ergebnis steht in der Liste.', 'success')
     if uploads and _file_taken_over():
         return redirect(url_for('main.returns_overview', tab='documents', cycle_id='', weiter='ablegen', _anchor='ergebnis'))
     return redirect(url_for('main.word_pdf_review', import_id=ids[0]) if len(ids)==1 else url_for('main.returns_overview'))
@@ -1124,8 +1172,8 @@ def word_pdf_review(import_id):
                 original_decision=dict(parsed)
                 original_decision['_intake_decision']={'action':'expect_current','reason':reason,'manager_pn':part['manager_pn']}
                 connection.execute('UPDATE word_pdf_imports SET case_id=?,review_note=?,reviewed_json=? WHERE id=?',
-                    (part['case_id'],'Aktuelle Fassung weiter erwarten: '+reason,json.dumps(original_decision,ensure_ascii=False),import_id))
-                workflow.advance_pdf(connection,import_id,dismissed=1,reason='Aktuelle Fassung weiter erwarten: '+reason)
+                    (part['case_id'],'Aktuelle Version weiter erwarten: '+reason,json.dumps(original_decision,ensure_ascii=False),import_id))
+                workflow.advance_pdf(connection,import_id,dismissed=1,reason='Aktuelle Version weiter erwarten: '+reason)
                 connection.commit()
                 audit('return_current_expected','word_pdf_import',str(import_id),reason=reason,case_id=part['case_id'])
                 flash('Entscheid gespeichert. Der Rückblick oder Ausblick bleibt offen; das eingereichte Original bleibt im Verlauf.','success')
@@ -1503,6 +1551,7 @@ def classify_feedback(import_id):
         workflow.advance_pdf(connection,import_id)
         connection.commit()
         audit('word_pdf_classified_feedback','word_pdf_import',str(import_id))
+        flash('Als Feedback eingeordnet. Prüfe jetzt die Angaben des Feedbacks.','success')
     except (ValueError,LookupError) as exc:
         connection.rollback(); flash(str(exc),'error')
         return redirect(url_for('main.word_pdf_review',import_id=import_id))
@@ -1540,7 +1589,7 @@ def feedback_review(import_id):
                 workflow.advance_pdf(connection,import_id,dismissed=int(action=='dismiss'),reason=reason)
                 connection.commit()
                 audit('feedback_'+action,'word_pdf_import',str(import_id))
-                flash('Prüfstand gespeichert.','success')
+                flash('Gespeichert: Zwischenstand dieses Feedbacks. Übernommen ist noch nichts.','success')
             elif action=='confirm':
                 if request.form.get('checked')!='yes': raise ValueError('Bitte Führungskraft, Jahr und Inhalte am Original prüfen und bestätigen.')
                 late_bundle=word_feedback.confirm_feedback(connection,import_id,cycle_id=int(reviewed['cycle_id']),manager_pn=reviewed['manager_pn'],fields=reviewed['feedback_fields'],reason=reason,user_id=g.user['id'] if g.user else None,handoff_dir=_handoff_dir(),archive_dir=_storage_dir('feedback_bundles'))

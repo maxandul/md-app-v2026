@@ -37,7 +37,7 @@ def prepare(connection,output_ids,template_paths,*,user_id=None):
         for (manager,email),items in groups.items():
             names='\n'.join(f"• {d['first_name']} {d['last_name']} (Ans. {d['employment_assignment']})" for _,d in items)
             subject=f'MD: {len(items)} aktualisierte Rückblicke'
-            body=f"Hallo {items[0][1]['manager_name']}\n\nIm Anhang erhältst du die aktualisierten Rückblicke für:\n{names}\n\nBitte verwende diese Fassungen. Falls du bisherige Formulare bereits bearbeitet hast, gleiche die Inhalte vor dem Ersetzen ab.\n\nFreundliche Grüsse\nHR"
+            body=f"Hallo {items[0][1]['manager_name']}\n\nIm Anhang erhältst du die aktualisierten Rückblicke für:\n{names}\n\nBitte verwende diese neuen Versionen. Falls du bisherige Formulare bereits bearbeitet hast, gleiche die Inhalte vor dem Ersetzen ab.\n\nFreundliche Grüsse\nHR"
             cur=connection.execute('''INSERT INTO hr_goal_dispatches(manager_pn,recipient_email,subject,body_text,user_id,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?)''',(manager,email,subject,body,user_id,stamp(),stamp()))
             group_id=cur.lastrowid
@@ -69,7 +69,8 @@ def get(connection,dispatch_id):
         result['body_text'] = result['body_text'].replace(
             'Im Anhang erhältst du ein ZIP mit den aktualisierten Rückblicken für:',
             'Im Anhang erhältst du die aktualisierten Rückblicke für:',
-        ).replace('Bitte entpacke das ZIP und verwende diese Fassungen.', 'Bitte verwende diese Fassungen.')
+        ).replace('Bitte entpacke das ZIP und verwende diese Fassungen.', 'Bitte verwende diese neuen Versionen.').replace(
+            'Bitte verwende diese Fassungen.', 'Bitte verwende diese neuen Versionen.')
     from .saved_redeliveries import provenance
     result['redelivery']=provenance(connection,dispatch_id)
     event=connection.execute("SELECT details_json FROM hr_goal_events WHERE dispatch_id=? AND action='outlook_started' ORDER BY id DESC LIMIT 1",(dispatch_id,)).fetchone()

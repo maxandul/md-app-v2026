@@ -12,7 +12,7 @@
   <section class="content-card">
     <p class="kicker">Word-Vorlagen</p><h2>Word-PDFs einlesen</h2>
     <p>Prüfe PDFs aus «Speichern als PDF» oder «Drucken als PDF». Rückblick, Ausblick und Feedback werden erkannt und zur Prüfung vorgelegt. Erst nach der Bestätigung werden sie dem Gespräch oder nachgereichten Vorjahreszielen zugeordnet.</p>
-    <form action="{{ url_for('main.upload_word_pdfs') }}" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
+    <form action="{{ url_for('main.upload_word_pdfs') }}" method="post" enctype="multipart/form-data" data-busy="Die Dokumente werden hochgeladen und gelesen. Das kann eine Minute dauern."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
       <label for="word_pdf_files">PDF-Dateien aus Word</label><input id="word_pdf_files" name="word_pdf_files" type="file" accept=".pdf,application/pdf" multiple required>
       <button class="button button--primary" type="submit">Einlesen und prüfen</button>
     </form>
@@ -32,7 +32,7 @@
       <form action="{{ url_for('main.configure_mail_schedule') }}" method="post"><input type="hidden" name="enabled" value="{{ '0' if mail_schedule.enabled else '1' }}"><button class="button" type="submit">Automatik {{ 'ausschalten' if mail_schedule.enabled else 'einschalten' }}</button></form>
       {% if mail_schedule.last_started %}<p>Letzter Scanstart: {{ mail_schedule.last_started|zeitpunkt }}<br>Abgeschlossen: {{ mail_schedule.last_finished|zeitpunkt or 'Noch kein Abschluss protokolliert (läuft oder wurde unterbrochen)' }}</p>{% endif %}
       {% if mail_schedule.last_error %}<p class="issue-text">{{ mail_schedule.last_error }}</p>{% endif %}
-      <form action="{{ url_for('main.scan_mail_inbox') }}" method="post"><button class="button" type="submit">Outlook-Postfach jetzt prüfen</button></form>
+      <form action="{{ url_for('main.scan_mail_inbox') }}" method="post" data-busy="Das Postfach wird gelesen. Das kann eine Minute dauern."><button class="button" type="submit">Outlook-Postfach jetzt prüfen</button></form>
     </aside>
   </section>
 

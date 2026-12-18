@@ -255,12 +255,12 @@ class SapTest(TodayHelpers, unittest.TestCase):
         self.assertIn('Zuerst klären (1)', self.client.get(self.href('decide', clarify)).get_data(as_text=True))
         self.assertIn('<strong>1 Rückblick kommt in die Datei</strong>', self.client.get(self.href('ready', ready)).get_data(as_text=True))
         # Only the cycle with something to clarify is a single task.
-        self.assertEqual(views.work(self.db, kind='SAP-Export', state='open')['total'], 1)
+        self.assertEqual(views.work(self.db, kind='SAP-Datei', state='open')['total'], 1)
         with self.db:
             self.db.execute("UPDATE dialog_cases SET overall_rating_code='C' WHERE case_id=?", (other,))
         self.assertEqual(export_closure_views.export_plan(self.db, self.cycle_id)['counts']['attention'], 0)
         self.assertNotIn(clarify, self.lines('decide'))
-        self.assertEqual(views.work(self.db, kind='SAP-Export', state='open')['total'], 0)
+        self.assertEqual(views.work(self.db, kind='SAP-Datei', state='open')['total'], 0)
 
 
 class MasterDataTest(TodayHelpers, SapGroupsFixture, unittest.TestCase):
@@ -366,13 +366,13 @@ class MasterDataTest(TodayHelpers, SapGroupsFixture, unittest.TestCase):
         self.assertEqual((counts['waiting'], counts['decisions']), (batch['id'], 0))
         self.assertEqual(self.lines('decide')['sap_waiting'], 1)
         self.assertNotIn('sap_decisions', self.lines('decide'))
-        self.assertIn('SAP-Datei wartet auf deine Bestätigung', self.today_page())
+        self.assertIn('Stammdaten-Datei wartet auf deine Bestätigung', self.today_page())
         self.assertIn('Datei trotzdem übernehmen', self.client.get(self.href('decide', 'sap_waiting')).get_data(as_text=True))
         tasks = self.sap_tasks()
         self.assertEqual([(t['title'], t['target'], t['record_id']) for t in tasks],
-                         [('SAP-Datei wartet auf deine Bestätigung', 'sap', batch['id'])])
+                         [('Stammdaten-Datei wartet auf deine Bestätigung', 'sap', batch['id'])])
         self.assertIn(f"/stammdaten/abgleich?batch_id={batch['id']}", self.work_page())
-        self.assertIn('SAP-Datei wartet auf deine Bestätigung.', self.cycle_page())
+        self.assertIn('Stammdaten-Datei wartet auf deine Bestätigung.', self.cycle_page())
         self.client.post(f"/stammdaten/abgleich/{batch['id']}/bestaetigen", data={'csrf_token': self.csrf})
         self.assertEqual(self.result()['outcome'], 'applied')
         self.assertIsNone(sap_overview.counts(self.db)['waiting'])

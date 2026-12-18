@@ -22,7 +22,7 @@ def template():
     from openpyxl.comments import Comment
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
-    book=Workbook();sheet=book.active;sheet.title='SAP-Export'
+    book=Workbook();sheet=book.active;sheet.title='Stammdaten aus SAP'
     for index,names in enumerate(service.PREVIEW_COLUMNS,1):
         cell=sheet.cell(1,index,names[0]);required=names[0] in service.IDENTITY_COLUMNS
         cell.font=Font(bold=True,color='FFFFFF')
@@ -32,7 +32,7 @@ def template():
         sheet.column_dimensions[get_column_letter(index)].width=max(18,len(names[0])+2)
     sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
     notes=book.create_sheet('Hinweise')
-    for line in ('Bitte den vollständigen SAP-Export mit allen Spalten verwenden.',
+    for line in ('Bitte die vollständige Stammdaten-Datei aus SAP mit allen Spalten verwenden.',
         'ID_NO_ZERO und Ans. sind zur eindeutigen Zuordnung zwingend; Personal- und Anstellungsnummern als Text speichern.',
         'Fehlende andere Spalten werden gemeldet. Ihre Übernahme muss ausdrücklich bestätigt werden; bestehende Werte bleiben erhalten.',
         'Bei neuen Personen und Anstellungen bleiben nicht gelieferte Angaben leer.',
@@ -102,7 +102,7 @@ def decide_group(group):
 def upload():
     file=request.files.get('sap_file')
     if not file or not file.filename or not file.filename.lower().endswith('.xlsx'):
-        flash('Bitte einen SAP-Export im XLSX-Format auswählen.','error');return redirect(url_for('sap_work.index'))
+        flash('Keine Stammdaten-Datei ausgewählt. Wähle die Stammdaten-Datei aus SAP im Format XLSX aus.','error');return redirect(url_for('sap_work.index'))
     root=Path(current_app.config['STORAGE_ROOT'])/'sap_staging';root.mkdir(parents=True,exist_ok=True)
     path=root/(uuid.uuid4().hex+'.xlsx');file.save(path)
     try:batch=service.stage(get_db(),path,original_filename=file.filename,user_id=actor())

@@ -459,7 +459,7 @@ class SupersededTest(RequestFixture, unittest.TestCase):
         current = requests.plan(self.db)
         self.assertEqual(current['messages'], 0)
         self.assertEqual([(row['import_id'], row['reason_text']) for row in current['excluded']],
-                         [(missing, 'Vollständige Fassung liegt vor')])
+                         [(missing, 'Vollständige Version liegt vor')])
         self.assertNotIn('vorbereiten', self.page())
 
     def test_batch_takeover_settles_the_incomplete_version(self):
@@ -505,10 +505,10 @@ class SupersededTest(RequestFixture, unittest.TestCase):
         self.assertEqual(self.status(complete), ['imported'])
         self.assertEqual(self.entry(missing).decision.reason, 'superseded_incomplete')
         html = self.page()
-        self.assertIn('Unvollständige Fassung; die vollständige ist übernommen', html)
-        self.assertIn('1 unvollständige Fassung erledigen', html)
+        self.assertIn('Unvollständige Version; die vollständige ist übernommen', html)
+        self.assertIn('1 unvollständige Version erledigen', html)
         html = self.post('/ruecklaeufe/regeln/erledigen').get_data(as_text=True)
-        self.assertIn('1 als unvollständige Fassung erledigt.', html)
+        self.assertIn('1 als unvollständige Version erledigt.', html)
         self.assert_settled(missing)
 
 

@@ -61,6 +61,8 @@ def export(cycle_id):
             batch=sap_export.create_sap_upload_batch(db,cycle_id=cycle_id,template_path=Path(current_app.root_path).parent/'templates'/'massenupload.xlsx',
                 output_dir=Path(current_app.config['STORAGE_ROOT'])/'sap_exports',user_id=actor(),expected_fingerprint=value['fingerprint'],
                 request_key=hashlib.sha256(request.form['review_token'].encode()).hexdigest(),corrections_checked=True)
+            count=batch['row_count']
+            flash(f"SAP-Datei erstellt: {count} {'Gesamtbeurteilung' if count==1 else 'Gesamtbeurteilungen'} für den Massenupload in SAP. Lade sie jetzt herunter.",'success')
             return redirect(url_for('export_work.batch',batch_id=batch['id']))
         except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Die Bestätigung ist abgelaufen. Bitte den Stand unten erneut bestätigen.','error')
     try:plan=views.export_plan(db,cycle_id)

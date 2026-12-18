@@ -248,7 +248,7 @@ def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clari
     if superseded and (duplicates or others):
         settle = f'{number(settleable)} Eingänge erledigen'
     elif superseded:
-        settle = (f"{number(superseded)} {'unvollständige Fassung' if superseded == 1 else 'unvollständige Fassungen'}"
+        settle = (f"{number(superseded)} {'unvollständige Version' if superseded == 1 else 'unvollständige Versionen'}"
                   ' erledigen')
     elif duplicates and others:
         settle = f'{number(settleable)} Dubletten und Dokumente ohne MD-Formular erledigen'

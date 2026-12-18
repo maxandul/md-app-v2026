@@ -102,7 +102,7 @@ def act(document_id):
         elif action=='handoff':
             role=service.view(db,document_id)['due_file']
             service.handoff(db,document_id,directory=Path(current_app.config['DOSSIER_HANDOFF_ROOT']),**common)
-            flash(service.FILE_LABELS.get(role,'PDF')+' im Personaldossier-Ausgang abgelegt: '+str(current_app.config['DOSSIER_HANDOFF_ROOT'])+'. Die Weiterverarbeitung ins Personaldossier ist damit noch nicht bestätigt.','success')
+            flash(service.FILE_LABELS.get(role,'PDF')+' im Personaldossier-Ausgang abgelegt. Die Weiterverarbeitung ins Personaldossier ist damit noch nicht bestätigt.','success')
         elif action=='clarify':
             service.clarify_failed_handoff(db,document_id,reason=request.form.get('reason',''),not_delivered=request.form.get('not_delivered')=='yes',file_role=request.form.get('file_role') or None,**common)
             flash('Ablage geklärt. Die Datei kann erneut abgelegt werden.','success')

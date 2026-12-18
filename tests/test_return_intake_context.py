@@ -84,7 +84,7 @@ class ReturnIntakeContextTest(unittest.TestCase):
             'document_kind':'review','employment_id':str(employment),'case_id':self.case_id,
             'period_start':'2025-01-01','period_end':'2025-12-31','rating':'C','probation':'nein'},follow_redirects=True)
         self.assertEqual(response.status_code,200)
-        self.assertIn('Stand dieser Fassung',response.text)
+        self.assertIn('Stand dieses Dokuments',response.text)
         self.assertIn(str(self.app.config['DOSSIER_HANDOFF_ROOT']),response.text)
         self.assertEqual(self.db.execute('SELECT status FROM word_pdf_imports WHERE id=?',(incoming,)).fetchone()[0],'imported')
 

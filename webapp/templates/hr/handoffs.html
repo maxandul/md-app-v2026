@@ -1,9 +1,9 @@
 {% extends 'base.html' %}{% from 'hr/_filters.html' import search with context %}
 {% block title %}Ablage im Personaldossier · MD{% endblock %}{% block content %}
-<section class="page-head"><h1>Ablage im Personaldossier</h1><p>Ablage im Personaldossier und SAP-Export sind getrennte Schritte. Eine lokale Datei bestätigt keine externe Verarbeitung.</p></section>
-<p><a class="button" href="{{ url_for('main.sap_exports') }}">SAP-Export und Exportverlauf</a> · <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a></p>
+<section class="page-head"><h1>Ablage im Personaldossier</h1><p>Ablage im Personaldossier und SAP-Datei sind getrennte Schritte. Eine lokale Datei bestätigt keine externe Verarbeitung.</p></section>
+<p><a class="button" href="{{ url_for('main.sap_exports') }}">SAP-Datei erstellen und frühere SAP-Dateien</a> · <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a></p>
 {{ search(filters,years=true,states={'open':'Ablage offen','done':'Im Personaldossier-Ausgang abgelegt','all':'Alle'}) }}
 {% include 'hr/_pager.html' %}
-<div class="table-wrap"><table><thead><tr><th>Person / Art</th><th>Fassung</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
+<div class="table-wrap"><table><thead><tr><th>Person / Art</th><th>Dokument</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
 {% for row in rows %}<tr><td>{{ row.subject }} · PN {{ row.pn }}<br>{{ {'review':'Rückblick','outlook':'Ausblick','feedback':'Feedback','no_md':'Kein MD'}.get(row.kind,row.kind) }} · {{ row.year }}</td><td>{{ row.filename or 'Noch kein Ablagename' }}<br>{{ row.stamp|zeitpunkt }}</td><td>{{ row.label }}</td><td><a href="{{ row.href }}">{{ 'Bündel herunterladen' if row.target=='feedback_bundle' else 'Nachweis / Verlauf öffnen' }}</a></td></tr>{% else %}<tr><td colspan="4">Keine passenden Einträge.</td></tr>{% endfor %}
 </tbody></table></div>{% endblock %}

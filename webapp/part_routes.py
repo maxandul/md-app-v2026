@@ -1,5 +1,6 @@
 """Part responsibility editing and navigation over existing cases."""
 import json
+from datetime import date
 import secrets
 import hashlib
 from itsdangerous import URLSafeTimedSerializer,BadSignature
@@ -176,7 +177,7 @@ def detail(case_id,kind):
     requirement=case_requirements.override(db,part['obligation_id'])
     probation_option=db.execute('SELECT case_id,decision FROM hr_probation_outlook_options WHERE case_id=?',(case_id,)).fetchone() if case_requirements.available(db) else None
     from .services import part_documents
-    return render('parts/detail.html',documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
+    return render('parts/detail.html',today=date.today().isoformat(),documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
         history=history,pending_reminders=pending,changed_event=changed_event,
         additions=[json.loads(r[0]) for r in db.execute("SELECT details_json FROM hr_goal_events WHERE action='additional_conversation_created' AND case_id=? ORDER BY id DESC",(case_id,))])
 

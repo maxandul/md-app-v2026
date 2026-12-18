@@ -118,7 +118,7 @@ def setup_checks(config,db):
     for key,name in [('HR_MAILBOX_EMAIL','Absenderadresse von HR'),('OUTLOOK_MAILBOX_NAME','Postfach in Outlook')]:
         items.append((name,bool(config.get(key)),'Unter «Absender und Outlook» eintragen.'))
     items.append(('Personaldossier-Ausgang',Path(config['DOSSIER_HANDOFF_ROOT']).is_dir(),'Unter «Ordner und Adresse» prüfen; Schreibrecht und Weiterverarbeitung mit der Systemadministration testen.'))
-    items.append(('SAP-Daten',bool(db.execute('SELECT 1 FROM sap_imports LIMIT 1').fetchone()),'Vollständigen freigegebenen SAP-Export unter Stammdaten einlesen.'))
+    items.append(('SAP-Daten',bool(db.execute('SELECT 1 FROM sap_imports LIMIT 1').fetchone()),'Vollständige freigegebene Stammdaten-Datei aus SAP unter Stammdaten einlesen.'))
     items.append(('Datensicherung',bool(list(Path(config['BACKUP_ROOT']).glob('MD_Backup_*.zip'))),'Das Administrationskonto erstellt unter «Administration» eine Datensicherung.'))
     return items
 

@@ -1,5 +1,5 @@
   <section class="content-section" id="postfach" aria-labelledby="mail-inbox-title">
-    <div class="section-heading"><div><p class="kicker">Postfacheingang</p><h2 id="mail-inbox-title">E-Mail-Anliegen bearbeiten</h2></div><span class="section-count">{{ mail_total }} protokolliert</span></div>
+    <div class="section-heading"><div><p class="kicker">Postfacheingang</p><h2 id="mail-inbox-title">E-Mail-Anliegen bearbeiten</h2></div><span class="section-count">{{ mail_total }} {{ 'zu bearbeiten' if selected_mail_status=='open' else 'in dieser Auswahl' }}</span></div>
     <form class="compact-filter" method="get" action="{{ url_for('main.returns_overview') }}#postfach">
       <input type="hidden" name="tab" value="mail">
       <div><label for="mail-search">Suche</label><input id="mail-search" name="mail_q" value="{{ mail_query }}" placeholder="Absender oder Betreff"></div>
@@ -33,6 +33,7 @@
       {% endfor %}
       </tbody></table></div>
       {% if mail_pages > 1 %}<nav class="pagination" aria-label="Seiten der MD-Nachrichten">{% if mail_page > 1 %}<a class="button button--small" href="{{ url_for('main.returns_overview', cycle_id=selected_cycle.id if selected_cycle else '', tab='mail', mail_q=mail_query, mail_status=selected_mail_status, mail_page=mail_page-1) }}#postfach">Zurück</a>{% endif %}<span>Seite {{ mail_page }} von {{ mail_pages }}</span>{% if mail_page < mail_pages %}<a class="button button--small" href="{{ url_for('main.returns_overview', cycle_id=selected_cycle.id if selected_cycle else '', tab='mail', mail_q=mail_query, mail_status=selected_mail_status, mail_page=mail_page+1) }}#postfach">Weiter</a>{% endif %}</nav>{% endif %}
+    {% elif mail_status_counts %}<div class="empty-state{{ ' empty-state--success' if selected_mail_status=='open' else '' }}">{{ 'Keine E-Mail-Anliegen zu bearbeiten.' if selected_mail_status=='open' else 'Keine E-Mail-Anliegen in dieser Auswahl.' }} <a href="{{ url_for('main.returns_overview',tab='mail',mail_status='') }}#postfach">Alle {{ mail_status_counts.values()|sum }} protokollierten Mails anzeigen</a></div>
     {% else %}<div class="empty-state">Noch keine Outlook-Nachrichten eingelesen.</div>{% endif %}
   </section>
 

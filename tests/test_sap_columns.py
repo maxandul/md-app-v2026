@@ -163,7 +163,7 @@ class SapColumnsTest(unittest.TestCase):
         response = self.client.get('/stammdaten/abgleich/vorlage')
         self.assertEqual(response.status_code, 200)
         book = load_workbook(io.BytesIO(response.data))
-        sheet = book['SAP-Export']
+        sheet = book['Stammdaten aus SAP']
         self.assertEqual([c.value for c in sheet[1]], [names[0] for names in sap.PREVIEW_COLUMNS])
         self.assertEqual(sheet.max_row, 1)
         self.assertIn('Pflichtspalte', sheet['A1'].comment.text)

@@ -69,8 +69,8 @@ MISSING_TEXTS = {
 EXCLUSIONS = {
     'no_email': 'Mailadresse der Führungskraft fehlt',
     'no_manager': 'Führungskraft nicht bestimmbar',
-    'complete_version': 'Vollständige Fassung liegt vor',
-    'newer_version': 'Neuere Fassung liegt vor',
+    'complete_version': 'Vollständige Version liegt vor',
+    'newer_version': 'Neuere Version liegt vor',
 }
 ERROR_CODES = {
     'outlook_unavailable': 'Outlook nicht verfügbar',

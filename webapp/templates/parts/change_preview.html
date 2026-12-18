@@ -1,13 +1,12 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, more_info, fold %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, more_info, fold %}
 {% set part_label = 'Ausblick' if plan.part.kind=='outlook' else 'Probezeit-Rückblick' if plan.part.event_type=='probation_review' else 'Rückblick' %}
 {% block title %}Zuordnungsänderung prüfen · {{ plan.part.first_name }} {{ plan.part.last_name }}{% endblock %}
 {% block content %}
 {% macro hidden() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="change_token" value="{{ token }}">{% endmacro %}
-<nav class="breadcrumb"><a href="{{ back }}">Ohne Änderung zurück</a><span>/</span><span>Änderung prüfen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Gesprächsübersicht', url_for('parts.index')), ('Zuordnung ändern', '')], back) }}
 <section class="page-top">
-  <p class="kicker">Änderungsvorschau · noch nicht gespeichert</p>
-  <div class="page-title"><h1>{{ part_label }} · {{ plan.part.first_name }} {{ plan.part.last_name }}: Zuordnung ändern</h1>{{ state_tag('Vorschau','warning') }}</div>
+  <div class="page-title"><h1>{{ part_label }} · {{ plan.part.first_name }} {{ plan.part.last_name }}: Zuordnung ändern</h1>{{ state_tag('Vorschau · noch nicht gespeichert','warning') }}</div>
   <p>Beim Speichern gilt die neue Zuordnung für diesen {{ part_label }}. Das Gespräch, der andere Teil und frühere Dateien bleiben bestehen; es wird nichts versandt.</p>
 </section>
 {% if plan.blockers %}{% call todo('Zuerst klären') %}<ul>{% for message in plan.blockers %}<li>{{ message }}</li>{% endfor %}</ul><p>Öffne die Prüfung unten in einem neuen Tab; diese Vorschau bleibt erhalten. Danach «Vorschau aktualisieren».</p>{% endcall %}{% endif %}

@@ -1,10 +1,10 @@
 {% extends 'base.html' %}{% from 'hr/_person.html' import person %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% block title %}Vorjahresziele · MD{% endblock %}
 {% block content %}
 {% set open_states = labels.keys()|reject('equalto','done')|list %}
 {% set open_total = summary.items()|selectattr('0','in',open_states)|map(attribute='1')|sum %}
-<nav class="breadcrumb" aria-label="Pfad"><a href="{{ url_for('main.worklist',cycle_id='') }}">Arbeit</a><span>/</span><span>Vorjahresziele</span></nav>
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Vorjahresziele übernehmen</h1>{% if open_total %}{{ state_tag(open_total ~ (' Dokument offen' if open_total==1 else ' Dokumente offen'),'open') }}{% elif summary %}{{ state_tag('Nichts offen','done') }}{% endif %}</div>
   <p>Ziele aus alten Ausblicken prüfen, betroffene Rückblicke aktualisieren und an die Führungskräfte versenden.</p>

@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
 {% block title %}Unverändert nochmals zustellen · MD{% endblock %}
 {% block content %}
 {% set overview = url_for('main.dispatch',view='overview',cycle_id='') %}
-<nav class="breadcrumb"><a href="{{ overview }}">Versandstände</a><span>/</span><span>Erneut zustellen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Versandstände', overview), ('Erneut zustellen', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Dieselben Unterlagen erneut zustellen{% if plan %} · {{ plan.manager_name }}{% endif %}</h1>{% if existing %}{{ state_tag('Bereits vorbereitet','open') }}{% elif plan and plan.blockers %}{{ state_tag('Zuerst klären','warning') }}{% elif token %}{{ state_tag('Vorschau','open') }}{% endif %}</div>
   {% if plan %}{{ key_facts([('Empfänger', plan.recipient_email), ('Durchlauf', 'Rückblick ' ~ plan.review_year ~ ' / Ausblick ' ~ plan.outlook_year), ('Inhalt', plan.documents|length ~ (' Formular' if plan.documents|length==1 else ' Formulare') ~ ((' und ' ~ plan.attachments|length ~ (' Beilage' if plan.attachments|length==1 else ' Beilagen')) if plan.attachments else '')), ('Früher versandt am', date_label(plan.created_at))]) }}{% endif %}

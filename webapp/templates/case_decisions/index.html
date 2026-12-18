@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, more_info %}
+{% from '_bausteine.html' import page_path, state_tag, more_info %}
 {% block title %}Ausblick nach Probezeit entscheiden{% endblock %}
-{% block content %}<section class="page-top"><div class="page-title"><h1>Ausblick nach Probezeit entscheiden</h1>{{ state_tag(total ~ ' zu entscheiden','warning') if total else state_tag('Nichts zu entscheiden','done') }}</div>
+{% block content %}{{ page_path([area_crumb(active_nav), ('Ausblick nach Probezeit', '')]) }}
+<section class="page-top"><div class="page-title"><h1>Ausblick nach Probezeit entscheiden</h1>{{ state_tag(total ~ ' zu entscheiden','warning') if total else state_tag('Nichts zu entscheiden','done') }}</div>
 <p>Die Probezeitrückblicke sind eingegangen. Du entscheidest je Person, ob ein Ausblick fürs Restjahr nötig ist.</p>
 {% call more_info() %}<p>Vor diesem Entscheid entstehen weder eine Rücklaufpflicht noch eine Erinnerung oder Zustellung.</p>{% endcall %}</section>
 {% if rows %}<section class="block"><h2>Zu entscheiden</h2><div class="table-wrap"><table><thead><tr><th>Person / OE</th><th>Führungskraft</th><th>Vorgeschlagener Ausblick</th><th>Aktion</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.first_name }} {{ row.last_name }} · {{ row.form_org_unit }}<br><span class="detail-text">Anstellung {{ row.assignment_number }}</span></td><td>{{ row.manager_name }}</td><td>{{ date_label(row.proposed_start) }} bis {{ date_label(row.proposed_end) }}</td><td><a href="{{ url_for('case_work.probation',case_id=row.case_id,back=request.full_path) }}">Nachforderung oder Wegfall entscheiden</a></td></tr>{% endfor %}</tbody></table></div>

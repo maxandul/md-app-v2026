@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, nothing_to_do %}
+{% from '_bausteine.html' import page_path, state_tag, nothing_to_do %}
 {% block title %}Versand · Vorjahresziele{% endblock %}
 {% block content %}
 {% set labels = {'prepared':'Outlook-Entwurf erstellen','processing':'Outlook-Ausgang klären','failed':'Outlook-Ausgang klären','draft_created':'Entwurf erstellt · Versand bestätigen','sent_confirmed':'Versand bestätigt','cancelled':'Abgebrochen'} %}
-<nav class="breadcrumb" aria-label="Pfad"><a href="{{ url_for('goal_work.index') }}">Vorjahresziele</a><span>/</span><span>Versand</span></nav>
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', url_for('goal_work.index')), ('Versand', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Versand der Vorjahresziele</h1>{% if state=='open' %}{{ state_tag(total ~ ' offen' if total else 'Nichts offen', 'open' if total else 'done') }}{% endif %}</div>
   <p>Je Führungskraft eine Mail mit den aktualisierten Rückblicken. Öffne einen Versand, um den Outlook-Entwurf zu erstellen oder den Versand zu bestätigen.</p>

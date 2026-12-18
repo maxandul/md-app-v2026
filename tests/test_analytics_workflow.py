@@ -264,7 +264,7 @@ class AnalyticsWorkflowTest(unittest.TestCase):
         self.assertEqual(response.status_code,302)
         self.assertTrue(response.location.startswith(f'/mitarbeitende/{pn}?back='))
         page=self.client.get(response.location)
-        self.assertEqual(page.status_code,200);self.assertIn(f'<a href="{escape(back)}">Zurück</a>',page.text)
+        self.assertEqual(page.status_code,200);self.assertIn(f'<a class="breadcrumb__back" href="{escape(back)}">← Zurück</a>',page.text)
         for bad in ('https://example.invalid/hr-klaerungen','//example.invalid/hr-klaerungen'):
             html=self.client.get(f'/mitarbeitende/{pn}?'+urlencode({'back':bad})).text
             self.assertNotIn('example.invalid/hr-klaerungen',html)

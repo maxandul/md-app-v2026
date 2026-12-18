@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, important, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, important, more_info, fold, mark %}
 {% block title %}Benötigte Unterlagen entscheiden{% endblock %}
 {% block content %}{% set part=context.part %}{% set part_label='Ausblick' if part.kind=='outlook' else 'Rückblick' %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück</a><span>/</span><span>{{ part_label }} entfallen lassen oder aktivieren</span></nav>
+{{ page_path([area_crumb(active_nav), ('Gesprächsübersicht', url_for('parts.index')), ('Entfallen lassen oder aktivieren', '')], back) }}
 <section class="page-top"><div class="page-title"><h1>{{ part_label }} · {{ part.first_name }} {{ part.last_name }}</h1>{% if context.requirement %}{{ state_tag('Entfallen' if context.requirement.mode=='waived' else 'Wieder benötigt','muted' if context.requirement.mode=='waived' else 'open') }}{% else %}{{ state_tag('Vorgesehen','open') }}{% endif %}</div>
 {{ key_facts([('Führungskraft', part.manager_name), ('Zeitraum', date_label(part.period_start) ~ ' bis ' ~ date_label(part.period_end)), ('OE', part.employee_org_unit), ('Anstellung', part.employment_assignment)]) }}
 {% if context.requirement %}<p class="detail-text">{{ 'Entfallen' if context.requirement.mode=='waived' else 'Wieder aktiviert' }} am {{ date_label(context.requirement.effective_date) }} · {{ context.requirement.reason }}</p>{% endif %}</section>

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% set name = case.first_name ~ ' ' ~ case.last_name %}
 {% set open_items = corrections|selectattr('status','in',['prepared','draft_created','failed','processing'])|list %}
 {% set done_items = corrections|rejectattr('status','in',['prepared','draft_created','failed','processing'])|list %}
@@ -24,7 +24,7 @@
 <details class="more-info"><summary>Enthaltene Dateien ({{ item.manifest.documents|length }})</summary><ul>{% for document in item.manifest.documents %}<li class="detail-text">{{ document.filename }}</li>{% endfor %}</ul></details>
 </article>{% endmacro %}
 
-<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ correction_back }}">Zurück</a><span>/</span><span>Unterlagen neu erstellen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Unterlagen neu erstellen', '')], correction_back) }}
 <section class="page-top">
   <div class="page-title"><h1>Unterlagen neu erstellen · {{ name }}</h1>{% if open_items %}{{ state_tag(open_items|length ~ ' offen','warning') }}{% elif done_items %}{{ state_tag('Nichts offen','done') }}{% endif %}</div>
   {{ key_facts([('Empfänger', 'gemäss Zuständigkeit je Rückblick oder Ausblick' if case.parts else (case.recipient_email or 'E-Mail-Adresse fehlt')), ('Offen', open_items|length if open_items else ''), ('Erledigt', done_items|length if done_items else '')]) }}

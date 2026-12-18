@@ -1,8 +1,9 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action_link, mark %}
 {% block title %}Vorjahresziele und Quellen klären · MD{% endblock %}
 {% block content %}
 {% set current = choice and choice.sources_fingerprint==fingerprint %}
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele und Quellen', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Vorjahresziele und Quellen klären</h1>{% if sources %}{{ state_tag('Auswahl gespeichert','done') if current else state_tag('Auswahl offen','warning') }}{% endif %}</div>
   <p>Gibt es für eine Anstellung mehrere Quellen mit Vorjahreszielen, legst du hier fest, welche neue Word-Unterlagen verwenden.</p>

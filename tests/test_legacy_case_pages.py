@@ -175,7 +175,7 @@ class LegacyCasePagesTest(unittest.TestCase):
         back = '/arbeit/dialogteile?state=open'
         response = self.client.get(f'/cycles/{self.cycle_id}/cases/{self.case_id}?' + urlencode({'back': back}))
         self.assertEqual(urlsplit(response.location).path, f'/mitarbeitende/{pn}')
-        self.assertIn(f'<a href="{back.replace("&", "&amp;")}">Zurück</a>', self.page(response.location.split('#')[0]))
+        self.assertIn(f'<a class="breadcrumb__back" href="{back.replace("&", "&amp;")}">← Zurück</a>', self.page(response.location.split('#')[0]))
         self.assertEqual(self.client.get(f'/cycles/{self.cycle_id}/cases/erfunden-000').status_code, 404)
         self.assertEqual(self.client.get(f'/cycles/{self.cycle_id + 99}/cases/{self.case_id}').status_code, 404)
 
@@ -255,7 +255,7 @@ class LegacyCasePagesTest(unittest.TestCase):
         self.assertEqual(sorted((urlsplit(href).path, parse_qs(urlsplit(href).query)['kind'][0]) for href in actions),
                          [(url, 'outlook'), (url, 'review')])
         html = self.page(url)
-        self.assertIn(f'<a href="/mitarbeitende/{pn}#rueckblicke">Zurück</a>', html)
+        self.assertIn(f'<a class="breadcrumb__back" href="/mitarbeitende/{pn}#rueckblicke">← Zurück</a>', html)
         for elsewhere in (f'/arbeit/dialogteile/{self.case_id}/review', f'/arbeit/dialogteile/{self.case_id}/outlook',
                           '/arbeit/dialogteile', '/start'):
             self.assertNotIn('word-correction', self.page(elsewhere), elsewhere)

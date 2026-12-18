@@ -50,7 +50,8 @@ class MasterDataPageTest(SapGroupsFixture, unittest.TestCase):
         self.upload(stock_rows() + [sap_row(EMPLOYEES[4], self.employee_manager(EMPLOYEES[4]), **{'OE Bez.': 'Andere OE'})])
         row = self.row_of('conflict', EMPLOYEES[4])
         page = self.client.get(f"/stammdaten/abgleich/person/{row['change_id']}").text
-        self.assertIn('Zurück zum Stammdaten-Abgleich', page)
+        self.assertIn('<a href="/stammdaten/abgleich">Stammdaten-Abgleich</a><span class="breadcrumb__sep" aria-hidden="true">/</span>'
+                      '<span aria-current="page">Änderung</span>', page)
         self.assertIn('<details class="fold" id="verlauf">', page)
         self.assertNotIn('<details class="fold" id="verlauf" open>', page)
 

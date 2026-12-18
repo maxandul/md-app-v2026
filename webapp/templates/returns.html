@@ -4,14 +4,14 @@
 {% block content %}
 
   <section class="page-head page-head--overview">
-    <div><p class="kicker">Rückläufe</p><h1>PDFs prüfen und verarbeiten</h1><p class="lead">Eingegangene MD-Dokumente zuordnen, prüfen und im Personaldossier ablegen.</p></div>
+    <div><h1>PDFs prüfen und verarbeiten</h1><p class="lead">Eingegangene MD-Dokumente zuordnen, prüfen und im Personaldossier ablegen.</p></div>
     {% if cycles %}<form class="context-selector" method="get"><label for="cycle_id">Durchlauf</label><select id="cycle_id" name="cycle_id">{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if selected_cycle and cycle.id == selected_cycle.id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select><button class="button button--small" type="submit">Anzeigen</button></form>{% endif %}
   </section>
 {% include '_configuration_status.html' %}
 
 
   <section class="content-card">
-    <p class="kicker">Word-Vorlagen</p><h2>Word-PDFs einlesen</h2>
+    <h2>Word-PDFs einlesen</h2>
     <p>Prüfe PDFs aus «Speichern als PDF» oder «Drucken als PDF». Erst nach deiner Bestätigung werden sie dem Gespräch oder nachgereichten Vorjahreszielen zugeordnet.</p>
     <form action="{{ url_for('main.upload_word_pdfs') }}" method="post" enctype="multipart/form-data" data-busy="Die Dokumente werden hochgeladen und gelesen. Das kann eine Minute dauern."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
       <label for="word_pdf_files">PDF-Dateien aus Word</label><input id="word_pdf_files" name="word_pdf_files" type="file" accept=".pdf,application/pdf" multiple required>
@@ -38,7 +38,7 @@
   </section>
 
   <section class="content-section" id="feedbacks" aria-labelledby="feedback-title">
-    <div class="section-heading"><div><p class="kicker">Feedback an vorgesetzte Personen</p><h2 id="feedback-title">Erstellte Sammel-PDFs</h2></div><span class="section-count">{{ feedback_bundles|length }}</span></div>
+    <div class="section-heading"><div><h2 id="feedback-title">Erstellte Sammel-PDFs (Feedback an vorgesetzte Personen)</h2></div><span class="section-count">{{ feedback_bundles|length }}</span></div>
     <p>Geprüfte Feedbacks werden pro Führungskraft und Rückblickjahr gesammelt. Fehlende Feedbacks werden nicht überwacht oder angemahnt.</p>
     {% call more_info() %}<p>Die Führungskräfte senden die Feedback-PDFs ihrer Mitarbeitenden gemeinsam und S/MIME-verschlüsselt an HR. HR stellt die Sammlung ausdrücklich für die Ablage im Personaldossier bereit; spätere Eingänge werden als Nachtrag gebündelt.</p>{% endcall %}
     <h3>Feedbackstand pro Führungskraft</h3>
@@ -53,7 +53,7 @@
   </section>
 
   <section class="content-section" id="postfach" aria-labelledby="mail-inbox-title">
-    <div class="section-heading"><div><p class="kicker">Postfacheingang</p><h2 id="mail-inbox-title">MD-relevante Nachrichten</h2></div><span class="section-count">{{ mail_total }} protokolliert</span></div>
+    <div class="section-heading"><div><h2 id="mail-inbox-title">MD-relevante Nachrichten</h2></div><span class="section-count">{{ mail_total }} protokolliert</span></div>
     <form class="compact-filter" method="get" action="{{ url_for('main.returns_overview') }}#postfach">
       {% if selected_cycle %}<input type="hidden" name="cycle_id" value="{{ selected_cycle.id }}">{% endif %}
       <div><label for="mail-search">Suche</label><input id="mail-search" name="mail_q" value="{{ mail_query }}" placeholder="Absender oder Betreff"></div>
@@ -89,7 +89,7 @@
   </section>
 
   <section class="content-section" id="pruefen" aria-labelledby="review-title">
-    <div class="section-heading"><div><p class="kicker">Dokumentprüfung</p><h2 id="review-title">Offene Rücklaufaufgaben</h2></div><span class="section-count">{{ metrics.scans_pending }}</span></div>
+    <div class="section-heading"><div><h2 id="review-title">Offene Rücklaufaufgaben</h2></div><span class="section-count">{{ metrics.scans_pending }}</span></div>
     {% set return_tasks = tasks|selectattr('kind', 'equalto', 'Rücklauf')|list %}
     {% if return_tasks %}
       <div class="task-list">

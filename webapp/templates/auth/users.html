@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from '_bausteine.html' import state_tag, key_facts, action, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, action, mark %}
 {% block title %}Benutzerkonten · MD-Verwaltung{% endblock %}
 {% set roles = {'hr_admin': 'HR-Konto', 'system_admin': 'Administrationskonto'} %}
 {% set active_users = users|selectattr('active')|list %}
@@ -15,7 +15,7 @@
   </form>{% endcall %}</div></li>{% endfor %}</ul>
 {% endmacro %}
 {% block content %}
-<nav class="breadcrumb"><a href="{{ url_for('main.administration') }}">Administration</a><span>/</span><span>Benutzerkonten</span></nav>
+{{ page_path([area_crumb(active_nav), ('Benutzerkonten', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Benutzerkonten</h1></div>
   {{ key_facts([('Aktive Konten', active_users|length|string), ('Davon Administrationskonten', active_users|selectattr('role', 'equalto', 'system_admin')|list|length|string)]) }}

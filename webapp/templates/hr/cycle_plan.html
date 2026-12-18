@@ -3,7 +3,6 @@
 {% block title %}Durchlauf · MD{% endblock %}
 {% block content %}
 {% set plan_cycle=cycle.id if cycle else none %}
-<nav class="breadcrumb"><a href="{{ url_for('hr.start') }}">Heute</a> / Durchlauf</nav>
 <section class="page-top"><div class="page-title"><h1>{{ 'Durchlauf ' ~ cycle.review_year ~ '/' ~ cycle.outlook_year if cycle else 'Neuer Durchlauf' }}</h1>{% if cycle %}<span class="state-tag state-tag--{{ 'done' if phase=='abgeschlossen' else 'open' }}" data-phase="{{ phase }}">{{ phases[cycle.id] }}</span>{% endif %}</div><p>Fünf Schritte vom Datenstand bis zum Abschluss. Jeder Schritt führt mit einem Knopf zu seiner Seite.</p></section>
 {% if cycles %}<form method="get" class="inline-form"><label>Bestehenden Durchlauf <select name="cycle_id">{% for c in cycles %}<option value="{{ c.id }}"{% if cycle and c.id==cycle.id %} selected{% endif %}>{{ c.review_year }}/{{ c.outlook_year }} · {{ phases[c.id] }}</option>{% endfor %}</select></label><button class="button button--quiet">Öffnen</button> <a href="{{ url_for('hr.cycle_plan',new='yes') }}">Anderes Rückblickjahr</a></form>{% endif %}
 <section class="content-card" data-step="1"><h2>1. Stammdaten</h2>

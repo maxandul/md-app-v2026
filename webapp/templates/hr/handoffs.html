@@ -1,7 +1,8 @@
-{% extends 'base.html' %}{% from '_bausteine.html' import more_info %}
+{% extends 'base.html' %}{% from '_bausteine.html' import page_path, more_info %}
 {% block title %}Ablage im Personaldossier · MD{% endblock %}{% block content %}
 {% set kinds = {'review':'Rückblick','outlook':'Ausblick','feedback':'Feedback-Sammlung','no_md':'Kein MD'} %}
-<section class="page-head page-head--compact"><p class="kicker"><a href="{{ url_for('hr.data_hub') }}">Auswertung und Export</a></p><h1>Ablage im Personaldossier</h1>
+{{ page_path([area_crumb(active_nav), ('Ablage im Personaldossier', '')]) }}
+<section class="page-head page-head--compact"><h1>Ablage im Personaldossier</h1>
 <p class="lead">Welche Dokumente und Feedback-Sammlungen im Personaldossier-Ausgang liegen und wo die Ablage noch offen ist.</p>
 {% call more_info() %}<p>Die Ablage im Personaldossier und die <a href="{{ url_for('main.sap_exports') }}">SAP-Datei</a> sind getrennte Schritte. Eine Datei im Personaldossier-Ausgang bestätigt nicht, dass sie im Personaldossier verarbeitet wurde.</p><p>Zum Stand des Durchlaufs: <a href="{{ url_for('hr.cycle_plan') }}">Durchlauf</a>.</p>{% endcall %}
 </section>

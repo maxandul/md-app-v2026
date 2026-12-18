@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import todo, more_info, mark %}
+{% from '_bausteine.html' import page_path, todo, more_info, mark %}
 {% block title %}Vorjahresziele importieren · MD{% endblock %}
 {% block content %}
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele importieren', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Vorjahresziele importieren</h1></div>
   <p>Lies alte oder neue Ausblicke ein. Danach kontrollierst du die erkannten Ziele und wählst die Quellen für die Übernahme.</p>

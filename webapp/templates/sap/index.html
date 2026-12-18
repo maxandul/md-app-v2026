@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, more_info, fold, mark %}
 {% block title %}Stammdaten-Abgleich · MD{% endblock %}
 {% macro choice(group,row) %}<select name="choice_{{ row.change_id }}" aria-label="Entscheid für {{ row.name }}">{% for code in row.choices %}<option value="{{ code }}"{% if code==row.suggestion %} selected{% endif %}>{{ group.texts[code] }}{% if code==row.suggestion and code not in ['suggest','wait'] %} (Vorschlag){% endif %}</option>{% endfor %}</select><input type="hidden" name="row" value="{{ row.change_id }}:{{ row.revision }}">{% if row.basis %}<input type="hidden" name="basis_{{ row.change_id }}" value="{{ row.basis }}">{% endif %}{% endmacro %}
 {% macro open_parts(row) %}{% if row.open_employee or row.open_manager %}{% if row.open_employee %}{{ row.open_employee }} als Mitarbeitende/r{% endif %}{% if row.open_employee and row.open_manager %} · {% endif %}{% if row.open_manager %}{{ row.open_manager }} als Führungskraft{% endif %}{% else %}keine{% endif %}{% endmacro %}
 {% macro submit(group) %}{% if group.decidable %}<button class="button button--primary">{{ group.decidable }} {{ 'Entscheid' if group.decidable==1 else 'Entscheide' }} übernehmen</button>{% endif %}{% if group.more %}<p>{{ group.more }} weitere folgen nach diesen Entscheiden.</p>{% endif %}{% endmacro %}
 {% block content %}
-{% if plan_cycle %}<nav class="breadcrumb"><a href="{{ url_for('hr.cycle_plan',cycle_id=plan_cycle.id) }}">Durchlauf {{ plan_cycle.review_year }}/{{ plan_cycle.outlook_year }} fortsetzen</a> / Stammdaten</nav>{% endif %}
+{{ page_path([area_crumb(active_nav, cycle_id=plan_cycle.id) if plan_cycle else area_crumb(active_nav), ('Stammdaten-Abgleich', '')]) }}
 {% set stopped = takeover and takeover.outcome=='stopped' %}
 {% set decisions = overview.groups|rejectattr('code','equalto','no_manager')|sum(attribute='total') %}
 {% set no_manager = overview.groups|selectattr('code','equalto','no_manager')|sum(attribute='total') %}

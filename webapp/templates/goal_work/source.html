@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% block title %}Vorjahresziele prüfen · MD{% endblock %}
 {% macro goal_row(kind,goal) %}<fieldset class="goal-row"><legend>{{ 'Leistungsziel' if kind=='performance_goals' else 'Entwicklungsziel' }}</legend>
 {% if kind=='development_goals' %}<label>Kompetenz<select name="{{ kind }}_competency"><option value="">Bitte wählen</option>{% for name in competencies %}<option{% if goal.get('competency')==name %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" name="{{ kind }}_competency" value="">{% endif %}
 <label>Zieltext<textarea name="{{ kind }}_title" rows="3">{{ goal.get('title','') }}</textarea></label><label>Messkriterien<textarea name="{{ kind }}_criteria" rows="2">{{ goal.get('criteria','') }}</textarea></label><label>Weg zum Ziel<textarea name="{{ kind }}_steps" rows="2">{{ goal.get('steps','') }}</textarea></label><label>Termin<input name="{{ kind }}_target_date" value="{{ goal.get('target_date','') }}"></label><button type="button" class="button button--quiet" data-remove-goal>Ziel entfernen</button></fieldset>{% endmacro %}
 {% block content %}
 {% set status_label = {'draft':'Prüfentwurf','waiting':'Rückfrage offen','confirmed':'Ziele bestätigt','discarded':'Verworfen'}[item.status] %}
-<nav class="breadcrumb" aria-label="Pfad"><a href="{{ back }}">Vorjahresziele</a><span>/</span><span>Ziele prüfen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', url_for('goal_work.index')), ('Ziele prüfen', '')], back) }}
 <section class="page-top">
   <div class="page-title"><h1>Ziele prüfen · {{ item.first_name or 'Person' }} {{ item.last_name or 'zuordnen' }}</h1>{{ state_tag(status_label, 'done' if item.status=='confirmed' else 'muted' if item.status=='discarded' else 'warning' if item.status=='waiting' else 'open') }}</div>
   {{ key_facts([('Original', item.original_filename), ('Anstellung', item.assignment_number or 'offen'), ('OE', item.org_unit or 'offen'), ('Zieljahr', item.goal_year or 'offen')]) }}

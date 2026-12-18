@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from '_bausteine.html' import state_tag %}
+{% from '_bausteine.html' import page_path, state_tag %}
 {% block title %}Stammdaten · MD-Verwaltung{% endblock %}
 {% block content %}
+  {{ page_path([area_crumb(active_nav), ('Stammdaten aus SAP', '')]) }}
   <section class="page-top">
     <div class="page-title"><h1>Stammdaten aus SAP</h1>{{ state_tag(imports|length ~ ' eingelesen','muted') if imports else state_tag('Noch keine Datei','warning') }}</div>
     <p>Vollständige Stammdaten-Dateien aus SAP einlesen und Konflikte vor der weiteren Verarbeitung prüfen.</p>

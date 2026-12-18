@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, important, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, important, more_info, fold, mark %}
 {% block title %}Zielfreigabe zurücknehmen · MD{% endblock %}
 {% block content %}
 {% set source_url = url_for('goal_work.source',source_id=item.id,back=back) %}
-<nav class="breadcrumb"><a href="{{ source_url }}">Vorjahresziele</a><span>/</span><span>Freigabe zurücknehmen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Vorjahresziele', url_for('goal_work.index')), ('Ziele prüfen', source_url), ('Freigabe zurücknehmen', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Falsche Zielfreigabe zurücknehmen · {{ item.first_name }} {{ item.last_name }}</h1>{{ state_tag('Vorschau','open') }}</div>
   {{ key_facts([('Original', item.original_filename), ('Anstellung', item.assignment_number), ('Zieljahr', item.goal_year), ('Betroffen', impact.cases|length ~ ' Gespräche · ' ~ impact.outputs|length ~ ' Unterlagen · ' ~ impact.deliveries|length ~ ' Versände')]) }}

@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, todo, more_info %}
+{% from '_bausteine.html' import page_path, state_tag, todo, more_info %}
 {% block title %}Entscheid prüfen{% endblock %}
 {% block content %}{% set part=plan.source if kind=='probation' else plan.part %}
-<nav class="breadcrumb"><a href="{{ back }}">Zurück</a><span>/</span><span>Entscheid prüfen</span></nav>
+{{ page_path([area_crumb(active_nav), ('Ausblick nach Probezeit', url_for('case_work.index')) if kind=='probation' else ('Gesprächsübersicht', url_for('parts.index')), ('Entscheid prüfen', '')], back) }}
 <section class="page-top"><div class="page-title"><h1>Entscheid für {{ part.first_name }} {{ part.last_name }} prüfen</h1>{{ state_tag('Noch nicht gespeichert','warning') }}</div>
 {% if kind=='probation' %}{% if plan.outcome=='requested' %}<p>Beim Bestätigen wird ein eigener Ausblick fürs Restjahr angelegt. Probezeitrückblick und Jahresdialog bleiben bestehen.</p>{% else %}<p>Beim Bestätigen wird für dieses Gespräch kein Restjahr-Ausblick verlangt. Es entstehen keine Rücklaufpflicht, Erinnerung oder Zustellung.</p>{% endif %}
 {% else %}<p>Beim Bestätigen {{ 'wird nur dieser ' ~ ('Ausblick' if part.kind=='outlook' else 'Rückblick') ~ ' aus offenen Pflichten und Erinnerungen genommen.' if plan.action=='waive' else 'wird nur dieser ' ~ ('Ausblick' if part.kind=='outlook' else 'Rückblick') ~ ' wieder als offene Pflicht geführt.' }} Es wird keine Nachricht verschickt.</p>{% endif %}

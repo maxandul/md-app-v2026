@@ -59,8 +59,7 @@ class IntakeViewsTest(unittest.TestCase):
         back='/ruecklaeufe?tab=documents&pdf_q=Eingang&pdf_page=2'
         response=self.client.post(path,data={'csrf_token':self.csrf,'revision':'0','action':'not_md','back':back},follow_redirects=True)
         self.assertIn('Als kein MD-Dokument ausgeschlossen',response.text)
-        self.assertIn('Zurück zur Liste',response.text)
-        self.assertIn('pdf_q=Eingang&amp;pdf_page=2',response.text)
+        self.assertIn('<a class="breadcrumb__back" href="/ruecklaeufe?tab=documents&amp;pdf_q=Eingang&amp;pdf_page=2">← Zurück</a>',response.text)
         self.assertEqual(intake_views.counts(self.db)['pdf'],0)
         self.assertEqual(intake_views.documents(self.db,status='not_md')['pdf_total'],1)
         self.assertEqual(tuple(original),tuple(self.db.execute('SELECT parsed_json,stored_path FROM word_pdf_imports WHERE id=?',(item,)).fetchone()))

@@ -117,7 +117,11 @@ tbody tr:nth-child(even) { background: var(--zh-black-5); }
 .message { margin-bottom: 8px; padding: 14px 16px; border-left: 5px solid var(--zh-blue); background: var(--zh-soft-blue); }
 .message--success { border-left-color: var(--zh-green); }
 .message--error { border-left-color: var(--zh-red); background: #fff3ef; }
-.breadcrumb { display: flex; gap: 8px; padding-top: 24px; color: var(--zh-black-60); font-size: 14px; }
+.breadcrumb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding-top: 24px; color: var(--zh-black-60); font-size: 14px; line-height: 1.4; }
+.breadcrumb__trail { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.breadcrumb__back { margin-right: 6px; padding-right: 14px; border-right: 1px solid var(--zh-black-20); }
+.breadcrumb [aria-current="page"] { color: var(--zh-black-80); }
+.breadcrumb + .page-top, .breadcrumb + .page-head, .task-workspace .breadcrumb + .page-head { padding-top: 10px; }
 code { padding: 2px 5px; background: var(--zh-black-10); font-family: Consolas, monospace; font-size: .9em; }
 .app-footer { margin-top: 64px; padding: 24px 0 40px; border-top: 1px solid var(--zh-black-20); color: var(--zh-black-60); font-size: 14px; }
 .auth-card { width: min(560px, 100%); margin: 64px auto; padding: 28px; border: 1px solid var(--zh-black-20); }
@@ -257,7 +261,7 @@ progress::-moz-progress-bar { background: var(--zh-blue); }
 .workspace-nav .is-active { background: var(--zh-soft-blue); color: var(--zh-dark-blue); box-shadow: inset 3px 0 var(--zh-blue); }
 .workspace-nav a:hover { background: #f0f5f8; }
 .workspace-nav__utility a { font-size: 13px; }
-.workspace-nav a[aria-current="page"] { font-weight: 700; color: var(--zh-dark-blue); }
+.workspace-nav a[aria-current] { font-weight: 700; color: var(--zh-dark-blue); }
 .workspace-nav__utility { border-top: 1px solid #e5e9ec; margin-top: 28px; padding-top: 12px; }
 .task-workspace .page-head { padding: 28px 0 20px; border: 0; }
 .task-workspace h1 { font: 700 clamp(26px, 3vw, 34px)/1.2 Arial, sans-serif; margin-bottom: 10px; }

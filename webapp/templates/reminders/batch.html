@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
 {% block title %}Führungskräfte erinnern · MD{% endblock %}
 {% block content %}
 {% macro gap_form() %}<details class="more-info" id="abstand"{% if confirm.gap_error %} open{% endif %}><summary>Mindestabstand: {{ confirm.gap }} Tage</summary><form method="get" action="{{ url_for('reminder_batches.index') }}#abstand" class="more-info__body"><input type="hidden" name="cycle_id" value="{{ cycle_id }}"><label>Mindestabstand zur letzten Erinnerung an dieselbe Führungskraft (Tage) {{ mark() }}<input name="abstand" value="{{ confirm.gap }}" inputmode="numeric" pattern="[0-9]+" required></label> <button class="button button--quiet">Liste aktualisieren</button><p class="detail-text">Wer in dieser Zeit schon erinnert wurde, wird ausgelassen. 0 heisst: kein Abstand.</p>{% if confirm.gap_error %}<p class="message message--error" role="alert">{{ confirm.gap_error }}</p>{% endif %}</form></details>{% endmacro %}
@@ -8,6 +8,7 @@
 {% set ready = p.messages if p else 0 %}
 {% set left_out = p.reasons|sum(attribute='rows', start=[])|length if p and p.reasons else 0 %}
 {% set sent_documents = sent|sum(attribute='documents') %}
+{{ page_path([area_crumb(active_nav, cycle_id=cycle.id) if cycle else area_crumb(active_nav), ('Führungskräfte erinnern', '')]) }}
 <section class="page-top">
   <div class="page-title"><h1>Führungskräfte erinnern{% if cycle %} {{ cycle.review_year }}/{{ cycle.outlook_year }}{% endif %}</h1>
   {% if running %}{{ state_tag('Versand der Erinnerungen läuft','open') }}

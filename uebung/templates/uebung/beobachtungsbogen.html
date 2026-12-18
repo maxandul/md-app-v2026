@@ -1,6 +1,8 @@
 {% extends 'uebung/_layout.html' %}
 {% block uebung_title %}Beobachtungsbogen{% endblock %}
+{% from '_bausteine.html' import page_path %}
 {% block uebung %}
+{{ page_path([('Übung', url_for('uebung.index')), ('Beobachtungsbogen', '')]) }}
 <section class="page-head"><h1>Beobachtungsbogen</h1>
 <table class="uebung-head"><tr><td>Testperson (Kürzel, kein Name)</td><td>____________</td><td>Datum</td><td>____________</td><td>Moderation</td><td>____________</td></tr></table></section>
 {% for title in titles %}

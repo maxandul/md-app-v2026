@@ -1,8 +1,8 @@
 {% extends 'uebung/_layout.html' %}
 {% block uebung_title %}Übungs-Postausgang{% endblock %}
-{% from '_bausteine.html' import state_tag %}
+{% from '_bausteine.html' import page_path, state_tag %}
 {% block uebung %}
-<nav class="breadcrumb"><a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a><span>/</span><span>Übungs-Postausgang</span></nav>
+{{ page_path([('Übung', url_for('uebung.index')), ('Übungs-Postausgang', '')]) }}
 <section class="page-top">
 <div class="page-title"><h1>Übungs-Postausgang</h1>{{ state_tag(records|length ~ ' in der Übung versendet', 'open' if records else 'muted') }}</div>
 <p>Was die App in dieser Übung «versendet» hat, die neuste Mail zuoberst. Keine dieser Mails hat das Gerät verlassen.</p>

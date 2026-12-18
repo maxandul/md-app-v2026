@@ -93,7 +93,7 @@ class GoalGuidanceTest(unittest.TestCase):
             'action': 'not_md', 'back': back}, follow_redirects=True)
         self.assertEqual(page.status_code, 200)
         self.assertIn('Dieser Eingang blockiert keine Rückblicke mehr', page.text)
-        self.assertIn('Zurück zu den ausgewählten Rückblicken', page.text)
+        self.assertIn(f'<a class="breadcrumb__back" href="{back}">← Zurück</a>', page.text)
         self.assertNotIn('name="document_kind"', page.text)
         self.assertNotIn('word_pdf_review.js', page.text)
         saved = self.db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (item['id'],)).fetchone()

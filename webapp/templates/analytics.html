@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% from '_bausteine.html' import key_facts, more_info, fold %}
+{% from '_bausteine.html' import page_path, key_facts, more_info, fold %}
 {% block title %}Auswertungen · MD-Verwaltung{% endblock %}
 {% macro export_button(report, label) %}<form action="{{ url_for('main.export_analytics') }}" method="post" data-busy="off"><input type="hidden" name="report" value="{{ report }}"><input type="hidden" name="cycle_id" value="{{ selected_cycle_id or '' }}"><input type="hidden" name="org_unit" value="{{ selected_org_unit }}"><input type="hidden" name="event_type" value="{{ selected_event_type }}"><button class="button button--quiet" type="submit">{{ label }} als CSV</button></form>{% endmacro %}
 {% block content %}
-  <section class="page-head page-head--compact"><p class="kicker"><a href="{{ url_for('hr.data_hub') }}">Auswertung und Export</a></p><h1>Auswertungen</h1><p class="lead">Rücklauf, Arbeitsstand, Gesprächszeitpunkte, Beurteilungen und Kompetenzen der gewählten Auswahl. Zu kleine Gruppen werden nicht gezeigt.</p></section>
+  {{ page_path([area_crumb(active_nav), ('Auswertungen', '')]) }}
+  <section class="page-head page-head--compact"><h1>Auswertungen</h1><p class="lead">Rücklauf, Arbeitsstand, Gesprächszeitpunkte, Beurteilungen und Kompetenzen der gewählten Auswahl. Zu kleine Gruppen werden nicht gezeigt.</p></section>
   <form method="get" class="content-card compact-filter" aria-label="Auswahl der Auswertungen">
     <div><label for="analysis-cycle">Durchlauf</label><select id="analysis-cycle" name="cycle_id"><option value="">Alle Durchläufe</option>{% for cycle in cycles %}<option value="{{ cycle.id }}"{% if cycle.id == selected_cycle_id %} selected{% endif %}>{{ cycle.review_year }}/{{ cycle.outlook_year }}</option>{% endfor %}</select></div>
     <div><label for="analysis-org">OE</label><select id="analysis-org" name="org_unit"><option value="">Alle Organisationseinheiten</option>{% for org_unit in org_units %}<option value="{{ org_unit }}"{% if org_unit == selected_org_unit %} selected{% endif %}>{{ org_unit }}</option>{% endfor %}</select></div>

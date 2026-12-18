@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% from '_bausteine.html' import more_info %}
+{% from '_bausteine.html' import page_path, more_info %}
 {% block title %}SAP-Datei erstellen · MD-Verwaltung{% endblock %}
 {% block content %}
-  <section class="page-head page-head--compact"><p class="kicker"><a href="{{ url_for('hr.data_hub') }}">Auswertung und Export</a></p><h1>SAP-Datei erstellen</h1><p class="lead">Datei mit den Gesamtbeurteilungen für den Massenupload in SAP: abgeschlossene Rückblicke, die noch in keiner SAP-Datei waren.</p>
+  {{ page_path([area_crumb(active_nav), ('SAP-Datei erstellen', '')]) }}
+  <section class="page-head page-head--compact"><h1>SAP-Datei erstellen</h1><p class="lead">Datei mit den Gesamtbeurteilungen für den Massenupload in SAP: abgeschlossene Rückblicke, die noch in keiner SAP-Datei waren.</p>
   {% call more_info('Schutz vor Doppelverarbeitung') %}<p>Jedes massgebende Gespräch kommt höchstens einmal in eine neue SAP-Datei. Erstellen und Herunterladen bestätigen keine Verarbeitung in SAP. Erstellte SAP-Dateien kannst du erneut herunterladen. Spätere Korrekturen kommen bis zur Klärung des Ablaufs in SAP nicht automatisch in eine neue SAP-Datei.</p>{% endcall %}</section>
   <section class="block" aria-labelledby="exports-title"><h2 id="exports-title">Neue SAP-Datei je Durchlauf</h2>
     {% if cycles %}<div class="table-wrap"><table><thead><tr><th>Durchlauf</th><th>Phase</th><th>Abgeschlossen</th><th>Aktion</th></tr></thead><tbody>{% for cycle in cycles %}<tr><td><strong>{{ cycle.review_year }}/{{ cycle.outlook_year }}</strong></td><td>{{ phases[cycle.id] }}</td><td>{{ cycle.done_count or 0 }} von {{ cycle.case_count }}</td><td><form action="{{ url_for('main.download_sap_export', cycle_id=cycle.id) }}" method="post" data-busy="off"><button class="button button--small" type="submit">Neue SAP-Datei erstellen</button></form></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty-state">Noch kein Durchlauf vorhanden.</p>{% endif %}

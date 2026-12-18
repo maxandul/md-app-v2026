@@ -102,6 +102,21 @@ class AdditionTest(AdditionFixture, unittest.TestCase):
         # The cycle still does not follow by itself; nothing else of it changed.
         self.assertFalse(cycle_follow.follows(self.db, self.cycle_id))
 
+    def test_entry_after_the_review_year_gets_the_outlook_only_and_nothing_is_held(self):
+        # No day of the employment lies in the review year (2025): a review could never be created.
+        self.with_cycle()
+        late = sap_row(NEW[0], MANAGERS[1], Eintritt='2026-01-05', **{'Ende Probezeit': '2026-04-05'})
+        self.upload(stock_rows() + [late])
+        self.decide('add', NEW[0])
+        cases = self.active_cases(NEW[0])
+        self.assertEqual([(c['manager_pn'], c['suggested_scope']) for c in cases], [(MANAGERS[1], 'outlook_only')])
+        self.assertIn('Eintritt am 05.01.2026, nach dem Rückblickjahr 2025', cases[0]['suggestion_reason'])
+        self.assertEqual(self.open_parts(NEW[0]), {'outlook': (MANAGERS[1], 'open')})
+        self.assertIn((NEW[0], 'outlook'), self.ready_parts())
+        plan = runs.plan(self.db, self.cycle_id)
+        self.assertEqual([part['reason'] for part in plan['held'] if part['employee_pn'] == NEW[0]], [])
+        parts.resolve(self.db, cases[0]['case_id'], 'outlook')
+
     def test_decline_is_kept_also_after_the_next_upload(self):
         self.with_cycle()
         self.newcomers(NEW[0])

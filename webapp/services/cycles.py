@@ -128,7 +128,16 @@ def reopen_cycle(connection: sqlite3.Connection, *, cycle_id: int) -> None:
     connection.commit()
 
 
-def _suggest_scope(exit_date: str, probation_end: str, review_year: int) -> tuple[str, str]:
+def _suggest_scope(exit_date: str, probation_end: str, review_year: int, entry_date: str = "") -> tuple[str, str]:
+    if entry_date:
+        parsed = date.fromisoformat(entry_date)
+        if parsed > date(review_year, 12, 31):
+            # No day of the employment lies in the review year: there is nothing to look back on.
+            return (
+                "outlook_only",
+                f"Eintritt am {parsed.strftime('%d.%m.%Y')}, nach dem Rückblickjahr {review_year}; "
+                "verpflichtend ist nur der Ausblick auf das neue Jahr.",
+            )
     if exit_date:
         parsed = date.fromisoformat(exit_date)
         if date(review_year, 10, 1) <= parsed <= date(review_year + 1, 1, 31):
@@ -157,10 +166,13 @@ def planned_lines(connection: sqlite3.Connection, sap_import_id: int) -> list[sq
         """
         SELECT rl.employee_pn, rl.manager_pn,
                COALESCE(NULLIF(rl.employment_assignment, ''), NULLIF(e.employment_assignment, ''), '1') AS employment_assignment,
-               e.exit_date, e.probation_end
+               e.exit_date, e.probation_end,
+               COALESCE(NULLIF(ea.entry_date, ''), e.entry_date, '') AS entry_date
         FROM reporting_lines rl
         JOIN employees e ON e.pn = rl.employee_pn
         JOIN employees manager ON manager.pn = rl.manager_pn AND manager.active = 1
+        LEFT JOIN employment_assignments ea ON ea.person_number = rl.employee_pn AND ea.assignment_number =
+            COALESCE(NULLIF(rl.employment_assignment, ''), NULLIF(e.employment_assignment, ''), '1')
         WHERE rl.sap_import_id = ? AND e.active = 1
         ORDER BY rl.manager_pn, e.last_name, e.first_name, e.pn
         """,
@@ -270,7 +282,7 @@ def create_cycle(
     lines = planned_lines(connection, sap_import_id)
     line_counts = count_lines(lines)
     for line in lines:
-        scope, reason = _suggest_scope(line["exit_date"], line["probation_end"], review_year)
+        scope, reason = _suggest_scope(line["exit_date"], line["probation_end"], review_year, line["entry_date"])
         case_id = planned_case_id(review_year, line, line_counts)
         connection.execute(
             """
@@ -353,7 +365,7 @@ def synchronize_cycle_with_import(
         if (line['employee_pn'],line['employment_assignment']) in protected_employments:
             continue
         key = (line["employee_pn"], line["employment_assignment"], line["manager_pn"])
-        scope, reason = _suggest_scope(line["exit_date"], line["probation_end"], cycle["review_year"])
+        scope, reason = _suggest_scope(line["exit_date"], line["probation_end"], cycle["review_year"], line["entry_date"])
         if key in existing:
             if not existing[key]["active"]:
                 reactivated += 1

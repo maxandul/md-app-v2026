@@ -83,6 +83,11 @@ class WordPackagesTest(unittest.TestCase):
             with self.subTest(end=end):
                 self.assertEqual(_suggest_scope('',end,2025)[0],expected)
         self.assertEqual(_suggest_scope('2025-11-30','2025-06-30',2025)[0],'review_only')
+        # An entry after the review year leaves nothing to look back on, whatever the probation says.
+        for entry,end,expected in [('2026-01-01','2026-04-01','outlook_only'),('2026-01-05','','outlook_only'),
+                                   ('2025-12-31','2026-03-31','full'),('2025-12-01','2026-02-28','outlook_only'),('','2026-04-01','full')]:
+            with self.subTest(entry=entry,end=end):
+                self.assertEqual(_suggest_scope('',end,2025,entry)[0],expected)
 
     def test_existing_june_30_case_corrected_and_package_contains_only_outlook(self):
         from webapp.services.cycles import repair_probation_boundary

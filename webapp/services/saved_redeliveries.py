@@ -112,7 +112,7 @@ def source(db,kind,source_id,template_paths,*,dispatch_dir,exclude=None):
         if (part['manager_pn'],part['recipient_email'])!=(manager_pn,row['recipient_email']):issues.append(name+': Empfänger oder Zuständigkeit geändert.')
         for item in evidence['files']:
             if item['status']=='cancelled' or (item['kind'],item['id']) in ((kind,source_id),exclude):continue
-            if moment(item['created_at'])>moment(row['created_at']) or (item['kind']==kind and moment(item['created_at'])==moment(row['created_at']) and item['id']>source_id):issues.append(name+': Eine spätere Ausgabe liegt vor. Die aktuelle Fassung zuerst prüfen.')
+            if moment(item['created_at'])>moment(row['created_at']) or (item['kind']==kind and moment(item['created_at'])==moment(row['created_at']) and item['id']>source_id):issues.append(name+': Eine spätere Ausgabe liegt vor. Die aktuellen Unterlagen zuerst prüfen.')
     with ZipFile(path) as archive:
         if kind=='goals' and sorted(archive.namelist())!=sorted(d['filename'] for d in copies):raise ValueError('Der ZIP-Anhang enthält einen abweichenden Dateiumfang.')
         for doc in [*copies,*attachments]:
@@ -147,7 +147,7 @@ def prepare(db,kind,source_id,*,template_paths,dispatch_dir,output_dir,expected,
         meta={'source_kind':kind,'source_id':source_id,'source_sha256':plan['sha256'],'source_fingerprint':plan['fingerprint'],
             'request_key':request_key,'reason':reason.strip(),'stored_path':str(target),'attachment':plan['attachment']}
         subject='Erneut: unveränderte MD-Unterlagen'
-        body='Hallo '+plan['manager_first_name']+'\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Lokale Ergänzungen deiner bisherigen Arbeitsfassung sind im Anhang nicht enthalten. Wenn du diese bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter.\n\nFreundliche Grüsse\nHR'
+        body='Hallo '+plan['manager_first_name']+'\n\nWie gewünscht erhältst du die bereits zugestellten Formulare nochmals unverändert. Lokale Ergänzungen in deinen bisher bearbeiteten Formularen sind im Anhang nicht enthalten. Wenn du diese bereits bearbeitet hast, arbeite mit deinem bisherigen Bearbeitungsstand weiter.\n\nFreundliche Grüsse\nHR'
         if kind=='person':
             manifest={**plan['manifest'],'redelivery':{**meta,'cycle_id':plan['manifest']['cycle_id']}}
             row=db.execute('''INSERT INTO word_person_corrections(case_id,stored_path,manifest_json,recipient_email,subject,body_text,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)''',

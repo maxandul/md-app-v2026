@@ -223,6 +223,7 @@ def logout():
     if g.user:
         audit("logout", "app_user", str(g.user["id"]))
     session.clear()
+    flash("Du bist abgemeldet.", "success")
     return redirect(url_for("auth.login"))
 
 
@@ -277,7 +278,7 @@ def users():
                 )
                 get_db().commit()
                 audit("user_created", "app_user", str(cursor.lastrowid), email=email, role=role)
-                flash("Benutzerkonto wurde angelegt.", "success")
+                flash(f"Benutzerkonto für {email} angelegt. Gib der Person das temporäre Passwort; sie ändert es bei der ersten Anmeldung.", "success")
             except Exception:
                 get_db().rollback()
                 flash("Für diese E-Mail-Adresse besteht bereits ein Konto.", "error")

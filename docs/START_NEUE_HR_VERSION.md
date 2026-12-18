@@ -22,7 +22,7 @@ Tests, die auch automatisch auf GitHub laufen.
    Übergabeordner eintragen und die eigenen Vorlagen für Rückblick, Ausblick und
    Rückblick auf die Probezeit hochladen (je eine `.docx`). Reflexion und Feedback werden
    mitgeliefert und lassen sich dort ebenfalls ersetzen. Änderungen gelten sofort.
-6. Unter **Durchlauf** im Schritt «Stammdaten» den SAP-Export hochladen und danach den Durchlauf eröffnen.
+6. Unter **Durchlauf** im Schritt «Stammdaten» die Stammdaten-Datei aus SAP hochladen und danach den Durchlauf eröffnen.
 
 Die Werte mit der bestehenden Umgebung abstimmen. **Einrichtung** zeigt oben, was noch
 fehlt. Die App speichert die Einrichtung unter `instance` (`organisation.json`,

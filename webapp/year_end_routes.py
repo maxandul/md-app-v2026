@@ -89,6 +89,7 @@ def action(action_id):
     if request.method=='POST':
         try:
             proof('resume',action_id);service.resume(db,action_id)
+            flash('Ablage fortgesetzt. Der Stand je Führungskraft steht unten.','success')
             return redirect(url_for('year_end.action',action_id=action_id))
         except (BadSignature,ValueError,KeyError,TypeError,OSError) as exc:flash(str(exc),'error')
     jobs=db.execute('''SELECT h.*,b.filename,b.manager_pn,e.first_name,e.last_name FROM hr_feedback_handoffs h
@@ -104,6 +105,9 @@ def resolve(bundle_id):
     if not row:abort(404)
     try:
         proof('resolve',bundle_id)
-        service.resolve(db,bundle_id,outcome=request.form.get('outcome',''),reason=request.form.get('reason',''),checked=request.form.get('checked')=='yes',user_id=actor())
+        outcome=request.form.get('outcome','')
+        service.resolve(db,bundle_id,outcome=outcome,reason=request.form.get('reason',''),checked=request.form.get('checked')=='yes',user_id=actor())
+        flash('Festgehalten: Die Feedback-Sammlung liegt im Personaldossier-Ausgang.' if outcome=='staged' else
+              'Festgehalten: Die Ablage wird beim nächsten «Fortsetzen» erneut versucht.','success')
     except (BadSignature,ValueError,KeyError,TypeError,OSError) as exc:flash(str(exc),'error')
     return redirect(url_for('year_end.action',action_id=row['action_id']))

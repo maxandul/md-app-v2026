@@ -1,0 +1,48 @@
+{# Building blocks of a readable page; rules and examples in docs/SEITENREGELN.md.
+   Import: {% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %} #}
+
+{# Short state beside the title. tone: open (blue), warning (yellow), done (green), muted (grey). #}
+{% macro state_tag(text, tone='open') %}<span class="state-tag state-tag--{{ tone }}">{{ text }}</span>{% endmacro %}
+
+{# Three to five core facts: [(label, value), ...]; empty values are left out. #}
+{% macro key_facts(items, label='Kernangaben') %}
+<dl class="key-facts" aria-label="{{ label }}">{% for name, value in items if value %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+{% endmacro %}
+
+{# The block «Zu tun»: only when something has to be done here. #}
+{% macro todo(title='Zu tun', id='zu-tun') %}
+<section class="todo" id="{{ id }}" aria-labelledby="{{ id }}-titel"><h2 class="todo__label" id="{{ id }}-titel">{{ title }}</h2>{{ caller() }}</section>
+{% endmacro %}
+
+{# Exactly one line when there is nothing to do, with what the page waits for. #}
+{% macro nothing_to_do(waiting='') %}
+<p class="todo todo--none" id="zu-tun"><strong>Nichts zu tun.</strong>{% if waiting %} <span>{{ waiting }}</span>{% endif %}</p>
+{% endmacro %}
+
+{# Important: only when an action is needed or something can go wrong. #}
+{% macro important(label='Wichtig') %}
+<div class="important"><strong class="important__label">{{ label }}:</strong> {{ caller() }}</div>
+{% endmacro %}
+
+{# Explanations behind «Mehr dazu». #}
+{% macro more_info(label='Mehr dazu') %}
+<details class="more-info"><summary>{{ label }}</summary><div class="more-info__body">{{ caller() }}</div></details>
+{% endmacro %}
+
+{# A folded part of the page: «Weitere Aktionen», «Verlauf und Details». #}
+{% macro fold(title, id, hint='', open=false) %}
+<details class="fold" id="{{ id }}"{% if open %} open{% endif %}><summary><span class="fold__title">{{ title }}</span>{% if hint %} <span class="fold__hint">{{ hint }}</span>{% endif %}</summary><div class="fold__body">{{ caller() }}</div></details>
+{% endmacro %}
+
+{# One rare action inside a fold: a line with title and one sentence, opens to the form. #}
+{% macro action(title, text, id, open=false) %}
+<details class="action-item" id="{{ id }}"{% if open %} open{% endif %}><summary><span class="action-item__title">{{ title }}</span><span class="action-item__text">{{ text }}</span></summary><div class="action-item__body">{{ caller() }}</div></details>
+{% endmacro %}
+
+{# One rare action that leads to its own page. #}
+{% macro action_link(title, text, href) %}
+<div class="action-item action-item--link"><a class="action-item__title" href="{{ href }}">{{ title }}</a><span class="action-item__text">{{ text }}</span></div>
+{% endmacro %}
+
+{# Marks a field label as required or optional. #}
+{% macro mark(required=true) %}<span class="field-mark">{{ '(Pflicht)' if required else '(freiwillig)' }}</span>{% endmacro %}

@@ -182,6 +182,9 @@ In der Kopfzeile jeder Seite: Suche nach Person oder Führungskraft.
 | Bereitstellung, Übergabe, Roboter, RPA | Ablage im Personaldossier |
 | Zielquelle, Zielnachreichung | Vorjahresziele |
 | Folgearbeit, Folgeprüfung, Klärung | Zu entscheiden |
+| SAP-Export (Datei aus SAP, die HR hochlädt) | Stammdaten-Datei aus SAP, kurz Stammdaten-Datei |
+| SAP-Export (Datei mit den Beurteilungen für SAP) | SAP-Datei; Seite «SAP-Datei erstellen» |
+| Fassung | Version (dasselbe Dokument kam mehrfach) bzw. Dokument |
 
 ### 3.3 Messbare Ziele
 
@@ -712,6 +715,21 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
 - [x] Aus der Vorbereitung behoben: Wer erst nach dem Rückblickjahr eintritt, erhielt im Durchlauf
   auch einen Rückblick, der sich nicht erstellen liess und im Versand hängen blieb («nicht eindeutig
   verknüpft»). Neu ist für diese Personen nur der Ausblick vorgesehen.
+- [x] Erste Rückmeldung aus dem Übungsmodus (Seiten schwer zu erfassen, Erledigtes bleibt stehen,
+  unklare Begriffe, keine Rückmeldung nach einem Klick), erste Scheibe:
+  - Seitenregeln in [SEITENREGELN.md](SEITENREGELN.md) mit Bausteinen (`_bausteine.html`, neue
+    Klassen in `app.css`); angewendet auf zwei Musterseiten: Rückblick/Ausblick eines Gesprächs und
+    eingegangenes Dokument.
+  - Rückmeldung: Meldungen nach Klick zuoberst und je Art unterscheidbar; beim Absenden wird der
+    Knopf gesperrt («Bitte warten …»), lange Vorgänge nennen, was läuft (`busy.js`).
+  - Begriffe: «Stammdaten-Datei aus SAP» (eingehend) und «SAP-Datei» (ausgehend); «Version»,
+    «Dokument» oder «Unterlagen» je nach Sinn (Tabelle 3.2, Begriffswächter).
+  - Erledigtes: Im Postfach stehen verarbeitete Mails ohne Entscheid eingeklappt; die HR-Klärungen
+    zeigen nur offene Anliegen, Erledigtes eingeklappt.
+- [ ] Seitenregeln auf die übrigen Seiten anwenden (Durchlauf, Eingänge, Personen, Auswertung und
+  Export, Einrichtung). Dabei weitere doppeldeutige Wörter klären: «Scan» (Durchgang durchs Postfach
+  und Papierscan), «SAP-Daten»/«SAP-Abgleich» neben «Stammdaten-Abgleich», «Personaldossier-Ausgang»
+  neben «Ablage im Personaldossier», «Stapel» bei Erinnerungen.
 - [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
 - [ ] Die häufigsten Hürden beheben, Test wiederholen.
 

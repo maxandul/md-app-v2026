@@ -5,7 +5,7 @@ from . import goal_queries, part_responsibilities, person_display
 STATES = {'open':'Zu bearbeiten','waiting':'Warten auf Rückmeldung','done':'Verlauf','all':'Alle'}
 # A return that only lacks the signed scan: nothing is due for HR, the manager has to send it.
 RETURN_WAITING = "(s.scan_missing AND s.due_file='' AND NOT s.handoff_unclear AND NOT s.external_open)"
-KINDS = ('Ziele','Rücklauf','PDF-Prüfung','Postfach','Gesprächsteil','Versand','Feedback','Stammdaten','Zuordnung','Durchlauf','SAP-Export')
+KINDS = ('Ziele','Rücklauf','PDF-Prüfung','Postfach','Gesprächsteil','Versand','Feedback','Stammdaten','Zuordnung','Durchlauf','SAP-Datei')
 PART_LABELS = {'review':'Rückblick','outlook':'Ausblick','no_md':'Kein MD'}
 
 def page(db, sql, params=(), *, number=1, size=25, order='1'):
@@ -99,7 +99,7 @@ def master_data_tasks(counts):
                     context=quoted(f"{sap_overview.number(n)} {'Entscheid' if n==1 else 'Entscheide'}"))
                 for code,n in counts['groups'].items() if n and code!=sap_overview.NO_MANAGER]
     if counts['waiting']:
-        statements.append(task_select('Stammdaten','sap','b.id','SAP-Datei wartet auf deine Bestätigung','b.original_filename',
+        statements.append(task_select('Stammdaten','sap','b.id','Stammdaten-Datei wartet auf deine Bestätigung','b.original_filename',
             'hr_sap_batches b','b.id='+str(int(counts['waiting'])),stamp='b.created_at'))
     return statements
 
@@ -165,7 +165,7 @@ def task_query(db, template_paths=None, facts=None):
         task_select('Zuordnung','unassigned','d.id','Ereignis einem Durchlauf zuordnen',"p.first_name||' '||p.last_name",
             'dialog_events d JOIN employment_assignments e ON e.id=d.employment_id JOIN persons p ON p.person_number=e.person_number',
             "d.cycle_id IS NULL AND d.status<>'cancelled'",stamp='d.created_at',person_number='e.person_number',org_unit='e.org_unit',year='d.review_year'),
-        task_select('SAP-Export','sap_export','c.id','SAP-Export prüfen',"c.review_year||'/'||c.outlook_year",'cycles c',
+        task_select('SAP-Datei','sap_export','c.id','SAP-Datei erstellen',"c.review_year||'/'||c.outlook_year",'cycles c',
             sap_where,
             stamp='c.created_at',cycle_id='c.id',year='c.review_year')
     ]

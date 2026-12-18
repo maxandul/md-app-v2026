@@ -44,7 +44,7 @@ class SapExportPageTest(unittest.TestCase):
                                       (self.cycle_id, self.case_id)).fetchone()[0])
         text = self.client.get('/sap-export', follow_redirects=True).text
         main = text[text.index('<main'):text.index('</main>')]
-        self.assertIn('<h1>SAP-Export</h1>', main)
+        self.assertIn('<h1>SAP-Datei erstellen</h1>', main)
         self.assertIn('Erstellen und Herunterladen bestätigen keine Verarbeitung in SAP.', main)
         # The choice of the cycle on top, the current one selected, sent to the one address.
         choice = re.search(r'<form method="get" action="/sap-export"[^>]*>.*?</form>', main, re.S).group(0)
@@ -77,7 +77,7 @@ class SapExportPageTest(unittest.TestCase):
             self.db.execute('DELETE FROM cycles')
         response = self.client.get('/sap-export')
         self.assertEqual(response.status_code, 200)
-        self.assertIn('<h1>SAP-Export</h1>', response.text)
+        self.assertIn('<h1>SAP-Datei erstellen</h1>', response.text)
         self.assertIn('Noch kein Durchlauf vorhanden.', response.text)
         self.assertIn('Noch keine SAP-Datei erstellt.', response.text)
 

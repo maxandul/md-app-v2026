@@ -44,7 +44,7 @@ konfiguriert. Das Windows-Gerät und jedes externe Backup-Medium müssen
 vollverschlüsselt, verwaltet und durch restriktive NTFS-Berechtigungen geschützt
 sein. Backups besitzen denselben Schutzbedarf wie die Originaldaten.
 
-Folgende Inhalte dürfen nie in Git gelangen: produktive Datenbank, SAP-Exporte,
+Folgende Inhalte dürfen nie in Git gelangen: produktive Datenbank, Stammdaten-Dateien aus SAP, erstellte SAP-Dateien,
 Word-Vorlagen, Word-Ausgaben, Rückläufe, PDFs, Dossier-Dateien, Backups und Schlüssel. Die
 vorhandene `.gitignore` ist nur eine zusätzliche Schutzschicht und ersetzt keine
 Zugriffskontrolle.

@@ -60,7 +60,7 @@ def select_part(db, data, *, normalize_review=False):
                             (data.get('manager_pn', ''),)).fetchone()
         name = ' '.join(sender) if sender else data.get('manager_pn', '')
         raise ValueError(f'Eingereicht von {name}; dafür zuständig: {names}. '
-                         'HR entscheidet, ob die eingereichte Fassung die Pflicht erfüllt oder die aktuelle Fassung weiter erwartet wird.')
+                         'HR entscheidet, ob die eingereichte Version die Pflicht erfüllt oder die aktuelle Version weiter erwartet wird.')
     # Never create around an existing, waived, cancelled or differently dated
     # part. A competing version remains a decision on that existing case.
     if any((p['event_type']=='probation_review') == (data.get('probation')=='ja')

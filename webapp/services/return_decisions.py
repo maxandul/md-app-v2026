@@ -133,7 +133,7 @@ HANDOFF_CODES = {
 SETTLE_CODES = {
     'settled_duplicate': 'Als Dublette erledigt',
     'settled_not_md': 'Als «kein MD-Dokument» erledigt',
-    'settled_superseded': 'Als unvollständige Fassung erledigt',
+    'settled_superseded': 'Als unvollständige Version erledigt',
     'settled_scan_attached': 'Scan als Nachweis an das Dokument zum selben Gespräch angehängt',
     'settled_pdf_beside_scan': 'PDF zu einem bereits übernommenen Scan; nicht nötig, nicht übergeben',
     'not_settleable': 'Weder Dublette noch Dokument ohne MD-Formular',
@@ -143,7 +143,7 @@ SETTLE_CODES = {
 # nothing tried yet, or a condition that has passed since.
 RETRY_CODES = ('', 'decision_changed', 'others_unevaluated', 'scan_attach_deferred')
 # Note of an incomplete version closed because the complete one was taken over.
-SUPERSEDED_NOTE = 'Erledigt: vollständige Fassung übernommen (Rücklaufregeln).'
+SUPERSEDED_NOTE = 'Erledigt: vollständige Version übernommen (Rücklaufregeln).'
 # Note of a PDF closed because the scan of the same part was taken over already (case C).
 PDF_BESIDE_SCAN_NOTE = 'Erledigt: PDF zu einem bereits übernommenen Scan; nicht nötig (Rücklaufregeln).'
 # Results of a PDF and a scan of the same part handled without HR: they close an intake
@@ -1645,7 +1645,7 @@ def reviewed_for(db, item, parsed: dict, decision: rules.Decision, part: dict, *
         for group in CONTENT_GROUPS:
             reviewed[group] = {} if group in ('narratives', 'assessments') else []
         reviewed['unavailable_content'] = list(CONTENT_GROUPS)
-        reviewed['content_warnings'] = ['Inhalte nicht automatisch übernommen (Scan oder frühere Fassung); '
+        reviewed['content_warnings'] = ['Inhalte nicht automatisch übernommen (Scan oder frühere Version); '
                                         'massgebend ist das Original.']
     else:
         for group in CONTENT_GROUPS:
@@ -2011,10 +2011,10 @@ def settle_superseded(db, case_id: str, part_kind: str, *, user_id=None) -> int:
                 closed += 1
             except Exception as error:
                 _rollback(db)
-                logger.error('Unvollständige Fassung nicht erledigt (%s)', type(error).__name__)
+                logger.error('Unvollständige Version nicht erledigt (%s)', type(error).__name__)
     except Exception as error:
         _rollback(db)
-        logger.error('Unvollständige Fassungen nicht geprüft (%s)', type(error).__name__)
+        logger.error('Unvollständige Versionen nicht geprüft (%s)', type(error).__name__)
     return closed
 
 

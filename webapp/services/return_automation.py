@@ -50,7 +50,7 @@ def process_new(db, import_id, *, handoff_dir):
         source = returns.checked_file(item['stored_path'],item['sha256'])
         parsed = inspect_word_pdf(source)
         if 'MD-DATENBLOCK' in parsed.get('text',''):
-            raise ValueError('Frühere Arbeitsmappenfassung: vollständige Angaben manuell prüfen.')
+            raise ValueError('Frühere Version der Arbeitsmappe: vollständige Angaben manuell prüfen.')
         from .return_identity import check_form_name
         check_form_name(db, parsed)
         if parsed.get('form_name_hint'):
@@ -83,7 +83,7 @@ def process_new(db, import_id, *, handoff_dir):
             part = select_part(db, data)
         if db.execute('SELECT 1 FROM official_documents WHERE case_id=? AND document_kind=? AND is_current=1',
                       (part['case_id'],data['document_kind'])).fetchone():
-            raise ValueError('Für diesen Rückblick oder Ausblick besteht bereits eine Fassung. Ersatz oder zusätzlichen Scan manuell klären.')
+            raise ValueError('Für diesen Rückblick oder Ausblick liegt bereits ein Dokument vor. Ersatz oder zusätzlichen Scan manuell klären.')
         others = db.execute("""SELECT w.id,w.parsed_json FROM word_pdf_imports w
             LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
             WHERE w.id<>? AND w.status='pending' AND COALESCE(s.dismissed,0)=0""",(import_id,))

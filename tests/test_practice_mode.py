@@ -455,7 +455,7 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         b.click('Eingänge')
         b.click('Postfach 0 offen')
         b.submit('Outlook-Postfach jetzt prüfen')
-        b.expect(any('Postfach gelesen: 10 Nachricht(en)' in message for message in b.page.messages),
+        b.expect(any('Postfach gelesen: 10 Mails.' in message for message in b.page.messages),
                  'all ten mails are read')
         b.click('Dokumente prüfen 2 offen')
         b.expect('Personalnummer nicht im Bestand' in b.text(), 'the unknown personnel number is an exception')

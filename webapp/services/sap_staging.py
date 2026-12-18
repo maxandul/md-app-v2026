@@ -47,7 +47,7 @@ def preview_frame(path):
     required=[name for name in missing if name in IDENTITY_COLUMNS]
     if required:
         raise ValueError('Für die eindeutige Zuordnung fehlen Pflichtspalten: ' + ', '.join(required) +
-                         '. Bitte einen vollständigen SAP-Export hochladen. Es wurden keine Stammdaten übernommen.')
+                         '. Bitte eine vollständige Stammdaten-Datei aus SAP hochladen. Es wurden keine Stammdaten übernommen.')
     frame.attrs['missing_columns']=missing
     return frame
 
@@ -261,7 +261,7 @@ def write_person(db,pn,value,import_id,now):
             db.execute('INSERT INTO reporting_lines(sap_import_id,employee_pn,employment_assignment,manager_pn,org_unit,position) VALUES (?,?,?,?,?,?)',
                 (import_id,pn,item['assignment_number'],manager,item['org_unit'],item['position']))
             db.execute('''INSERT INTO manager_assignments(employment_id,manager_person_number,source,sap_import_id,valid_from,valid_to,active,reason,created_at,updated_at)
-                VALUES (?,?,'sap',?,'','',1,'Im SAP-Export beobachtet; Wirksamkeitszeitraum unbekannt',?,?)''',(eid,manager,import_id,now,now))
+                VALUES (?,?,'sap',?,'','',1,'In der Stammdaten-Datei aus SAP beobachtet; Wirksamkeitszeitraum unbekannt',?,?)''',(eid,manager,import_id,now,now))
 
 
 def check_source(batch):
@@ -580,7 +580,7 @@ def apply_clear(db,batch_id,*,user_id=None,confirmed=False,today=''):
     db.execute('BEGIN IMMEDIATE')
     try:
         batch=db.execute('SELECT * FROM hr_sap_batches WHERE id=?',(batch_id,)).fetchone()
-        if not batch:raise ValueError('Dieser SAP-Export ist nicht vorhanden.')
+        if not batch:raise ValueError('Diese Stammdaten-Datei ist nicht vorhanden.')
         recompared=refresh_stale(db,batch,pending_rows(db,batch_id),user_id)
         rows=pending_rows(db,batch_id)
         plan=plan_takeover(db,batch,rows,today=today)

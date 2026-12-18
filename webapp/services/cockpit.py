@@ -103,7 +103,7 @@ def cockpit_overview(
                 {
                     "priority": "mittel",
                     "priority_rank": 4,
-                    "kind": "SAP-Export",
+                    "kind": "SAP-Datei",
                     "title": "Massenupload erstellen",
                     "subject": f"{metrics['sap_exports_pending']} neue Datensätze",
                     "context": "Noch nicht exportierte Rückblicke",

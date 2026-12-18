@@ -207,14 +207,14 @@ def import_sap_workbook(connection: sqlite3.Connection, path: Path, *, original_
     digest = file_sha256(path)
     duplicate = connection.execute("SELECT id, imported_at FROM sap_imports WHERE sha256 = ? ORDER BY id DESC LIMIT 1", (digest,)).fetchone()
     if duplicate:
-        raise ValueError(f"Diese SAP-Datei wurde bereits importiert (Import {duplicate['id']} vom {zeitpunkt(duplicate['imported_at'])}).")
+        raise ValueError(f"Diese Stammdaten-Datei wurde bereits eingelesen (Import {duplicate['id']} vom {zeitpunkt(duplicate['imported_at'])}).")
 
     source = pd.read_excel(path, dtype=object) if source_frame is None else source_frame.copy()
     source.columns = [str(column).strip() for column in source.columns]
     source = _canonicalize_sap_columns(source)
     missing = sorted(REQUIRED_COLUMNS.difference(source.columns))
     if missing:
-        raise ValueError(f"Im SAP-Export fehlen Spalten: {', '.join(missing)}")
+        raise ValueError(f"In der Stammdaten-Datei aus SAP fehlen Spalten: {', '.join(missing)}")
     source["_source_row"] = range(2, len(source) + 2)
     source["_pn"] = source["ID_NO_ZERO"].map(clean)
     source["_manager_pn"] = source["Dir. Vorgesetzter (PN)"].map(clean)

@@ -152,7 +152,7 @@ class ReturnAssignmentTest(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM official_documents').fetchone()[0],0)
         self.assertEqual(self.item(incoming)['case_id'],self.case_id)
         casepage=self.client.get(f'/arbeit/dialogteile/{self.case_id}/outlook')
-        self.assertIn('Eingereichte Fassung nicht übernommen',casepage.text)
+        self.assertIn('Eingereichtes Dokument nicht übernommen',casepage.text)
         self.assertIn('Aktuelle Vereinbarung von neuer Führungskraft nötig',casepage.text)
         self.assertEqual(self.db.execute('SELECT dismissed FROM workflow_pdf_state WHERE import_id=?',(incoming,)).fetchone()[0],1)
 

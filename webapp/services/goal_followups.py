@@ -184,7 +184,7 @@ def decide(connection, revision_id, case_id, *, outcome, reason, expected_eviden
             if not prior or prior['outcome']!='request_correction' or not doc or doc['id'] in old_ids or doc['sha256'] in old_hashes:
                 raise ValueError('Ein neuer, fachlich übernommener korrigierter Rücklauf ist erforderlich.')
             if old_ids-{None} and doc['replaces_document_id'] not in old_ids:
-                raise ValueError('Der neue Rücklauf muss die bisherige Fassung nachvollziehbar ersetzen.')
+                raise ValueError('Der neue Rücklauf muss das bisherige Dokument nachvollziehbar ersetzen.')
             if doc['handoff_status']!='staged':
                 raise ValueError('Die Prüfung und Ablage des korrigierten Rücklaufs ist noch offen.')
             external=connection.execute('''WITH RECURSIVE versions(id,replaces_document_id,handoff_at) AS (
@@ -193,7 +193,7 @@ def decide(connection, revision_id, case_id, *, outcome, reason, expected_eviden
                 JOIN versions v ON d.id=v.replaces_document_id)
                 SELECT 1 FROM versions WHERE COALESCE(handoff_at,'')<>'' LIMIT 1''',(doc['id'],)).fetchone()
             if external or any(e.get('handoff_at') for e in json.loads(prior['evidence_json'])):
-                raise ValueError('Die externe Korrektur einer bereits im Personaldossier abgelegten Fassung muss zuerst mit der zuständigen Stelle geklärt werden. Der Abschlussweg ist noch offen.')
+                raise ValueError('Die externe Korrektur eines bereits im Personaldossier abgelegten Dokuments muss zuerst mit der zuständigen Stelle geklärt werden. Der Abschlussweg ist noch offen.')
         connection.execute('''INSERT INTO hr_goal_decisions(revision_id,case_id,outcome,reason,evidence_json,
             recipient_email,requested_at,corrected_document_id,user_id,created_at,withdrawal_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
             (revision_id,case_id,outcome,reason.strip(),review.dump(evidence),recipient_email,requested_at,corrected_document_id,user_id,stamp(),withdrawal_id))

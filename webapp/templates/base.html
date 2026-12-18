@@ -55,7 +55,18 @@
   </header>
 
   <div class="app-shell page-layout">
-  <main id="main-content"{% if active_nav in ['start','cycle','data'] %} data-chapters="off"{% endif %}>
+  {# Chapter navigation only on the long help and setup pages; work pages stay short and ordered. #}
+  <main id="main-content" data-chapters="{{ 'on' if active_nav=='help' else 'off' }}">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="messages" id="meldungen" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            {% set kind = category if category in ['success','error','warning'] else 'info' %}
+            <div class="message message--{{ kind }}"><span class="message__label"><span class="message__sign" aria-hidden="true">{{ {'success':'✓','error':'!','warning':'!','info':'i'}[kind] }}</span>{% if kind=='success' %}<span class="visually-hidden">Erfolg: </span>{% else %}{{ {'error':'Fehler','warning':'Achtung','info':'Hinweis'}[kind] }}{% endif %}</span> <span class="message__text">{{ message }}</span></div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
     {% if (g.user or config.AUTH_DISABLED) and config.get('DOSSIER_HANDOFF_STARTUP_ERROR') %}
     <div class="message message--error" role="status"><strong>Personaldossier-Ausgang beim Start nicht erreichbar.</strong>
       Du kannst in der App weiterarbeiten. Prüfe die Verbindung zum Laufwerk und starte die App danach erneut.
@@ -63,17 +74,8 @@
       Fehlgeschlagene Ablagen bleiben offen; sie werden nicht automatisch in einen anderen Ordner umgeleitet.
     </div>
     {% endif %}
-    {% if config.get('HR_PRACTICE') %}<div class="message message--error practice-band" role="status"><strong>ÜBUNG · erfundene Personen.</strong> Mails werden nicht versendet, sondern nur im Übungs-Postausgang abgelegt. <a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a></div>{% endif %}
+    {% if config.get('HR_PRACTICE') %}<div class="practice-band" role="note"><strong>ÜBUNG · erfundene Personen.</strong> Mails werden nicht versendet, sondern nur im Übungs-Postausgang abgelegt. <a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a></div>{% endif %}
     {% if config.get('HR_REVIEW_SANDBOX') %}<div class="message message--error" role="status"><strong>HR-TEST · ausschliesslich erfundene Personen und Testvorlagen.</strong> Eigene Testdatenbank. Outlook, Postfachzugriff und externe Übergaben sind gesperrt. Bitte keine echten Personaldokumente hochladen.</div>{% endif %}
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-        <div class="messages" aria-live="polite">
-          {% for category, message in messages %}
-            <div class="message message--{{ category }}">{{ message }}</div>
-          {% endfor %}
-        </div>
-      {% endif %}
-    {% endwith %}
     {% block content %}{% endblock %}
   </main>
   </div>
@@ -87,6 +89,8 @@
   <script src="{{ url_for('static', filename='table_controls.js') }}" defer></script>
   <script src="{{ url_for('static', filename='page_chapters.js') }}" defer></script>
   <script src="{{ url_for('static', filename='action_position.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='page_open.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='busy.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

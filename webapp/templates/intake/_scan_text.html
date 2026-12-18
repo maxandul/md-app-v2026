@@ -1,0 +1,15 @@
+{% if message.body_text is none %}
+  <p>{{ message.read_error or 'Nachrichtentext nicht verfügbar. Bitte das Original in Outlook öffnen.' }}</p>
+{% elif message.preview_text %}
+  <div class="mail-text-preview">{{ message.preview_text }}</div>
+  {% if message.preview_text != message.body_text|trim %}<details><summary>Text einschliesslich Anrede und Signatur</summary><div class="mail-text-preview">{{ message.body_text }}</div></details>{% endif %}
+{% else %}<p>Die Nachricht enthält keinen Text.</p>{% endif %}
+<details><summary>Stand der {{ message.attachments|length }} Anhänge</summary>
+  {% for attachment in message.attachments %}
+    <p><strong>{{ attachment.original_filename }}</strong><br>{{ attachment.progress }}<br>{{ attachment.next_step }}
+    {% if attachment.word_return_id %}<a href="{{ url_for('main.word_returns') }}">Word-Eingang und Zuordnung prüfen</a>{% elif attachment.goal_source_id %}<br><a href="{{ url_for('goal_work.source',source_id=attachment.goal_source_id) }}">Vorjahresziele öffnen</a>
+    {% elif attachment.return_document_id %}<br><a href="{{ url_for('return_work.detail',document_id=attachment.return_document_id,back=request.full_path) }}">Rücklauf und Ablage öffnen</a>
+    {% elif attachment.word_pdf_import_id %}<br><a href="{{ url_for('main.word_pdf_review',import_id=attachment.word_pdf_import_id,back=request.full_path) }}">Dokument prüfen</a>
+    {% elif attachment.original_available %}<br><a href="{{ url_for('main.mail_attachment_original',attachment_id=attachment.id) }}">Gesichertes Original öffnen</a>{% endif %}</p>
+  {% endfor %}
+</details>

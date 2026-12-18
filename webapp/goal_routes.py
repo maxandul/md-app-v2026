@@ -145,7 +145,7 @@ def source(source_id):
                 employment_id=request.form.get('employment_id',type=int),goal_year=request.form.get('goal_year',type=int),
                 goals=form_goals(),note=request.form.get('note',''),checked=request.form.get('checked')=='yes',
                 expected_sources=request.form.get('sources_fingerprint',''),user_id=actor())
-            flash('Zielversion bestätigt. Prüfe jetzt die Folgeaktion.' if action in ('confirmed','confirm_next','confirm_outputs') else 'Bearbeitungsstand gespeichert.','success')
+            flash('Zielversion bestätigt. Prüfe jetzt die Folgeaktion.' if action in ('confirmed','confirm_next','confirm_outputs') else 'Gespeichert: Zwischenstand dieser Ziele. Bestätigt ist noch nichts.','success')
             if action=='confirm_outputs':
                 return redirect(url_for('goal_work.outputs',source=source_id,back=back_link()))
             if action=='confirm_next':
@@ -234,6 +234,10 @@ def from_mail(message_id):
     if not get_db().execute('SELECT 1 FROM inbound_mail_messages WHERE id=?',(message_id,)).fetchone():
         abort(404)
     group=review.stage_mail(get_db(),message_id)
+    if group is None:
+        flash('Diese Mail enthält keine Word-Datei mit Zielen, die noch zu prüfen ist. Es wurde nichts übernommen.','error')
+        return redirect(url_for('main.returns_overview',tab='mail'))
+    flash('Ziele aus der Mail übernommen. Prüfe sie jetzt unter Vorjahresziele.','success')
     return redirect(url_for('goal_work.index',batch_id=group,state='all'))
 
 
@@ -253,6 +257,7 @@ def from_pdf(import_id):
     group=review.batch(get_db(),f'pdf:{import_id}','Ausblick aus dem PDF-Eingang')
     try:
         source_id=review.stage(get_db(),row['stored_path'],filename=row['original_filename'],batch_id=group,origin_key=f'pdf:{import_id}',pdf_import_id=import_id)
+        flash('Ausblick für die Vorjahresziele übernommen. Prüfe jetzt die Ziele.','success')
         return redirect(url_for('goal_work.source',source_id=source_id))
     except (ValueError,OSError) as exc:
         flash(str(exc),'error')

@@ -253,7 +253,7 @@ def save_template(config, instance_path, kind: str, data: bytes) -> None:
 def use_bundled(config, instance_path, kind: str) -> None:
     """Go back to the template shipped with the app for an optional kind."""
     if kind not in OPTIONAL_KINDS:
-        raise SetupError('Für diese Vorlage gibt es keine mitgelieferte Fassung.')
+        raise SetupError('Für diese Vorlage gibt es keine mitgelieferte Vorlage.')
     with _LOCK:
         config_path = Path(config['WORD_CONFIG_PATH'])
         content, damaged = _read_word_config(config_path)

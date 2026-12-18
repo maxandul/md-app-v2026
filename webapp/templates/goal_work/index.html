@@ -13,7 +13,7 @@
 <div class="goal-actions">{% for key,label in labels.items() %}{% if summary.get(key,0) %}<a class="button button--secondary" href="{{ state_url(key) }}"><strong>{{ summary[key] }}</strong> · {{ label }}</a>{% endif %}{% endfor %}</div>
 {% if not summary %}<p>Noch keine passenden Vorjahresziele. Beginne mit «Alte Ausblicke einlesen».</p>{% endif %}
 </section>
-<details class="goal-panel" id="upload"><summary>Alte Ausblicke einlesen</summary><form action="{{ url_for('goal_work.upload') }}" method="post" enctype="multipart/form-data">
+<details class="goal-panel" id="upload"><summary>Alte Ausblicke einlesen</summary><form action="{{ url_for('goal_work.upload') }}" method="post" enctype="multipart/form-data" data-busy="Die Dokumente werden hochgeladen und gelesen. Das kann eine Minute dauern.">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Word oder PDF<input type="file" name="forms" accept=".docx,.docm,.pdf" multiple required></label><label>Zieljahr, falls im Dokument nicht erkennbar<input type="number" name="goal_year" min="2020" max="2100"></label><button class="button">Einlesen und prüfen</button><p class="muted">Gesicherte Mailanhänge kannst du direkt im Eingang öffnen. Ein erneuter Upload ist nicht nötig.</p></form></details>
 <form method="get" class="compact-filter">
 {% if filters.batch_id %}<input type="hidden" name="batch_id" value="{{ filters.batch_id }}">{% endif %}

@@ -41,7 +41,7 @@ ab. Ohne eigenen Personaldossier-Ausgang verwendet die App `instance/data/dossie
 **Durchlauf** zeigt fünf Schritte mit Stand und Hauptaktion: Stammdaten, Gespräche
 planen, Versenden, Rückläufe, SAP und Abschluss.
 
-Unter Durchlauf → Stammdaten einen vollständigen freigegebenen SAP-Export hochladen. Eine
+Unter Durchlauf → Stammdaten eine vollständige freigegebene Stammdaten-Datei aus SAP hochladen. Eine
 Teilliste kann fehlende Zuordnungen in offenen Durchläufen deaktivieren. Konflikte
 an der SAP-Quelle klären und neu importieren. Das Rückblickjahr bezeichnet das
 beurteilte Jahr; der Ausblick gilt für das Folgejahr. Nach Eröffnung Fälle, Umfang,

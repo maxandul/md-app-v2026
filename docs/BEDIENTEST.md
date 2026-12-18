@@ -89,7 +89,7 @@ Testperson daran hängen, ist auch das ein Befund:
 
 ## Lösungswege (nur für die Moderation)
 
-1. Durchlauf → Stammdaten-Abgleich → Datei hochladen → die drei Entscheide übernehmen → im
+1. Durchlauf → Stammdaten-Abgleich → Stammdaten-Datei aus SAP hochladen → die drei Entscheide übernehmen → im
    Durchlauf die neue Person aufnehmen.
 2. Durchlauf → Versand → «Jetzt senden».
 3. Eingänge → Postfach → «Outlook-Postfach jetzt prüfen» → Dokumente prüfen → «Ja, ist Alex Huber»
@@ -99,7 +99,7 @@ Testperson daran hängen, ist auch das ein Befund:
 6. Suche in der Kopfzeile → Akte von Mira Steiner.
 7. Akte von Jonas Weber → Ausblick «Öffnen» → Nora Frei wählen → prüfen und speichern → Versand →
    «Jetzt senden».
-8. Durchlauf → SAP-Datei → erstellen.
+8. Auswertung und Export → «SAP-Datei erstellen» (oder Durchlauf → SAP-Datei) → erstellen.
 
 Andere Wege, die zum selben Ergebnis führen, gelten auch.
 

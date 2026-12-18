@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Auswertungen · MD-Verwaltung{% endblock %}
-{% macro export_button(report, label) %}<form action="{{ url_for('main.export_analytics') }}" method="post"><input type="hidden" name="report" value="{{ report }}"><input type="hidden" name="cycle_id" value="{{ selected_cycle_id or '' }}"><input type="hidden" name="org_unit" value="{{ selected_org_unit }}"><input type="hidden" name="event_type" value="{{ selected_event_type }}"><button class="button button--small" type="submit">{{ label }} als CSV</button></form>{% endmacro %}
+{% macro export_button(report, label) %}<form action="{{ url_for('main.export_analytics') }}" method="post" data-busy="off"><input type="hidden" name="report" value="{{ report }}"><input type="hidden" name="cycle_id" value="{{ selected_cycle_id or '' }}"><input type="hidden" name="org_unit" value="{{ selected_org_unit }}"><input type="hidden" name="event_type" value="{{ selected_event_type }}"><button class="button button--small" type="submit">{{ label }} als CSV</button></form>{% endmacro %}
 {% block content %}
   <section class="page-head page-head--compact"><p class="kicker">Auswertungen</p><h1>Prozess- und Organisationsauswertungen</h1><p class="lead">Gesprächszeitpunkte operativ prüfen sowie Gesamtbeurteilungen und Kompetenzen datenschutzgerecht aggregieren.</p></section>
   <section class="content-card"><form method="get"><div class="form-grid form-grid--three">

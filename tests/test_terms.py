@@ -13,14 +13,17 @@ from tests.test_date_format import SKIPPED, VisibleDatesTest, visible_text
 from tests.test_navigation import anchors
 
 # Replaced terms (docs/STAND_UND_PLAN.md 3.2). A word boundary in front keeps compounds
-# such as «SAP-Batch» or «Export-Batch» in scope via the hyphen.
+# such as «SAP-Batch» or «Export-Batch» in scope via the hyphen. «SAP-Export» named two opposite files
+# (the master data file from SAP and the file for SAP); «Fassung» is «Version» or «Dokument».
 REPLACED = ('Gesprächsteil', 'Gesprächsauftrag', 'Formular-OE', 'Batch', 'Kampagne', 'Cockpit',
             'Roboter', 'RPA', 'Zielquelle', 'Zielnachreichung', 'Folgearbeit', 'Dossierübergabe',
-            'Einzelausgabe')
+            'Einzelausgabe', 'SAP-Export', 'Fassung')
 PATTERN = re.compile(r'(?<![\w])(%s)' % '|'.join(re.escape(term) for term in REPLACED))
 # Free text a person typed into the synthetic data (a reason for a change of responsibility in
-# tests/test_part_consumers.py), shown as entered. It is data, not interface text.
-TYPED_BY_A_PERSON = ('Vertretung für diesen Gesprächsteil bestätigt',)
+# tests/test_part_consumers.py, a replacement reason and a review note in tests/test_legacy_case_pages.py),
+# shown as entered. It is data, not interface text.
+TYPED_BY_A_PERSON = ('Vertretung für diesen Gesprächsteil bestätigt', 'Unterschrift fehlte in der ersten Fassung',
+                     'Ältere Fassung eingereicht')
 
 
 def replaced_terms(page):
@@ -42,6 +45,8 @@ class GuardFunctionTest(unittest.TestCase):
                          ['Gesprächsteil', 'Gesprächsauftrag'])
         self.assertEqual(PATTERN.findall(visible_text('<p>Batchname, Zielquellen, Kampagnenphase</p>')),
                          ['Batch', 'Zielquelle', 'Kampagne'])
+        self.assertEqual(PATTERN.findall(visible_text('<p>SAP-Exportdatei und Fassungen, nicht die Zusammenfassung</p>')),
+                         ['SAP-Export', 'Fassung'])
 
 
 class VisibleTermsTest(unittest.TestCase):

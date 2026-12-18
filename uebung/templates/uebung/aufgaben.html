@@ -1,0 +1,15 @@
+{% extends 'uebung/_layout.html' %}
+{% block uebung_title %}Aufgabenblatt{% endblock %}
+{% block uebung %}
+<section class="page-head uebung-screen-only"><h1>Aufgabenblatt</h1>
+<p class="lead">Löse die Aufgaben der Reihe nach in der App. Beim Drucken steht jede Aufgabe auf einer eigenen Seite.</p></section>
+{% for number, title, text in items %}
+<article class="uebung-card uebung-page">
+<h2>Aufgabe {{ number }} · {{ title }}</h2>
+{% set parts = text.split('{datei}') %}
+<p class="uebung-task">{{ parts[0] }}{% if parts|length > 1 %}<code>{{ sap_name }}</code>{{ parts[1] }}{% endif %}</p>
+{% if notes.get(number) %}<p><strong>Notizen</strong></p>
+{% for _ in range(6) %}<p class="uebung-notes"></p>{% endfor %}{% endif %}
+</article>
+{% endfor %}
+{% endblock %}

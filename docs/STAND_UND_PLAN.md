@@ -702,8 +702,18 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
 
 ### Phase 6 – Bedientest
 
+- [x] Vorbereitung: Übungsmodus (`MD-Uebung.bat`, Paket `uebung/`) mit erfundenem Bestand, acht
+  Aufgaben, Beobachtungsbogen, Übungs-Postausgang und «Stand der Aufgaben»; Leitfaden für die
+  Moderation in [BEDIENTEST.md](BEDIENTEST.md). Im Übungsmodus erreicht kein Weg Outlook
+  (Sperre im Adapter).
+- [x] Beim eigenen Durchspielen behoben: Ein Rücklauf mit einer Personalnummer, die nicht im Bestand
+  ist, lässt sich in der Prüfliste zuordnen. Steht der Name genau einer Person in der Kopfzeile,
+  schlägt die Zeile sie zur Bestätigung vor; sonst bietet sie die Personensuche an.
 - [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
 - [ ] Die häufigsten Hürden beheben, Test wiederholen.
+- [ ] Offen aus der Vorbereitung: Wer erst nach dem Rückblickjahr eintritt und in einen laufenden
+  Durchlauf aufgenommen wird, erhält heute auch einen Rückblick, der sich nicht erstellen lässt
+  («nicht eindeutig verknüpft»). Richtig wäre nur der Ausblick.
 
 ### Phase 7 – Betrieb
 

@@ -46,6 +46,7 @@ EMPTY_ON_FORM = ('rating_missing', 'decision_missing')
 PERSON_REASONS = ('scan_identity_unreadable', 'pn_missing')
 PART_REASONS = ('multiple_parts', 'manager_mismatch')
 MASTER_DATA_TEXT = 'Nach dem nächsten Stammdaten-Import wird neu ausgewertet.'
+NEW_PERSON_TEXT = 'Ist die Person neu, wird nach dem nächsten Stammdaten-Import neu ausgewertet.'
 UNFIT = 'Diese Angabe passt nicht zur offenen Frage. Bitte die Seite neu laden.'
 SEARCH_MIN = 2
 
@@ -243,6 +244,16 @@ def _person_name(db, number: str) -> str:
     return f"{row['first_name']} {row['last_name']}".strip() if row else ''
 
 
+def _head_line_name(db, text: str) -> str:
+    """The one person of the stock whose first and last name stand in a head line «Name: …»; else ''."""
+    lines = [line for line in candidates_module.text_lines(text) if candidates_module.HEAD_LINE.match(line)]
+    if not lines:
+        return ''
+    people = candidates_module.PersonDirectory(db)
+    found = [number for number in people.last_names if any(people.names_close(number, [line]) for line in lines)]
+    return found[0] if len(found) == 1 else ''
+
+
 def _item(db, import_id: int):
     return db.execute('SELECT * FROM word_pdf_imports WHERE id=?', (import_id,)).fetchone()
 
@@ -307,15 +318,24 @@ def options_for(db, entry, *, item=None) -> dict:
                      group_label='Gespräch durchgeführt',
                      choices=[{'value': 'ja', 'label': 'Gespräch wurde durchgeführt'},
                               {'value': 'nein', 'label': 'Nicht durchgeführt'}])
-    if reason in ('person_unknown', 'entry_date_missing') or \
-            (reason == 'no_matching_part' and decision.detail == 'part_no_employment'):
+    if reason == 'entry_date_missing' or (reason == 'no_matching_part' and decision.detail == 'part_no_employment'):
         return _none(kind='master_data', note=MASTER_DATA_TEXT)
     item = item or _item(db, entry.import_id)
     if item is None:
-        return _none()
+        return _none(kind='master_data', note=MASTER_DATA_TEXT) if reason == 'person_unknown' else _none()
     parsed, _positions = decisions._analysis_of(item, entry.record)
     parsed = parsed or {'data': {}}
     scan = parsed.get('source_role') == 'scan'
+    if reason == 'person_unknown':
+        # A mistyped number: the name in the head line may still name one person of the stock.
+        number = _head_line_name(db, str(parsed.get('text') or ''))
+        if not number:
+            return _none(kind='person', question='Von wem ist das Dokument?', field='person_number', search=True,
+                         search_open=True, note=NEW_PERSON_TEXT)
+        name = _person_name(db, number)
+        return _none(kind='person_confirm', question=f'Ist das Dokument von {name} (Personalnummer {number})?',
+                     field='person_number', group_label='Person bestätigen', search=True, note=NEW_PERSON_TEXT,
+                     choices=[{'value': number, 'label': f'Ja, ist {name}'}])
     if reason == 'pn_filename_only':
         number = str(parsed.get('data', {}).get('pn') or '')
         name = _person_name(db, number)

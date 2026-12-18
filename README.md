@@ -27,6 +27,12 @@ Beide Windows-Dateien verwenden eine vorhandene `.venv`, andernfalls das
 installierte Python. `python run_web.py` startet dieselbe neue Oberfläche.
 Die PDF-Automatik bleibt standardmässig aus; HR bestätigt die ausgelesenen Daten.
 
+**Übung für den Bedientest:** `MD-Uebung.bat` (unter Linux `python run_uebung.py`)
+baut bei jedem Start unter `instance/uebung/<Zeitstempel>/` einen frischen Bestand mit
+erfundenen Personen auf und öffnet <http://127.0.0.1:5055/uebung>. Outlook bleibt dabei
+gesperrt (`HR_PRACTICE`); Mails landen nur im Übungs-Postausgang. Code: Paket `uebung/`.
+Ablauf und Auswertung: [docs/BEDIENTEST.md](docs/BEDIENTEST.md).
+
 ## Arbeitsablauf
 
 - Menü: **Heute**, **Durchlauf**, **Eingänge**, **Personen**, **Auswertung und Export**; die Suche in der Kopfzeile findet Personen nach Name oder Personalnummer.

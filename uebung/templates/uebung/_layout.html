@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}{% block uebung_title %}Übung{% endblock %} · MD-Übung{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('uebung.static', filename='uebung.css') }}">
+{% block uebung %}{% endblock %}
+{% endblock %}

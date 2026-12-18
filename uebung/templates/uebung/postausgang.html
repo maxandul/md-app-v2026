@@ -1,0 +1,21 @@
+{% extends 'uebung/_layout.html' %}
+{% block uebung_title %}Übungs-Postausgang{% endblock %}
+{% block uebung %}
+<section class="page-head"><h1>Übungs-Postausgang</h1>
+<p class="lead">Was die App in dieser Übung «versendet» hat. Keine dieser Mails hat das Gerät verlassen.</p>
+<p><a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a></p></section>
+<section class="content-section"><h2>In der Übung · {{ records|length }}</h2>
+{% if records %}
+<div class="table-wrap"><table><thead><tr><th>Zeit</th><th>Art</th><th>Empfänger</th><th>Betreff</th><th>Anhänge</th></tr></thead><tbody>
+{% for record in records %}
+<tr><td>{{ record.zeitpunkt|zeitpunkt }}</td><td>{{ record.art }}</td><td>{{ record.empfaenger }}</td>
+<td>{{ record.betreff }}<details><summary>Text</summary><div class="uebung-text">{{ record.text }}</div></details></td>
+<td>{% for name in record.anhaenge %}{{ name }}{% if not loop.last %}<br>{% endif %}{% else %}–{% endfor %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p>Noch nichts versendet.</p>{% endif %}
+</section>
+<details class="content-section"><summary>Vor der Übung (vorbereiteter Bestand) · {{ earlier|length }}</summary>
+<div class="table-wrap"><table><thead><tr><th>Zeit</th><th>Art</th><th>Empfänger</th><th>Betreff</th><th>Anhänge</th></tr></thead><tbody>
+{% for record in earlier %}<tr><td>{{ record.zeitpunkt|zeitpunkt }}</td><td>{{ record.art }}</td><td>{{ record.empfaenger }}</td><td>{{ record.betreff }}</td><td>{{ record.anhaenge|join(', ') }}</td></tr>{% endfor %}
+</tbody></table></div></details>
+{% endblock %}

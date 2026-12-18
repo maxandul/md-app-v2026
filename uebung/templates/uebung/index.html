@@ -1,0 +1,28 @@
+{% extends 'uebung/_layout.html' %}
+{% block uebung_title %}Übung{% endblock %}
+{% block uebung %}
+<section class="page-head"><h1>Übung für den Bedientest</h1>
+<p class="lead">Diese Übungs-App enthält nur erfundene Personen. Mails gehen nicht hinaus, sie landen im Übungs-Postausgang.</p></section>
+
+<section class="content-section"><h2>Für die Testperson</h2>
+<ul>
+<li><a href="{{ url_for('uebung.assignments') }}">Aufgabenblatt</a> (zum Ausdrucken, eine Seite je Aufgabe)</li>
+<li><a href="{{ url_for('hr.start') }}">Zur App (Heute)</a></li>
+</ul></section>
+
+<section class="content-section"><h2>Datei für Aufgabe 1</h2>
+<p>Die neue SAP-Datei liegt im Übungsordner:</p>
+<p><code>{{ sap_file }}</code></p>
+<p><a href="{{ url_for('uebung.sap_file') }}">{{ sap_file.name }} herunterladen</a></p></section>
+
+<section class="content-section"><h2>Für die Moderation</h2>
+<ul>
+<li><a href="{{ url_for('uebung.observation') }}">Beobachtungsbogen</a> (zum Ausdrucken)</li>
+<li><a href="{{ url_for('uebung.outbox') }}">Übungs-Postausgang</a>: was «versendet» wurde</li>
+<li><a href="{{ url_for('uebung.progress') }}">Stand der Aufgaben</a> (nicht der Testperson zeigen)</li>
+</ul>
+<p>Übungsordner: <code>{{ directory }}</code></p>
+{% if facts %}<p>Durchlauf {{ facts.review_year }}/{{ facts.review_year + 1 }} · Frist Rückblick {{ facts.review_due|datum }} · Frist Ausblick {{ facts.outlook_due|datum }} · Übung gestartet {{ facts.created|zeitpunkt }}</p>{% endif %}
+<p>Jeder Start mit MD-Uebung.bat legt einen neuen Übungsordner mit frischem Bestand an. Frühere Übungsordner bleiben unverändert.</p>
+</section>
+{% endblock %}

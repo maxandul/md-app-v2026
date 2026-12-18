@@ -1,1 +1,18 @@
-{% extends 'base.html' %}{% block title %}Vorgang unterbrochen · MD{% endblock %}{% block content %}<section class="content-card"><h1>Dateizugriff fehlgeschlagen</h1><p>Eine benötigte Datei oder ein Ablageordner ist nicht erreichbar oder nicht beschreibbar. Referenz: <strong>{{ reference }}</strong>.</p><ol><li>Prüfe Netzwerkverbindung und Verfügbarkeit des Ablageordners.</li><li>Kontrolliere den letzten gespeicherten Status und den Zielordner, bevor du erneut ausführst. Eine Datei oder externe Aktion kann bereits angelegt worden sein.</li><li>Wenn die Ursache unklar bleibt, gib Arbeitsschritt, Zeitpunkt und diese Referenz an die Systemadministration weiter. Die technischen Details stehen im Serverprotokoll.</li></ol><a class="button" href="{{ url_for('main.worklist') }}">Gespeicherten Stand prüfen</a> <a href="{{ url_for('main.help_page') }}">Fehlerhilfe</a></section>{% endblock %}
+{% extends 'base.html' %}{% block title %}Nicht ausgeführt · MD{% endblock %}
+{% from '_bausteine.html' import important, more_info %}
+{% block content %}
+<section class="page-top">
+  <div class="page-title"><h1>Das hat nicht geklappt</h1></div>
+  <p>Die App konnte eine Datei oder einen Ablageordner nicht öffnen oder nicht beschreiben, zum Beispiel weil ein Netzlaufwerk nicht erreichbar ist.</p>
+</section>
+{% call important('Vorsicht beim Wiederholen') %}Was die App in diesem Schritt noch nicht gespeichert hatte, ist verworfen. Ein Teil kann aber schon gespeichert sein, und eine Datei oder ein Outlook-Entwurf kann schon entstanden sein: Prüfe das, bevor du es nochmals versuchst.{% endcall %}
+<section class="block"><h2>Was du jetzt tun kannst</h2>
+<ol>
+  <li>Prüfe, ob das Netzwerk und der Ablageordner erreichbar sind.</li>
+  <li>Sieh auf der Seite nach, auf der du gearbeitet hast, was schon gespeichert ist. Versuche es danach nochmals.</li>
+  <li>Klappt es wieder nicht, wende dich an die Systemadministration. Nenne den Arbeitsschritt, die Uhrzeit und die Referenz <strong>{{ reference }}</strong>.</li>
+</ol>
+<p class="button-row">{% if request.referrer and request.referrer.startswith(request.host_url) %}<a href="{{ request.referrer }}">Zurück zur vorherigen Seite</a> {% endif %} <a href="{{ url_for('main.worklist') }}">Zu den offenen Aufgaben</a> <a href="{{ url_for('main.help_page') }}">Hilfe</a></p>
+</section>
+{% call more_info('Details für die Betreuung') %}<p>Dateisystemfehler, Referenz {{ reference }}. Die technischen Einzelheiten stehen im Serverprotokoll unter dieser Referenz.</p>{% endcall %}
+{% endblock %}

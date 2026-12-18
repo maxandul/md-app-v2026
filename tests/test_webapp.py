@@ -147,7 +147,7 @@ class WebAppIntegrationTest(unittest.TestCase):
         self.assertTrue(response.location.endswith("/stammdaten"))
         response = self.client.get("/", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("SAP-Datenstände", response.get_data(as_text=True))
+        self.assertIn("Stammdaten aus SAP", response.get_data(as_text=True))
         self.assertIn("Vollständige Stammdaten-Dateien aus SAP einlesen", response.get_data(as_text=True))
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertEqual(response.headers["X-Frame-Options"], "DENY")
@@ -166,7 +166,7 @@ class WebAppIntegrationTest(unittest.TestCase):
             self.assertIn("storage/marker.txt", archive.namelist())
         page = self.client.get("/administration")
         self.assertEqual(page.status_code, 200)
-        self.assertIn("Betrieb und Audit", page.get_data(as_text=True))
+        self.assertIn("<h1>Administration</h1>", page.get_data(as_text=True))
 
     def test_backup_restore_roundtrip_and_tamper_detection(self) -> None:
         database_path = Path(self.app.config["DATABASE"])
@@ -323,11 +323,11 @@ class WebAppIntegrationTest(unittest.TestCase):
     def test_main_navigation_and_module_pages(self) -> None:
         self._prepare_cycle()
         pages = {
-            "/stammdaten": "SAP-Datenstände",
+            "/stammdaten": "Stammdaten aus SAP",
             "/dialoge": "<h1>Ereignisse</h1>",
             "/ruecklaeufe": "PDFs prüfen und verarbeiten",
             "/sap-export": "SAP-Datei erstellen",
-            "/auswertungen": "Prozess- und Organisationsauswertungen",
+            "/auswertungen": "<h1>Auswertungen</h1>",
         }
         for path, heading in pages.items():
             with self.subTest(path=path):

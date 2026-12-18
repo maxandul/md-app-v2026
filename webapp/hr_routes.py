@@ -76,7 +76,16 @@ def start():
 
 @bp.get('/daten')
 def data_hub():
-    return render_template('hr/data.html',active_nav='data')
+    """What can be made or filed here, with the counts the task list already knows."""
+    from .services.cycles import default_cycle
+    from .services.sap_export import inspect_sap_upload
+    db=get_db();cycle_id=default_cycle(db)
+    cycle=db.execute('SELECT review_year,outlook_year FROM cycles WHERE id=?',(cycle_id,)).fetchone() if cycle_id else None
+    counts=dict(sap=sum(r['state']=='ready' for r in inspect_sap_upload(db,cycle_id)) if cycle_id else 0,
+        handoffs=views.handoffs(db,state='open')['total'],
+        # As the task «Feedback bündeln»: one per cycle and manager with checked feedbacks not yet bundled.
+        feedback=db.execute('SELECT COUNT(*) FROM (SELECT 1 FROM word_feedback_submissions WHERE bundle_id IS NULL GROUP BY cycle_id,manager_pn)').fetchone()[0])
+    return render_template('hr/data.html',active_nav='data',counts=counts,cycle=cycle)
 
 @bp.get('/arbeit')
 def work():
@@ -137,12 +146,16 @@ def person(pn):
         contexts.setdefault(context['id'],[]).append(context)
     open_parts=views.person_actions(db,pn)
     history=request.args.get('verlauf',type=int)
+    from datetime import date
     from .services import part_documents
-    return render_template('hr/person.html',active_nav='people',subject=subject,pn=pn,own=own,own_filters=own_filters,team=team,team_rows=team_rows,
+    returns=intake_views.returns(db,person=pn,state='all',newest=True)['rows'][:10]
+    for row in returns:  # only the signed scan is missing: the manager has to send it, nothing to do for HR
+        row['waiting']=bool(row['scan_missing'] and not row['due_file'] and not row['handoff_unclear'] and not row['external_open'])
+    return render_template('hr/person.html',today=date.today().isoformat(),active_nav='people',subject=subject,pn=pn,own=own,own_filters=own_filters,team=team,team_rows=team_rows,
         with_documents=part_documents.present(db,[row['case_id'] for row in own['rows']]),
         assignments=assignments,contexts=contexts,newest=open_parts[0] if open_parts else None,
         outlook=next((r for r in open_parts if r['document_kind']=='outlook'),None),
-        returns=intake_views.returns(db,person=pn,state='all',newest=True)['rows'][:10],
+        returns=returns,
         history=person_history.entries(db,pn,page=history) if history else None,
         event_labels=EVENT_TYPE_LABELS,here=here,back=back_link(url_for('hr.people')))
 

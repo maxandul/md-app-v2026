@@ -1,20 +1,53 @@
 {% extends 'base.html' %}
-{% block title %}Versandgruppe {{ group.id }} · MD{% endblock %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
+{% block title %}Versand an {{ group.manager_name }} · MD{% endblock %}
 {% block content %}
 {% set labels={'prepared':'Versand vorbereitet','processing':'Outlook-Ausgang klären','draft_created':'Entwurf erstellt · Versand unbestätigt','failed':'Outlook-Ausgang klären','sent_confirmed':'Versand bestätigt','cancelled':'Abgebrochen'} %}
-<nav class="breadcrumbs" aria-label="Pfad"><a href="{{ back }}">Zurück zur Auswahl</a> / <a href="{{ url_for('goal_work.dispatches') }}">Versand</a> / {{ group.id }}</nav>
-<p class="kicker">Versandgruppe {{ group.id }}</p><h1>{{ labels[group.status] }}</h1><p><strong>{{ group.manager_name }}</strong> · {{ group.recipient_email }} · {{ outputs|length }} {{ 'Rückblick' if outputs|length==1 else 'Rückblicke' }}</p>
-{% set goal_step=5 %}{% include 'goal_work/_steps.html' %}
-{% if group.status=='prepared' %}<p>Bis zu fünf Rückblicke mit unterschiedlichen Dateinamen werden einzeln angehängt. Bei mehr Dateien oder gleichen Dateinamen wird ein ZIP angehängt.</p>{% elif group.attachment %}{% if group.attachment.as_individual_files %}<p>{{ group.attachment.document_count }} Rückblicke als einzelne Word-Anhänge.</p>{% else %}<p>Anhang: <strong>{{ group.attachment.filename }}</strong> · {{ group.attachment.document_count }} Rückblicke in einem ZIP.</p>{% endif %}{% endif %}
-{% if group.redelivery %}<section class="content-card"><h2>Unveränderte Wiederzustellung</h2><p>Anlass: {{ group.redelivery.reason }} · <a href="{{ url_for('goal_work.dispatch',dispatch_id=group.redelivery.source_id) }}">Bisherigen Versandnachweis öffnen</a>. Lokale Bearbeitungen sind nicht enthalten.</p></section>{% endif %}
-{% if group.redelivery_error %}<section class="content-card"><h2>Wiederzustellung zuerst klären</h2><p>{{ group.redelivery_error }}</p><a href="{{ url_for('redelivery.saved',kind='goals',source_id=group.redelivery.source_id) }}">Ausgangsausgabe und konkrete Eingänge prüfen</a></section>{% endif %}
-{% if group.status=='sent_confirmed' %}<p><a class="button" href="{{ url_for('redelivery.saved',kind='goals',source_id=group.id) }}">Diese gespeicherten Unterlagen unverändert nochmals zustellen</a></p>{% endif %}
-{% if group.redelivery or group.attachment %}<p><a href="{{ url_for('redelivery.goal_archive',dispatch_id=group.id) }}">Gespeicherte Rückblicke als ZIP herunterladen</a></p>{% endif %}
-{% if group.error_message %}<div class="message message--error">{{ group.error_message }}</div>{% endif %}
-{% if group.status in ('failed','processing') %}<div class="notice">Prüfe den vorhandenen Outlook-Vorgang. Ein technischer Fehler schliesst nicht aus, dass bereits ein Entwurf erstellt wurde. Erst den tatsächlichen Stand bestätigen oder den Vorgang nach Prüfung abbrechen.</div>{% endif %}
-<div class="table-wrap"><table data-server-paginated><thead><tr><th>Enthaltene Unterlagen</th><th>Grundlage</th><th>Aktueller Prüfhinweis</th></tr></thead><tbody>{% for o in outputs %}<tr><td><a href="{{ url_for('goal_work.download_output',output_id=o.id) }}">{{ o.inputs.first_name }} {{ o.inputs.last_name }} · Ans. {{ o.inputs.employment_assignment }}</a></td><td>Zielversion {{ o.revision_id }} · {{ o.inputs.form_org_unit }}<br>{{ o.inputs.period_start|zeitraum(o.inputs.period_end) }}</td><td>{{ o.error or 'Geprüfte Unterlagen unverändert' }}</td></tr>{% endfor %}</tbody></table></div>
-{% if group.status=='prepared' and not group.redelivery_error %}<form class="goal-panel" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><label>Betreff<input name="subject" value="{{ group.subject }}" required></label><label>Nachricht<textarea name="body" rows="11" required>{{ group.body_text }}</textarea></label><label class="check-label"><input type="checkbox" name="checked" value="yes" required>Empfänger, enthaltene Unterlagen und Nachricht sind geprüft.</label><button class="button" name="action" value="draft">S/MIME-Outlook-Entwurf erstellen</button><p>Diese Aktion erzeugt einen Entwurf. Sie versendet keine Nachricht.</p></form>{% else %}<details class="goal-panel"><summary>Übergebene Nachricht</summary><strong>{{ group.subject }}</strong><pre class="goal-pre">{{ group.body_text }}</pre></details>{% endif %}
-{% if group.status not in ('sent_confirmed','cancelled') %}<form class="goal-panel" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><h2>Tatsächlichen Stand dokumentieren</h2><label>Nachweis / Ergebnis der Outlook-Prüfung<textarea name="reason"></textarea></label><label class="check-label"><input type="checkbox" name="checked" value="yes" required>Ich habe den tatsächlichen Outlook-Stand geprüft.</label><div class="goal-actions">{% if group.status!='prepared' %}<button class="button" name="action" value="sent_confirmed">Tatsächlichen Versand bestätigen</button>{% endif %}<button class="button button--danger" name="action" value="cancelled">Abbruch bestätigen</button></div><p>Nach einem Abbruch bleiben die Unterlagen erhalten. Bereite sie erst erneut vor, wenn kein alter Entwurf mehr versendet werden kann.</p></form>{% endif %}
-{% if group.resolution_note %}<p><strong>Dokumentierter Abschluss:</strong> {{ group.resolution_note }} · {{ group.updated_at|zeitpunkt }}</p>{% endif %}
-<details class="goal-panel"><summary>Verlauf</summary>{% for event in events %}<p>{{ event.created_at|zeitpunkt }} · {{ event.action }} · {{ 'Benutzer ' ~ event.user_id if event.user_id else 'Testbetrieb / kein persönlicher Benutzer' }}</p>{% endfor %}</details>
+{% set n = outputs|length %}
+{% macro hidden() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">{% endmacro %}
+<nav class="breadcrumb" aria-label="Pfad"><a href="{{ back }}">Zurück zur Auswahl</a><span>/</span><a href="{{ url_for('goal_work.dispatches') }}">Versand der Vorjahresziele</a><span>/</span><span>{{ group.manager_name }}</span></nav>
+<section class="page-top">
+  <div class="page-title"><h1>Versand an {{ group.manager_name }}</h1>{{ state_tag(labels[group.status], 'done' if group.status=='sent_confirmed' else 'muted' if group.status=='cancelled' else 'warning' if group.status in ['processing','failed','draft_created'] else 'open') }}</div>
+  {{ key_facts([('Empfänger', group.recipient_email), ('Inhalt', n ~ (' Rückblick' if n==1 else ' Rückblicke')),
+     ('Anhang', ('bis zu fünf Rückblicke einzeln, sonst als ZIP' if group.status=='prepared' else (group.attachment.document_count ~ ' Rückblicke als einzelne Word-Anhänge' if group.attachment.as_individual_files else group.attachment.filename ~ ' · ' ~ group.attachment.document_count ~ ' Rückblicke in einem ZIP')) if group.status=='prepared' or group.attachment else '')]) }}
+  {% if group.redelivery %}<p class="detail-text">Unveränderte Wiederzustellung · Anlass: {{ group.redelivery.reason }} · <a href="{{ url_for('goal_work.dispatch',dispatch_id=group.redelivery.source_id) }}">Bisherigen Versandnachweis öffnen</a>. Lokale Bearbeitungen sind nicht enthalten.</p>{% endif %}
+  {% set goal_step=5 %}{% include 'goal_work/_steps.html' %}
+</section>
+{% if group.error_message %}{% call important('Outlook meldete') %}{{ group.error_message }}{% endcall %}{% endif %}
+
+{% set can_draft = group.status=='prepared' and not group.redelivery_error %}
+{% set can_settle = group.status in ('processing','failed','draft_created') %}
+{% if group.redelivery_error or can_draft or can_settle %}
+{% call todo() %}
+{% if group.redelivery_error %}<div class="todo__item"><h3>Wiederzustellung zuerst klären</h3><p>{{ group.redelivery_error }}</p><p><a href="{{ url_for('redelivery.saved',kind='goals',source_id=group.redelivery.source_id) }}">Früher versandte Unterlagen und konkrete Eingänge prüfen</a></p></div>{% endif %}
+{% if can_draft %}<div class="todo__item" id="entwurf"><h3>Outlook-Entwurf erstellen</h3>
+<p>Beim Bestätigen entsteht in Outlook ein verschlüsselter Entwurf an {{ group.recipient_email }} mit {{ 'dem Rückblick' if n==1 else 'den ' ~ n ~ ' Rückblicken' }}. Versendet wird erst, wenn du ihn in Outlook sendest.</p>
+<form method="post" data-busy="Der Outlook-Entwurf wird erstellt.">{{ hidden() }}<label>Betreff {{ mark() }}<input name="subject" value="{{ group.subject }}" required></label><label>Nachricht {{ mark() }}<textarea name="body" rows="11" required>{{ group.body_text }}</textarea></label><label class="check-label"><input type="checkbox" name="checked" value="yes" required> Empfänger, enthaltene Unterlagen und Nachricht sind geprüft.</label><div class="button-row"><button class="button button--primary" name="action" value="draft">S/MIME-Outlook-Entwurf erstellen</button></div></form></div>{% endif %}
+{% if can_settle %}<div class="todo__item" id="stand"><h3>Tatsächlichen Stand dokumentieren</h3>
+{% if group.status in ('failed','processing') %}<p>Prüfe den Outlook-Vorgang. Ein technischer Fehler schliesst nicht aus, dass schon ein Entwurf erstellt wurde.</p>{% else %}<p>Sende den Entwurf in Outlook verschlüsselt und bestätige es hier.</p>{% endif %}
+<form method="post">{{ hidden() }}<label>Nachweis / Ergebnis der Outlook-Prüfung {{ mark(false) }}<textarea name="reason"></textarea></label><label class="check-label"><input type="checkbox" name="checked" value="yes" required> Ich habe den tatsächlichen Outlook-Stand geprüft.</label><div class="button-row"><button class="button button--primary" name="action" value="sent_confirmed">Tatsächlichen Versand bestätigen</button><button class="button button--quiet" name="action" value="cancelled">Abbruch bestätigen</button></div>
+<p class="detail-text">Nach einem Abbruch bleiben die Unterlagen erhalten. Bereite sie erst erneut vor, wenn kein alter Entwurf mehr versendet werden kann.</p></form></div>{% endif %}
+{% endcall %}
+{% else %}{{ nothing_to_do('Der Versand ist bestätigt.' if group.status=='sent_confirmed' else 'Der Versand wurde abgebrochen. Die Unterlagen bleiben erhalten.' if group.status=='cancelled' else '') }}
+{% if group.resolution_note %}<p class="detail-text">Dokumentierter Abschluss: {{ group.resolution_note }} · {{ group.updated_at|zeitpunkt }}</p>{% endif %}{% endif %}
+
+<section class="block" id="unterlagen"><h2>Enthaltene Rückblicke</h2>
+<div class="table-wrap"><table data-server-paginated><thead><tr><th>Person</th><th>Grundlage</th><th>Prüfhinweis</th></tr></thead><tbody>{% for o in outputs %}<tr><td><a href="{{ url_for('goal_work.download_output',output_id=o.id) }}">{{ o.inputs.first_name }} {{ o.inputs.last_name }}</a><br><span class="detail-text">Ans. {{ o.inputs.employment_assignment }}</span></td><td>{{ o.inputs.form_org_unit }}<br><span class="detail-text">{{ o.inputs.period_start|zeitraum(o.inputs.period_end) }}</span></td><td>{% if o.error %}<strong>{{ o.error }}</strong>{% else %}Geprüfte Unterlagen unverändert{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+{% set can_redeliver = group.status=='sent_confirmed' %}
+{% set can_zip = group.redelivery or group.attachment %}
+{% if can_redeliver or can_zip or group.status=='prepared' %}
+{% call fold('Weitere Aktionen','weitere-aktionen','Unterlagen herunterladen, nochmals zustellen oder Versand abbrechen') %}
+{% if can_zip %}{{ action_link('Gespeicherte Rückblicke als ZIP herunterladen','Genau die Dateien dieses Versands.',url_for('redelivery.goal_archive',dispatch_id=group.id)) }}{% endif %}
+{% if can_redeliver %}{{ action_link('Diese gespeicherten Unterlagen unverändert nochmals zustellen','Ohne neue Rückblicke zu erzeugen.',url_for('redelivery.saved',kind='goals',source_id=group.id)) }}{% endif %}
+{% if group.status=='prepared' %}{% call action('Vorbereiteten Versand abbrechen','Die Unterlagen bleiben erhalten; du kannst sie später erneut vorbereiten.','abbrechen') %}<form method="post">{{ hidden() }}<label>Grund {{ mark(false) }}<textarea name="reason"></textarea></label><label class="check-label"><input type="checkbox" name="checked" value="yes" required> Ich habe den tatsächlichen Outlook-Stand geprüft.</label><button class="button button--quiet" name="action" value="cancelled">Abbruch bestätigen</button></form>{% endcall %}{% endif %}
+{% endcall %}
+{% endif %}
+
+{% call fold('Verlauf und Details','verlauf','Übergebene Nachricht, Ereignisse') %}
+{% if not can_draft %}<h3>Übergebene Nachricht</h3><p><strong>{{ group.subject }}</strong></p><pre class="goal-pre">{{ group.body_text }}</pre>{% endif %}
+<h3>Ereignisse</h3>{% for event in events %}<p class="detail-text">{{ event.created_at|zeitpunkt }} · {{ event.action }} · {{ 'Benutzer ' ~ event.user_id if event.user_id else 'Testbetrieb / kein persönlicher Benutzer' }}</p>{% else %}<p class="detail-text">Noch keine Ereignisse.</p>{% endfor %}
+<p class="detail-text">Versand Nr. {{ group.id }}{% for o in outputs %} · Zielversion {{ o.revision_id }}{% endfor %}</p>
+{% endcall %}
 {% endblock %}

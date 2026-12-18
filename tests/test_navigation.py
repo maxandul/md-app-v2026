@@ -184,7 +184,7 @@ class NavigationTest(unittest.TestCase):
         html = self.page('/start')
         self.assertIn('href="/arbeit/ziele/versand"><strong>1</strong> Mail mit aktualisierten Rückblicken versenden', html)
         self.assertIn('<strong>1</strong> Ausblick mit Vorjahreszielen bearbeiten', html)
-        self.assertIn('<p>1 Versandgruppen', self.page('/arbeit/ziele/versand'))
+        self.assertIn('<strong>1 Versand an eine Führungskraft</strong>', self.page('/arbeit/ziele/versand'))
         with self.db:
             self.db.execute("UPDATE hr_goal_dispatches SET status='sent_confirmed'")
         self.assertNotIn('goal_dispatches', lines())
@@ -273,7 +273,7 @@ class NavigationTest(unittest.TestCase):
                 self.assertTrue(path in reachable or any(p.startswith(path + '/') for p in reachable), path)
         # The data page links what moved there and nothing of the cycle.
         data = [text for text, _ in anchors(self.page('/daten'))]
-        for label in ('SAP-Datei', 'Feedbacks', 'Ablage im Personaldossier', 'Auswertungen', 'HR-Klärungen'):
+        for label in ('SAP-Datei erstellen', 'Feedbacks', 'Ablage im Personaldossier', 'Auswertungen', 'HR-Klärungen'):
             self.assertIn(label, data)
         self.assertNotIn('/stammdaten/abgleich', self.page('/daten').split('<main', 1)[1])
 

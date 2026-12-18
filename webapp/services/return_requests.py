@@ -83,14 +83,14 @@ ERROR_CODES = {
 STOPPING = ('outlook_unavailable', 'encryption_unverified', 'outlook_error')
 STOP_CODES = {
     '': '',
-    'outlook_unavailable': 'Outlook ist nicht verfügbar. Der Stapel wurde angehalten.',
-    'encryption_unverified': 'Outlook hat die Verschlüsselung nicht bestätigt. Der Stapel wurde angehalten.',
-    'outlook_error': 'Outlook meldete einen unerwarteten Fehler. Der Stapel wurde angehalten; '
+    'outlook_unavailable': 'Outlook ist nicht verfügbar. Der Versand der Nachforderungen wurde angehalten.',
+    'encryption_unverified': 'Outlook hat die Verschlüsselung nicht bestätigt. Der Versand der Nachforderungen wurde angehalten.',
+    'outlook_error': 'Outlook meldete einen unerwarteten Fehler. Der Versand der Nachforderungen wurde angehalten; '
                      'bitte den Ausgang der letzten Mail in Outlook prüfen.',
-    'switched_off': 'Die automatische Auswertung wurde ausgeschaltet. Der Stapel wurde angehalten.',
-    'expired': 'Der Stapel wurde unterbrochen, weil er länger als 30 Minuten nicht weiterlief.',
-    'no_progress': 'Der Stapel kam nicht weiter und wurde angehalten.',
-    'replaced': 'Ein neuerer Stapel wurde gestartet.',
+    'switched_off': 'Die automatische Auswertung wurde ausgeschaltet. Der Versand der Nachforderungen wurde angehalten.',
+    'expired': 'Der Versand der Nachforderungen wurde unterbrochen, weil er länger als 30 Minuten nicht weiterlief.',
+    'no_progress': 'Der Versand der Nachforderungen kam nicht weiter und wurde angehalten.',
+    'replaced': 'Ein neuerer Versand der Nachforderungen wurde gestartet.',
 }
 STATUS_TEXTS = {'sent_confirmed': 'gesendet', 'draft_created': 'Entwurf in Outlook'}
 VALID = ('sent_confirmed', 'draft_created')

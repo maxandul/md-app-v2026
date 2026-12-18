@@ -248,7 +248,7 @@ class LegacyCasePagesTest(unittest.TestCase):
 
     def test_recreation_is_an_action_of_the_file_and_returns_there(self):
         pn = self.person()
-        actions = [href for text, href in anchors(self.section(self.page(f'/mitarbeitende/{pn}'), 'rueckblicke'))
+        actions = [href for text, href in anchors(self.section(self.page(f'/mitarbeitende/{pn}'), 'weitere-aktionen'))
                    if text == 'Unterlagen neu erstellen']
         url = f'/cycles/{self.cycle_id}/cases/{self.case_id}/word-correction'
         # One action per open review or outlook, each with its own part preselected.
@@ -286,7 +286,7 @@ class LegacyCasePagesTest(unittest.TestCase):
                 clone('document_obligations', obligation, obligation_id='frueher-' + obligation['document_kind'], dialog_event_id=event_id)
             # A finished part offers no recreation.
             self.db.execute("UPDATE document_obligations SET status='complete' WHERE obligation_id='frueher-outlook'")
-        section = self.section(self.page(f'/mitarbeitende/{pn}'), 'rueckblicke')
+        section = self.section(self.page(f'/mitarbeitende/{pn}'), 'weitere-aktionen')
         actions = sorted((urlsplit(href).path, parse_qs(urlsplit(href).query)['kind'][0])
                          for text, href in anchors(section) if text == 'Unterlagen neu erstellen')
         current = f'/cycles/{self.cycle_id}/cases/{self.case_id}/word-correction'

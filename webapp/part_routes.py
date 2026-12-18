@@ -67,6 +67,9 @@ def select_parts():
         flash(str(exc),'error')
         return redirect(url_for('parts.index',**filters,selection=chosen['id'] if chosen else request.form.get('selection','')))
     filters['page']=request.form.get('next_page',filters['page'],type=int)
+    count=len(chosen['ids'])
+    flash({'all':f'Alle {count} gefilterten Rückblicke und Ausblicke ausgewählt.','clear':'Gesamte Auswahl aufgehoben.'}.get(mode,
+        f"Auswahl gespeichert: {count} {'Rückblick oder Ausblick' if count==1 else 'Rückblicke und Ausblicke'} ausgewählt."),'success')
     return redirect(url_for('parts.index',**filters,selection=chosen['id']))
 
 
@@ -151,6 +154,7 @@ def detail(case_id,kind):
                 if action=='refresh':
                     flash('Aktuellen Stand neu eingelesen. Bitte diese Vorschau erneut prüfen.','info')
                     return show_preview(values,part['responsibility_revision'])
+                if action=='edit':flash('Deine Eingaben stehen unter «Zuständigkeit oder Zeitraum ändern» wieder zur Bearbeitung bereit. Gespeichert ist noch nichts.','info')
                 if action=='apply':
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den konkret beschriebenen Ersatz dieser Teilzuständigkeit prüfen und bestätigen.')
                     event_id=parts.assign(db,case_id,kind=kind,expected_revision=proof['revision'],user_id=actor(),
@@ -222,11 +226,15 @@ def additional(case_id):
                 proof=signer.loads(request.form.get('change_token',''),max_age=3600)
                 if proof['owner']!=session['additional_owner'] or proof['case_id']!=case_id:raise ValueError('Diese Vorschau gehört zu einer anderen Sitzung oder Person.')
                 values=proof['proposal']
-                if action=='refresh':return preview()
+                if action=='refresh':
+                    flash('Aktuellen Stand neu eingelesen. Bitte diese Vorschau erneut prüfen.','info')
+                    return preview()
+                if action=='edit':flash('Deine Eingaben stehen wieder zur Bearbeitung bereit. Gespeichert ist noch nichts.','info')
                 if action=='apply':
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den neuen Auftrag und die Entscheidung zum bisherigen Auftrag prüfen.')
                     new_id=additions.apply(db,case_id,values,expected=proof['fingerprint'],
                         request_key=hashlib.sha256(request.form['change_token'].encode()).hexdigest(),user_id=actor())
+                    flash('Gespräch angelegt. Es wurde nichts versandt; die Unterlagen erstellst du in der Akte.','success')
                     return redirect(url_for('parts.additional_result',case_id=case_id,new_case_id=new_id,back=back_link()))
             elif action=='preview':
                 values={k:request.form.get(k,'') for k in values}

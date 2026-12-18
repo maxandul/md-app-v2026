@@ -59,7 +59,7 @@ def render(template,**kwargs):
         state_labels={'prepared':'Vorbereitet','processing':'Outlook-Übernahme läuft','draft_created':'Outlook-Entwurf erstellt',
           'failed':'Outlook-Ausgang klären','sent_confirmed':'Versand bestätigt','cancelled':'Verworfen',
           'no_change':'Keine Korrektur nötig','waiting':'Rückfrage offen','request_correction':'Korrigierter Rücklauf angefordert',
-          'corrected':'Korrigierter Rücklauf bearbeitet','no_output':'Keine Ausgabe nötig','resume':'Bearbeitung fortsetzen',
+          'corrected':'Korrigierter Rücklauf bearbeitet','no_output':'Keine neuen Unterlagen nötig','resume':'Bearbeitung fortsetzen',
           'draft':'Prüfentwurf','confirmed':'Ziele bestätigt','discarded':'Quelle verworfen'},**kwargs)
 
 
@@ -338,21 +338,21 @@ def outputs():
                     raise ValueError('Bitte mindestens einen zulässigen Rückblick auswählen.')
                 result=followups.generate(db,selections,template_paths=paths,output_dir=root('outputs'),user_id=actor())
                 errors=[r['error'] for r in result if r['error']]
-                flash(f"{sum(not r['error'] for r in result)} Rückblicke erstellt oder wiedergefunden.",'success')
+                flash(f"{sum(not r['error'] for r in result)} Rückblicke erstellt oder wiedergefunden. Prüfe jetzt die Dateien.",'success')
             elif action=='approve':
                 approved=0
                 for output_id in output_ids:
                     try:
                         followups.approve(db,output_id,paths,user_id=actor());approved+=1
                     except (ValueError,OSError) as exc:
-                        errors.append(f'Ausgabe {output_id}: {exc}')
-                flash(f'Für den Versand geprüft: {approved}.','success')
+                        errors.append(f'Unterlagen Nr. {output_id}: {exc}')
+                flash(f"{approved} {'Rückblick' if approved==1 else 'Rückblicke'} als geprüft bestätigt. Als Nächstes den Versand vorbereiten.",'success')
             elif action=='prepare':
                 groups,excluded=delivery.prepare(db,output_ids,paths,user_id=actor())
                 errors=[r['error'] for r in excluded]
                 if len(groups)==1 and not errors:
                     return redirect(url_for('goal_work.dispatch',dispatch_id=groups[0],back=url_for('goal_work.outputs',source=ids,back=back_link())))
-                flash(f'{len(groups)} Versandgruppen vorbereitet oder wiedergefunden.','success')
+                flash(f"Versand an {len(groups)} {'Führungskraft' if len(groups)==1 else 'Führungskräfte'} vorbereitet oder wiedergefunden. Öffne ihn unten unter «Versand an die Führungskräfte».",'success')
             else:
                 raise ValueError('Unbekannte Aktion.')
         except (ValueError,TypeError) as exc:
@@ -445,7 +445,10 @@ def dispatch(dispatch_id):
                 lock_root=root('locks'),sender_email=current_app.config.get('HR_MAILBOX_EMAIL',''),
                 subject=request.form.get('subject',''),body=request.form.get('body',''),checked=request.form.get('checked')=='yes',
                 reason=request.form.get('reason',''),user_id=actor())
-            flash('Versandstand gespeichert. Ein Outlook-Entwurf ist noch kein bestätigter Versand.','success')
+            flash({'draft':'Outlook-Entwurf erstellt. Versende ihn in Outlook und bestätige danach hier den Versand.',
+                   'sent_confirmed':'Versand bestätigt.',
+                   'cancelled':'Abbruch dokumentiert. Die Unterlagen bleiben erhalten.'}.get(request.form.get('action'),
+                  'Versandstand gespeichert. Ein Outlook-Entwurf ist noch kein bestätigter Versand.'),'success')
         except ValueError as exc:
             flash(str(exc),'error')
         return redirect(url_for('goal_work.dispatch',dispatch_id=dispatch_id,back=back_link()))

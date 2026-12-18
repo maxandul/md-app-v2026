@@ -97,6 +97,7 @@ def close(cycle_id):
             flash('Durchlauf abgeschlossen. Restfälle bleiben bearbeitbar; eine Verarbeitung in SAP wurde dadurch nicht ausgelöst.' if changed else 'Diese Bestätigung wurde bereits dokumentiert. Der aktuelle Stand steht unten.','success')
             return redirect(url_for('export_work.close',cycle_id=cycle_id))
         except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Vorschau abgelaufen. Bitte neu prüfen.','error')
+    elif request.method=='POST':flash('Prüfstand aktualisiert. Die Zahlen unten zeigen den jetzigen Stand.','info')
     try:plan=views.closure_plan(db,cycle_id)
     except LookupError:abort(404)
     record=db.execute('SELECT * FROM workflow_cycle_closures WHERE cycle_id=?',(cycle_id,)).fetchone()

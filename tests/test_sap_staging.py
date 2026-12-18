@@ -295,7 +295,7 @@ class SapStagingTest(unittest.TestCase):
 
     def test_original_change_blocks_application(self):
         batch=self.changed();(self.root/'changed.xlsx').write_bytes(b'changed after preview')
-        with self.assertRaisesRegex(ValueError,'Originalexport'):self.take_over(batch)
+        with self.assertRaisesRegex(ValueError,'Originaldatei fehlt oder wurde verändert'):self.take_over(batch)
         self.assertEqual(self.row(batch)['data_status'],'pending')
 
     def test_exact_reupload_restores_missing_original_without_duplicate(self):

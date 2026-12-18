@@ -14,10 +14,11 @@ from tests.test_navigation import anchors
 
 # Replaced terms (docs/STAND_UND_PLAN.md 3.2). A word boundary in front keeps compounds
 # such as «SAP-Batch» or «Export-Batch» in scope via the hyphen. «SAP-Export» named two opposite files
-# (the master data file from SAP and the file for SAP); «Fassung» is «Version» or «Dokument».
+# (the master data file from SAP and the file for SAP); «Fassung» is «Version» or «Dokument»;
+# «SAP-Abgleich» is «Stammdaten-Abgleich», a «Stapel» is named by what is sent, the mailbox is read, not scanned.
 REPLACED = ('Gesprächsteil', 'Gesprächsauftrag', 'Formular-OE', 'Batch', 'Kampagne', 'Cockpit',
             'Roboter', 'RPA', 'Zielquelle', 'Zielnachreichung', 'Folgearbeit', 'Dossierübergabe',
-            'Einzelausgabe', 'SAP-Export', 'Fassung')
+            'Einzelausgabe', 'SAP-Export', 'Fassung', 'SAP-Abgleich', 'Stapel', 'Postfachscan')
 PATTERN = re.compile(r'(?<![\w])(%s)' % '|'.join(re.escape(term) for term in REPLACED))
 # Free text a person typed into the synthetic data (a reason for a change of responsibility in
 # tests/test_part_consumers.py, a replacement reason and a review note in tests/test_legacy_case_pages.py),

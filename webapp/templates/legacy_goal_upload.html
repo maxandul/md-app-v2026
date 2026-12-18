@@ -1,17 +1,21 @@
 {% extends 'base.html' %}
+{% from '_bausteine.html' import todo, more_info, mark %}
+{% block title %}Vorjahresziele importieren · MD{% endblock %}
 {% block content %}
-<h1>Vorjahresziele importieren</h1>
-<p>Wähle einen Ordner mit alten oder neuen Ausblicken. Word-Dateien (.docx/.docm) und textbasierte PDFs werden inklusive Unterordnern geprüft. Andere Dateien werden übersprungen. Anschliessend kontrollierst du die erkannten Ziele und wählst die Quellen für die Übernahme aus.</p>
-<p>Das Zieljahr bezeichnet das Jahr, für das die Ziele vereinbart wurden: Ausblick 2026 → Rückblick 2026. Bereits gespeicherte Ziele werden nicht überschrieben. Bei mehreren Versionen kannst du die massgebende Quelle unter <a href="{{ url_for('main.goal_sources') }}">Vorjahresziele</a> klären.</p>
+<section class="page-top">
+  <div class="page-title"><h1>Vorjahresziele importieren</h1></div>
+  <p>Lies alte oder neue Ausblicke ein. Danach kontrollierst du die erkannten Ziele und wählst die Quellen für die Übernahme.</p>
+</section>
+{% call todo('Ausblicke wählen','zu-tun') %}<div class="todo__item">
 <form method="post" enctype="multipart/form-data" id="goal-import" data-batch-url="{{ url_for('main.create_goal_batch') }}">
-  <label>Zieljahr<input name="goal_year" type="number" min="2020" max="2100" required></label>
-  <label>Ordner auswählen<input id="goal-folder" type="file" webkitdirectory multiple></label>
-  <p>Alternativ einzelne Dateien auswählen:</p>
-  <label>Word- oder PDF-Ausblicke<input name="forms" id="goal-files" type="file" accept=".docx,.docm,.pdf" multiple></label>
-  <p>Maximal 20 MB je Datei. Bild-PDFs/Scans ohne Text werden zur manuellen Klärung ausgewiesen.</p>
-  <button class="button" type="submit">Auswahl prüfen</button>
+  <label>Zieljahr {{ mark() }}<input name="goal_year" type="number" min="2020" max="2100" required></label>
+  <label>Ordner auswählen {{ mark(false) }}<input id="goal-folder" type="file" webkitdirectory multiple></label>
+  <label>Oder einzelne Word- oder PDF-Ausblicke {{ mark(false) }}<input name="forms" id="goal-files" type="file" accept=".docx,.docm,.pdf" multiple></label>
+  <div class="button-row"><button class="button button--primary" type="submit">Auswahl prüfen</button></div>
   <p id="goal-import-status" role="status" aria-live="polite"></p>
 </form>
+{% call more_info() %}<p>Das Zieljahr ist das Jahr, für das die Ziele vereinbart wurden: Ausblick 2026 → Rückblick 2026. Word-Dateien (.docx/.docm) und textbasierte PDFs werden inklusive Unterordnern geprüft, andere Dateien übersprungen. Höchstens 20 MB je Datei; Bild-PDFs ohne Text werden zur manuellen Klärung ausgewiesen.</p><p>Bereits gespeicherte Ziele werden nicht überschrieben. Bei mehreren Versionen klärst du die massgebende Quelle unter <a href="{{ url_for('main.goal_sources') }}">Vorjahresziele</a>.</p>{% endcall %}
+</div>{% endcall %}
 <noscript><p>Für die Ordnerauswahl muss JavaScript aktiviert sein. Einzelne Dateien können auch ohne JavaScript übermittelt werden.</p></noscript>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='goal_import.js') }}" defer></script>{% endblock %}

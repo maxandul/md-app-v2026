@@ -313,7 +313,7 @@ class StepTest(BatchFixture, unittest.TestCase):
         html = self.begin('send')
         self.assertEqual(len(self.mails.calls), 1)
         self.assertIn('data-auto-continue', html)
-        self.assertIn('Stapel läuft', html)
+        self.assertIn('Versand der Erinnerungen läuft', html)
         self.assertIn('Erinnerungen werden erstellt: 1 Mail bisher gesendet.', html)
         batch_id = batches.active(self.db)['id']
         for _ in range(2):
@@ -337,7 +337,7 @@ class StepTest(BatchFixture, unittest.TestCase):
         self.assertEqual(self.count('hr_reminder_batches'), 1)
         self.assertEqual(len(set(self.mails.recipients())), len(self.mails.calls))
         html = self.begin('send', key='other')
-        self.assertIn('Ein Erinnerungsstapel läuft bereits.', html)
+        self.assertIn('Ein Versand der Erinnerungen läuft bereits.', html)
         self.assertEqual(self.count('hr_reminder_batches'), 1)
         batch_id = batches.active(self.db)['id']
         with package_lock(Path(self.app.config['DATABASE']).with_suffix('.reminders')):
@@ -361,7 +361,7 @@ class StepTest(BatchFixture, unittest.TestCase):
             batches.step(self.db, batch_id, adapter=self.mails)
         self.assertEqual([row['status'] for row in self.rows()], ['sent_confirmed', 'processing'])
         html = self.reminder_page()
-        self.assertIn('Stapel läuft', html)
+        self.assertIn('Versand der Erinnerungen läuft', html)
         self.assertIn('Ausgang unklar: 1', html)
         self.mails.failures.clear()
         self.proceed(batch_id)
@@ -392,7 +392,7 @@ class FailureTest(BatchFixture, unittest.TestCase):
         self.mails.failures[1] = OutlookUnavailableError('Outlook fehlt')
         html = self.begin('send')
         self.assertEqual(len(self.mails.calls), 1)
-        self.assertIn('Outlook ist nicht erreichbar. Der Stapel ist angehalten.', html)
+        self.assertIn('Outlook ist nicht erreichbar. Der Versand der Erinnerungen ist angehalten.', html)
         self.assertNotIn('data-auto-continue', html)
         self.assertEqual([(row['status'], row['error_code']) for row in self.rows()], [('failed', 'outlook_unavailable')])
         batch = batches.active(self.db)
@@ -475,7 +475,7 @@ class FailureTest(BatchFixture, unittest.TestCase):
         with patch.object(batches, '_reserve', side_effect=RuntimeError('Datenbank gesperrt')), \
                 self.assertLogs('webapp.services.reminder_batches', 'ERROR'):
             html = self.begin('send')
-        self.assertIn('Ein technischer Fehler ist aufgetreten. Der Stapel ist angehalten.', html)
+        self.assertIn('Ein technischer Fehler ist aufgetreten. Der Versand der Erinnerungen ist angehalten.', html)
         batch = batches.active(self.db)
         self.assertEqual((batch['pause_code'], batch['finished_at'], self.mails.calls, self.rows()),
                          ('technical_error', '', [], []))
@@ -496,7 +496,7 @@ class FailureTest(BatchFixture, unittest.TestCase):
         with patch.object(batches, '_reserve', side_effect=failing_once), \
                 self.assertLogs('webapp.services.reminder_batches', 'ERROR'):
             html = self.begin('send')
-        self.assertIn('Ein technischer Fehler ist aufgetreten. Der Stapel ist angehalten.', html)
+        self.assertIn('Ein technischer Fehler ist aufgetreten. Der Versand der Erinnerungen ist angehalten.', html)
         batch = batches.active(self.db)
         self.assertEqual((batch['pause_code'], batch['finished_at'], len(self.mails.calls)), ('technical_error', '', 2))
         # «Weiter» reminds the manager left out, and nobody twice.

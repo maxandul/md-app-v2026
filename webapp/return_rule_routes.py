@@ -350,7 +350,7 @@ def _request_step(db, batch_id):
         flash('Ein anderer Outlook-Vorgang läuft gerade. Bitte kurz warten und dann «Weiter» wählen.', 'info')
         return _overview()
     if batch is None:
-        flash('Dieser Stapel ist bereits beendet oder wurde neu gestartet.', 'info')
+        flash('Dieser Versand der Nachforderungen ist bereits beendet oder wurde neu gestartet.', 'info')
         return _overview()
     if batch['finished_at']:
         session[REQUEST_SESSION_KEY] = batch['id']
@@ -363,7 +363,7 @@ def request_release(import_id):
     db = get_db()
     _requests_open(db)
     if requests_service.release(db, import_id, user_id=actor()):
-        flash('Wird beim nächsten Stapel wieder nachgefordert.', 'success')
+        flash('Wird beim nächsten Versand der Nachforderungen wieder nachgefordert.', 'success')
     else:
         flash('Für diesen Eingang gibt es keine gültige Nachforderung.', 'error')
     return _back_to_line(import_id)
@@ -380,7 +380,7 @@ def request_resolve(message_id):
     except ValueError as exc:
         flash(str(exc), 'error')
     else:
-        flash('Als nachgefordert vermerkt.' if outcome == 'sent' else 'Wird beim nächsten Stapel wieder nachgefordert.',
+        flash('Als nachgefordert vermerkt.' if outcome == 'sent' else 'Wird beim nächsten Versand der Nachforderungen wieder nachgefordert.',
               'success')
     import_id = request.form.get('import_id', type=int)
     return _back_to_line(import_id) if import_id else _overview()

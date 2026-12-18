@@ -44,7 +44,7 @@ class HrClarificationListTest(unittest.TestCase):
         self.assertIn('Rufname3 Nachname3', self.open_part(response.text))
 
         response = self.save('abgeschlossen', 'Gespräch geführt')
-        self.assertIn('Erledigt: Gespräch nächsthöhere Führungskraft von Rufname3 Nachname3 ist abgeschlossen. '
+        self.assertIn('Erledigt: Gespräch nächsthöhere Führungskraft von Rufname3 Nachname3. '
                       'Das Anliegen steht jetzt unter den erledigten.', messages(response.text))
         self.assertIn('0 offene Anliegen', response.text)
         self.assertIn('Alle Anliegen dieser Auswahl sind erledigt.', response.text)
@@ -53,7 +53,7 @@ class HrClarificationListTest(unittest.TestCase):
         self.assertIn('1 erledigtes anzeigen', folded)
         self.assertIn('Rufname3 Nachname3', folded)
         self.assertIn('value="Gespräch geführt"', folded)
-        self.assertIn('<option value="abgeschlossen" selected>Abgeschlossen</option>', folded)
+        self.assertIn('<option value="abgeschlossen" selected>Erledigt</option>', folded)
         # Nothing is deleted: the finished request is also its own filtered list.
         done = self.client.get(f'/hr-klaerungen?cycle_id={self.cycle_id}&ansicht=erledigt').text
         self.assertIn('1 erledigte Anliegen', done)
@@ -98,7 +98,7 @@ class MailFoldingTest(unittest.TestCase):
         self.assertEqual([m['needs_reading'] for m in view['scan_messages']], [True, False])
         page = self.client.get('/ruecklaeufe?tab=mail').text
         self.assertIn('1 Mail zum Lesen oder Entscheiden', page)
-        opened, folded = page.split('<details id="verarbeitete-mails">', 1)
+        opened, folded = page.split('id="verarbeitete-mails"', 1)
         self.assertIn('Bitte die Frist bis Freitag verlängern.', opened)
         self.assertIn('Bis hier gelesen', opened)
         self.assertNotIn('Im Anhang der Rückblick.', opened)

@@ -112,7 +112,7 @@ def source(db,kind,source_id,template_paths,*,dispatch_dir,exclude=None):
         if (part['manager_pn'],part['recipient_email'])!=(manager_pn,row['recipient_email']):issues.append(name+': Empfänger oder Zuständigkeit geändert.')
         for item in evidence['files']:
             if item['status']=='cancelled' or (item['kind'],item['id']) in ((kind,source_id),exclude):continue
-            if moment(item['created_at'])>moment(row['created_at']) or (item['kind']==kind and moment(item['created_at'])==moment(row['created_at']) and item['id']>source_id):issues.append(name+': Eine spätere Ausgabe liegt vor. Die aktuellen Unterlagen zuerst prüfen.')
+            if moment(item['created_at'])>moment(row['created_at']) or (item['kind']==kind and moment(item['created_at'])==moment(row['created_at']) and item['id']>source_id):issues.append(name+': Es gibt spätere Unterlagen. Die aktuellen Unterlagen zuerst prüfen.')
     with ZipFile(path) as archive:
         if kind=='goals' and sorted(archive.namelist())!=sorted(d['filename'] for d in copies):raise ValueError('Der ZIP-Anhang enthält einen abweichenden Dateiumfang.')
         for doc in [*copies,*attachments]:

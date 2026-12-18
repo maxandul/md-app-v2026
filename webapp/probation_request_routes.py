@@ -34,6 +34,7 @@ def index(case_id):
                 if request.form.get('checked')!='yes':raise ValueError('Bitte Anfrage, Unterlagen und Empfänger ausdrücklich prüfen.')
                 id=service.apply(db,case_id,proposal,expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['request_token'].encode()).hexdigest(),
                     template_paths=current_app.config['WORD_TEMPLATE_PATHS'],output_dir=Path(current_app.config['STORAGE_ROOT'])/'word_dispatch',user_id=actor())
+                flash('Probezeitanfrage vorbereitet. Die Unterlagen sind gespeichert; zugestellt ist noch nichts.','success')
                 return redirect(url_for('probation_requests.result',request_id=id,back=back_link()))
             proposal={key:request.form.get(key,'') for key in proposal}
             preview=service.plan(db,case_id,proposal,current_app.config['WORD_TEMPLATE_PATHS'])

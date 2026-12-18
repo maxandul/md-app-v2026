@@ -243,8 +243,10 @@ class EnvironmentTest(SetupFixture):
     def test_value_given_by_operations_is_locked(self):
         self.start(MD_HR_MAILBOX_EMAIL='betrieb@example.invalid')
         html = self.page()
-        self.assertIn('id="setup-sender_email" name="sender_email" value="betrieb@example.invalid" disabled', html)
-        self.assertIn('Vom Betrieb vorgegeben.', html)
+        # Shown as text with its reason, not as a field; the other fields stay changeable.
+        self.assertIn('betrieb@example.invalid <span class="detail-text">· Vom Betrieb vorgegeben.</span>', html)
+        self.assertNotIn('name="sender_email"', html)
+        self.assertIn('name="mailbox"', html)
         self.sender(sender_email='other@example.invalid', mailbox='HR Test')
         self.assertNotIn('HR_MAILBOX_EMAIL', self.stored())
         self.assertEqual(self.stored()['OUTLOOK_MAILBOX_NAME'], 'HR Test')
@@ -407,7 +409,8 @@ class AuditTest(SetupFixture):
 
 class PageTest(SetupFixture):
     def stand(self, html):
-        return html[html.index('id="stand"'):html.index('<details>', html.index('id="stand"'))]
+        # The head of the page with «Zu tun» or «Nichts zu tun», up to «Alle Voraussetzungen anzeigen».
+        return html[html.index('id="stand"'):html.index('Alle Voraussetzungen anzeigen', html.index('id="stand"'))]
 
     def test_only_missing_points_are_listed(self):
         self.post(SENDER, sender_email='hr@example.invalid', mailbox='')

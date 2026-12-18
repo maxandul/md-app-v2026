@@ -1,25 +1,41 @@
 {% extends 'base.html' %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, mark %}
 {% block title %}Folgen der Rücknahme klären · MD{% endblock %}
 {% block content %}
-<nav class="breadcrumbs"><a href="{{ back }}">Vorjahresziele</a> / Rücknahme {{ withdrawal.id }}</nav>
-<h1>Folgen der Rücknahme klären</h1>
-<p>{{ current.original_filename }} · Rücknahme vom {{ withdrawal.created_at|zeitpunkt }} · {{ withdrawal.reason }}</p>
-<p><a class="button" href="{{ url_for('goal_work.source',source_id=current.id,back=back) }}">Quelle neu zuordnen und Ziele prüfen</a></p>
-<p>Die bisherige Zuordnung bleibt im Verlauf erhalten. Eine neue Zuordnung oder Freigabe erledigt die Auswirkungen auf frühere Unterlagen nicht automatisch.</p>
-{% if pending_choice %}<div class="notice">Für die bisherige Anstellung sind weitere Vorjahresziele vorhanden. <a href="{{ url_for('main.goal_sources',pn=pending_choice.employee_pn,assignment=pending_choice.assignment_number,year=pending_choice.goal_year) }}">Diese Quellen vergleichen und die Auswahl ausdrücklich neu festlegen.</a></div>{% endif %}
-{% if open_outlook %}<div class="message message--error">Prüfe zuerst die offenen Outlook-Vorgänge und dokumentiere deren tatsächlichen Zustand. Solange deren Ausgang unklar ist, können die Folgen der Rücknahme nicht abgeschlossen werden.</div>{% endif %}
-<h2>Bisheriger Versand</h2>
-<ul>{% for d in deliveries %}<li>{{ d.recipient }} · {{ state_labels.get(d.status,d.status) }}{% if d.kind=='goal' %} · <a href="{{ url_for('goal_work.dispatch',dispatch_id=d.id,back=request.full_path) }}">Versandgruppe {{ d.id }} öffnen</a>{% elif d.kind=='person' and d.case_id %} · <a href="{{ person_file_url(d.case_id) }}">Akte zum Einzelversand {{ d.id }} öffnen</a>{% elif d.cycle_id %} · <a href="{{ url_for('dispatch_stages.entry',cycle_id=d.cycle_id) }}">Bisherigen Führungskräfteversand öffnen</a>{% else %} · <a href="{{ url_for('main.worklist') }}">Arbeitsübersicht öffnen</a>{% endif %}</li>{% else %}<li>Kein verknüpfter Versand bekannt. Manuelle Weitergaben trotzdem prüfen.</li>{% endfor %}</ul>
-{% for check in checks %}<section class="goal-panel">
-<h2>{% if check.part %}{{ check.part.first_name }} {{ check.part.last_name }} · Ans. {{ check.part.employment_assignment }}{% else %}Keine bisherigen Gespräche{% endif %}</h2>
-{% if check.part %}<p>PN {{ check.part.employee_pn }} · Zieljahr der zurückgenommenen Freigabe: {{ withdrawal.impact.goal_year }} · Zeitraum des bisherigen Rückblicks: {{ check.part.period_start|zeitraum(check.part.period_end) }}</p>{% endif %}
-<p><strong>{{ 'Auswirkungen geprüft' if check.done else 'Folgeentscheidung offen' }}</strong>{% if check.decision %} · {{ state_labels.get(check.decision.outcome,check.decision.outcome) }} · {{ check.decision.reason }}{% endif %}</p>
-{% for e in check.evidence %}<p>{% if e.document_id %}Dokument {{ e.document_id }}{% if e.handoff_at %} · Bereits im Personaldossier-Ausgang abgelegt: {{ e.handoff_at|zeitpunkt }}. Der externe Korrekturabschluss bleibt bis zur fachlichen Klärung gesperrt.{% endif %}{% elif e.pending_import_id %}<a href="{{ url_for('main.word_pdf_review',import_id=e.pending_import_id) }}">Ungeprüften Eingang {{ e.pending_import_id }} bearbeiten</a>{% else %}Unklarer oder bereits erfasster Rücklauf · <a href="{{ url_for('main.returns_overview') }}">Eingänge prüfen</a>{% endif %}</p>{% endfor %}
-<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="case_id" value="{{ check.case_id or '' }}"><input type="hidden" name="evidence" value="{{ check.evidence_token }}">
-<label>Folgeentscheidung<select name="outcome"><option value="waiting">Rückfrage / Klärung offen</option>{% if check.case_id %}<option value="no_change">Keine Korrektur bisheriger Unterlagen nötig</option><option value="request_correction">Tatsächlich erfolgte Korrekturanforderung dokumentieren</option><option value="corrected">Neuen geprüften Korrekturrücklauf bestätigen</option>{% else %}<option value="no_output">Keine weiteren Auswirkungen festgestellt</option>{% endif %}</select></label>
-<label>Begründung, geprüfte Weitergaben und benötigte Änderung<textarea name="reason"></textarea></label>
-{% if check.part %}<details><summary>Erfolgte Anforderung oder korrigierter Rücklauf</summary><label>Empfänger<input type="email" name="recipient_email" value="{{ check.part.recipient_email }}"></label><label>Datum der tatsächlich erfolgten Anforderung<input type="date" name="requested_at"></label><label>Neuen geprüften Rücklauf auswählen<select name="corrected_document_id"><option value="">Bitte wählen</option>{% for e in check.evidence if e.document_id %}<option value="{{ e.document_id }}">Dokument {{ e.document_id }}</option>{% endfor %}</select></label></details>{% endif %}
-<label class="check-label"><input type="checkbox" name="checked" value="yes">Ich habe auch heruntergeladene oder manuell weitergegebene Dateien und deren Folgen geprüft.</label><button class="button button--secondary">Folgeentscheidung speichern</button>
-</form></section>{% endfor %}
-<p>Falls für die bisherige Anstellung andere Vorjahresziele vorhanden sind, deren Auswahl vor einer weiteren Formularerstellung gesondert prüfen. Es wird keine andere Quelle stillschweigend ausgewählt.</p>
+{% set open_checks = checks|rejectattr('done')|list %}
+{% set done_checks = checks|selectattr('done')|list %}
+{% macro check_form(check) %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="case_id" value="{{ check.case_id or '' }}"><input type="hidden" name="evidence" value="{{ check.evidence_token }}">
+<label>Folgeentscheidung {{ mark() }}<select name="outcome"><option value="waiting">Rückfrage / Klärung offen</option>{% if check.case_id %}<option value="no_change">Keine Korrektur bisheriger Unterlagen nötig</option><option value="request_correction">Tatsächlich erfolgte Korrekturanforderung dokumentieren</option><option value="corrected">Neuen geprüften Korrekturrücklauf bestätigen</option>{% else %}<option value="no_output">Keine weiteren Auswirkungen festgestellt</option>{% endif %}</select></label>
+<label>Begründung, geprüfte Weitergaben und benötigte Änderung {{ mark(false) }}<textarea name="reason"></textarea></label>
+{% if check.part %}<details class="more-info"><summary>Erfolgte Anforderung oder korrigierter Rücklauf</summary><div class="more-info__body"><label>Empfänger {{ mark(false) }}<input type="email" name="recipient_email" value="{{ check.part.recipient_email }}"></label><label>Datum der tatsächlich erfolgten Anforderung {{ mark(false) }}<input type="date" name="requested_at"></label><label>Neuen geprüften Rücklauf auswählen {{ mark(false) }}<select name="corrected_document_id"><option value="">Bitte wählen</option>{% for e in check.evidence if e.document_id %}<option value="{{ e.document_id }}">Dokument {{ e.document_id }}</option>{% endfor %}</select></label></div></details>{% endif %}
+<label class="check-label"><input type="checkbox" name="checked" value="yes"> Ich habe auch heruntergeladene oder manuell weitergegebene Dateien und deren Folgen geprüft.</label><div class="button-row"><button class="button button--primary">Folgeentscheidung speichern</button></div>
+</form>{% endmacro %}
+{% macro check_body(check) %}{% if check.part %}<p class="detail-text">PN {{ check.part.employee_pn }} · Zieljahr der zurückgenommenen Freigabe: {{ withdrawal.impact.goal_year }} · Zeitraum des bisherigen Rückblicks: {{ check.part.period_start|zeitraum(check.part.period_end) }}</p>{% endif %}
+{% if check.decision %}<p>Letzte Entscheidung: <strong>{{ state_labels.get(check.decision.outcome,check.decision.outcome) }}</strong> · {{ check.decision.reason }}</p>{% endif %}
+{% for e in check.evidence %}<p>{% if e.document_id %}Dokument {{ e.document_id }}{% if e.handoff_at %} · Bereits im Personaldossier-Ausgang abgelegt: {{ e.handoff_at|zeitpunkt }}. Der externe Korrekturabschluss bleibt bis zur fachlichen Klärung gesperrt.{% endif %}{% elif e.pending_import_id %}<a href="{{ url_for('main.word_pdf_review',import_id=e.pending_import_id) }}">Ungeprüften Eingang bearbeiten</a>{% else %}Unklarer oder bereits erfasster Rücklauf · <a href="{{ url_for('main.returns_overview') }}">Eingänge prüfen</a>{% endif %}</p>{% endfor %}{% endmacro %}
+{% macro check_title(check) %}{% if check.part %}{{ check.part.first_name }} {{ check.part.last_name }} · Ans. {{ check.part.employment_assignment }}{% else %}Keine bisherigen Gespräche{% endif %}{% endmacro %}
+
+<nav class="breadcrumb"><a href="{{ back }}">Vorjahresziele</a><span>/</span><span>Folgen der Rücknahme</span></nav>
+<section class="page-top">
+  <div class="page-title"><h1>Folgen der Rücknahme klären</h1>{% if open_checks or open_outlook %}{{ state_tag((open_checks|length ~ ' offen') if open_checks else 'Outlook klären','warning') }}{% else %}{{ state_tag('Auswirkungen geprüft','done') }}{% endif %}</div>
+  {{ key_facts([('Original', current.original_filename), ('Zurückgenommen am', withdrawal.created_at|zeitpunkt), ('Grund', withdrawal.reason)]) }}
+</section>
+
+{% set reassign = current.status in ('draft','waiting') %}
+{% if reassign or open_outlook or pending_choice or open_checks %}{% call todo() %}
+{% if current.status in ('draft','waiting') %}<div class="todo__item"><h3>Quelle neu zuordnen und Ziele prüfen</h3><p>Die bisherige Zuordnung bleibt im Verlauf. Eine neue Freigabe erledigt die Auswirkungen auf frühere Unterlagen nicht automatisch.</p><div class="button-row"><a class="button button--primary" href="{{ url_for('goal_work.source',source_id=current.id,back=back) }}">Quelle neu zuordnen und Ziele prüfen</a></div></div>{% endif %}
+{% if open_outlook %}<div class="todo__item"><h3>Offene Outlook-Vorgänge zuerst klären</h3>{% call important() %}Dokumentiere den tatsächlichen Zustand der offenen Outlook-Vorgänge. Solange er unklar ist, lassen sich die Folgen der Rücknahme nicht abschliessen.{% endcall %}</div>{% endif %}
+{% if pending_choice %}<div class="todo__item"><h3>Weitere Vorjahresziele vorhanden</h3><p>Für die bisherige Anstellung gibt es weitere Vorjahresziele. <a href="{{ url_for('main.goal_sources',pn=pending_choice.employee_pn,assignment=pending_choice.assignment_number,year=pending_choice.goal_year) }}">Diese Quellen vergleichen und die Auswahl ausdrücklich neu festlegen.</a></p></div>{% endif %}
+{% for check in open_checks %}<div class="todo__item"><h3>Folgeentscheidung offen · {{ check_title(check) }}</h3>{{ check_body(check) }}{{ check_form(check) }}</div>{% endfor %}
+{% endcall %}
+{% else %}{{ nothing_to_do('Die Auswirkungen sind geprüft. Die Quelle ist neu zugeordnet.') }} <p><a href="{{ url_for('goal_work.source',source_id=current.id,back=back) }}">Quelle und Ziele ansehen</a></p>{% endif %}
+
+<section class="block" id="versand"><h2>Bisheriger Versand</h2>
+<ul>{% for d in deliveries %}<li>{{ d.recipient }} · {{ state_labels.get(d.status,d.status) }}{% if d.kind=='goal' %} · <a href="{{ url_for('goal_work.dispatch',dispatch_id=d.id,back=request.full_path) }}">Versand öffnen</a>{% elif d.kind=='person' and d.case_id %} · <a href="{{ person_file_url(d.case_id) }}">Akte öffnen</a>{% elif d.cycle_id %} · <a href="{{ url_for('dispatch_stages.entry',cycle_id=d.cycle_id) }}">Bisherigen Versand an die Führungskräfte öffnen</a>{% else %} · <a href="{{ url_for('main.worklist') }}">Arbeitsübersicht öffnen</a>{% endif %}</li>{% else %}<li>Kein verknüpfter Versand bekannt. Prüfe manuelle Weitergaben trotzdem.</li>{% endfor %}</ul>
+<p class="detail-text">Gibt es für die bisherige Anstellung andere Vorjahresziele, prüfe deren Auswahl vor einer weiteren Formularerstellung. Es wird keine andere Quelle stillschweigend ausgewählt.</p>
+</section>
+
+{% if done_checks %}{% call fold('Geprüfte Auswirkungen: ' ~ done_checks|length,'erledigt','Entscheidung ansehen oder ändern') %}
+{% for check in done_checks %}<div class="todo__item"><h3>{{ check_title(check) }}</h3>{{ check_body(check) }}{% call more_info('Entscheidung ändern') %}{{ check_form(check) }}{% endcall %}</div>{% endfor %}
+{% endcall %}{% endif %}
 {% endblock %}

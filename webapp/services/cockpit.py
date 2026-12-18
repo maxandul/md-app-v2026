@@ -106,7 +106,7 @@ def cockpit_overview(
                     "kind": "SAP-Datei",
                     "title": "Massenupload erstellen",
                     "subject": f"{metrics['sap_exports_pending']} neue Datensätze",
-                    "context": "Noch nicht exportierte Rückblicke",
+                    "context": "Rückblicke, die noch in keiner SAP-Datei sind",
                     "date": selected_cycle["created_at"],
                     "target": "sap_export",
                     "cycle_id": cycle_id,
@@ -281,7 +281,7 @@ def cockpit_overview(
         for row in connection.execute('''SELECT b.id,b.original_filename,b.created_at,COUNT(*) AS count
             FROM hr_sap_batches b JOIN hr_sap_changes c ON c.batch_id=b.id WHERE c.superseded_by IS NULL
             AND ((c.data_status='pending' AND c.category<>'unchanged') OR c.followup_status='open') GROUP BY b.id'''):
-            tasks.append(dict(priority='mittel',priority_rank=3,kind='Stammdaten',title='SAP-Abgleich und Dialogfolgen prüfen',
+            tasks.append(dict(priority='mittel',priority_rank=3,kind='Stammdaten',title='Stammdaten-Abgleich und Folgen für die Gespräche prüfen',
                 subject=row['original_filename'],context=f"{row['count']} Personeneinträge offen",date=row['created_at'],target='sap_preview',batch_id=row['id']))
         for row in connection.execute('''SELECT cycle_id,COUNT(*) AS count FROM hr_resolved_obligations
             WHERE active=1 AND event_status<>'cancelled' AND required=1 AND status NOT IN ('complete','waived')

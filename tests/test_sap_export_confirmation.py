@@ -47,7 +47,7 @@ class SapConfirmationTest(unittest.TestCase):
         self.assertEqual(plan['corrections'],[{'case_id':self.case_id,'first_name':'Rufname3','last_name':'Nachname3',
             'changes':[{'label':'Gesamtbeurteilung','old':'B','new':'C'}]}])
         block=self.confirmation(self.client.get(self.url()).text)
-        self.assertIn('1 Rückblick kommt in die Datei</strong>, davon 1 Korrektur bereits exportierter Beurteilungen',block)
+        self.assertIn('1 Rückblick kommt in die Datei</strong>, davon 1 Korrektur von Beurteilungen, die schon in einer SAP-Datei sind',block)
         self.assertIn('<strong>Rufname3 Nachname3</strong>: Gesamtbeurteilung bisher B, neu C',block)
         self.assertIn('SAP-Datei mit 1 Rückblick erstellen, davon 1 Korrektur</button>',block)
 

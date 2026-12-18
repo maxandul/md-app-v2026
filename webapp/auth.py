@@ -213,6 +213,7 @@ def login():
             session["session_version"] = user["session_version"]
             session.permanent = False
             audit("login", "app_user", str(user["id"]))
+            flash(f"Angemeldet als {user['email']}.", "success")
             next_url = request.args.get("next", "")
             return redirect(next_url if next_url.startswith("/") and not next_url.startswith("//") else url_for("main.dashboard"))
     return render_template("auth/login.html")

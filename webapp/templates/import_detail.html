@@ -1,12 +1,15 @@
 {% extends "base.html" %}
-{% block title %}SAP-Import {{ imported.id }} · MD-Verwaltung{% endblock %}
+{% from '_bausteine.html' import state_tag, key_facts, more_info %}
+{% block title %}Prüfliste {{ imported.original_filename }} · MD-Verwaltung{% endblock %}
 {% block content %}
-<nav class="breadcrumb"><a href="{{ url_for('hr.start') }}">Heute</a><span>›</span><a href="{{ url_for('main.master_data') }}">Stammdaten</a><span>›</span><span>SAP-Import {{ imported.id }}</span></nav>
-<section class="page-head page-head--compact">
-  <p class="kicker">SAP-Prüfliste</p><h1>{{ imported.original_filename }}</h1>
-  <p class="lead">{{ imported.employee_count }} Personen · {{ imported.reporting_line_count }} Führungslinien · importiert {{ imported.imported_at|zeitpunkt }}</p>
+<nav class="breadcrumb"><a href="{{ url_for('hr.start') }}">Heute</a><span>›</span><a href="{{ url_for('main.master_data') }}">Stammdaten</a><span>›</span><span>Prüfliste</span></nav>
+{% set blocking = issues|selectattr('severity','equalto','blocking')|selectattr('status','equalto','open')|list %}
+<section class="page-top">
+  <p class="kicker">Prüfliste der Stammdaten-Datei aus SAP</p>
+  <div class="page-title"><h1>{{ imported.original_filename }}</h1>{{ state_tag(blocking|length ~ ' vor Verarbeitung klären','warning') if blocking else state_tag('Keine offenen Widersprüche','done') }}</div>
+  {{ key_facts([('Personen', imported.employee_count|string), ('Führungslinien', imported.reporting_line_count|string), ('Eingelesen', imported.imported_at|zeitpunkt)]) }}
 </section>
-<section class="content-section"><h2>Auffälligkeiten</h2><p>Blockierende Widersprüche müssen in SAP an der Quelle geklärt und mit einer korrigierten vollständigen Stammdaten-Datei aus SAP neu eingelesen werden. Alte Importstände bleiben als Historie erhalten. Prüfe danach die neue Prüfliste und die betroffenen Führungslinien.</p><a class="button" href="{{ url_for('main.master_data') }}">Korrigierten SAP-Stand importieren</a>
+<section class="block"><h2>Auffälligkeiten</h2><p>Widersprüche lässt du in SAP an der Quelle klären und liest danach eine korrigierte, vollständige Stammdaten-Datei aus SAP neu ein. <a href="{{ url_for('main.master_data') }}">Korrigierte Stammdaten-Datei einlesen</a></p>{% call more_info() %}<p>Frühere Dateien bleiben im Verlauf erhalten. Prüfe nach dem neuen Einlesen die neue Prüfliste und die betroffenen Führungslinien.</p>{% endcall %}
 {% set labels={'conflicting_duplicate':'Widersprüchliche Datensätze','multiple_employment':'Mehrere Anstellungen','multiple_permissions':'Mehrere Bewilligungen','exact_duplicate':'Identische doppelte Zeile','missing_person_number':'Personalnummer fehlt','missing_manager':'Führungskraft fehlt'} %}
 {% set hints={'conflicting_duplicate':'Vergleiche die genannten Excel-Zeilen und lasse widersprüchliche Stammdaten oder Zuordnungen an der Quelle korrigieren.','multiple_employment':'Prüfe die Anstellungsnummern getrennt. Echte Mehrfachanstellungen dürfen bestehen bleiben.','multiple_permissions':'Mehrere Bewilligungen können fachlich korrekt sein. Prüfe deren Inhalte; nicht als Dubletten löschen.','exact_duplicate':'Identische Zeilen werden zusammengefasst. Prüfe, ob es tatsächlich derselbe Datensatz ist.','missing_person_number':'Lasse die Personalnummer in SAP ergänzen und lies danach eine neue Stammdaten-Datei ein.','missing_manager':'Lasse die personelle Führungskraft und deren Stammdaten in SAP prüfen.'} %}
 {% if issues %}<div class="table-wrap"><table><thead><tr><th>Priorität</th><th>Typ</th><th>Personalnummer</th><th>Ans.</th><th>Excel-Zeilen</th><th>Status</th></tr></thead><tbody>

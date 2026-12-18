@@ -1,27 +1,56 @@
 {% extends "base.html" %}
+{% from '_bausteine.html' import state_tag, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% block title %}Administration · MD-Verwaltung{% endblock %}
+{# A refused restore comes back with an error: its form stays open. #}
+{% set failed = get_flashed_messages(category_filter=['error']) %}
 {% block content %}
+<section class="page-top">
+  <div class="page-title"><h1>Administration</h1>{% if backups %}{{ state_tag('Letzte Sicherung ' ~ (backups[0].modified_at|zeitpunkt), 'done') }}{% else %}{{ state_tag('Noch keine Sicherung', 'warning') }}{% endif %}</div>
+  <p>Seltene Aufgaben des Administrationskontos: Datensicherung, Wiederherstellung und Benutzerkonten.</p>
+</section>
 
-  <section class="page-head page-head--compact"><p class="kicker">Systemadministration</p><h1>Betrieb und Audit</h1><p class="lead">Benutzerkonten, revisionsfähige Aktionen sowie geprüfte Datensicherungen verwalten.</p><a class="button" href="{{ url_for('auth.users') }}">Benutzerkonten verwalten</a></section>
-{% include '_configuration_status.html' %}
+{% if not backups %}
+{% call todo() %}<div class="todo__item"><h3>Erste Datensicherung erstellen</h3><p>Es gibt noch keine Sicherung der Daten dieser App.</p>
+  <form action="{{ url_for('main.create_backup') }}" method="post" data-busy="off"><button class="button button--primary" type="submit">Sicherung erstellen und herunterladen</button></form></div>{% endcall %}
+{% else %}{{ nothing_to_do('Sicherungen bei Bedarf erstellen, etwa vor grösseren Änderungen.') }}{% endif %}
 
+<section class="block" id="sicherung"><h2>Datensicherung</h2>
+<p>Erstellt eine Sicherung aller Daten und Dateien der App als ZIP-Datei und lädt sie herunter.</p>
+{% call important() %}Die Sicherung enthält Personendaten: Bewahre sie so geschützt auf wie die App selbst. Word-Vorlagen und Einrichtung sind nicht enthalten und müssen zusätzlich gesichert werden.{% endcall %}
+{% if backups %}<form action="{{ url_for('main.create_backup') }}" method="post" data-busy="off"><button class="button button--primary" type="submit">Sicherung erstellen und herunterladen</button></form>{% endif %}
+{% if backups %}<h3>Vorhandene Sicherungen · {{ backups|length }}</h3>
+{% macro backup_rows(rows) %}<ul class="record-list">{% for backup in rows %}<li><div class="record-list__main">{{ backup.modified_at|zeitpunkt }} <span class="detail-text">· {{ (backup.size / 1024 / 1024)|round(1) }} MB · {{ backup.filename }}</span></div>
+<div class="record-list__links"><form action="{{ url_for('main.download_backup', filename=backup.filename) }}" method="post" data-busy="off"><button class="button button--quiet" type="submit">Herunterladen</button></form></div></li>{% endfor %}</ul>{% endmacro %}
+{{ backup_rows(backups[:3]) }}
+{% if backups|length > 3 %}<details class="more-info"><summary>{{ backups|length - 3 }} ältere anzeigen</summary>{{ backup_rows(backups[3:]) }}</details>{% endif %}
+{% endif %}
+{% call more_info() %}<p>Die Sicherung ist eine einheitliche Kopie der Datenbank mit den Dateien der App und dem Personaldossier-Ausgang. Eine Prüfliste in der ZIP-Datei hält fest, welche Dateien dazugehören.</p>{% endcall %}
+</section>
 
-  <section class="content-card"><h2>Server und Zugriffsadresse</h2>
-  <dl><dt>Rechnername des Servers</dt><dd><code>{{ server_hostname }}</code></dd>
-  <dt>Bind-Adresse / Port</dt><dd>{{ server_bind_host }} / {{ server_bind_port or 'Nicht vom Starter gemeldet' }}</dd>
-  <dt>Konfigurierter Link für HR-Administrationen</dt><dd>{% if public_base_url %}<a href="{{ public_base_url }}">{{ public_base_url }}</a>{% else %}Noch nicht hinterlegt{% endif %}</dd></dl>
-  {% if hostname_url %}<p>Vorschlag anhand des Rechnernamens (Erreichbarkeit nicht geprüft): <code>{{ hostname_url }}</code></p>{% endif %}
-  <p>Den vereinbarten Link unter <a href="{{ url_for('main.setup_guide', _anchor='ordner') }}">Einrichtung → Ordner und Adresse</a> als «Adresse der App» eintragen. Vor dem Verteilen auf einem anderen HR-PC testen. Ein vollständiger DNS-Name oder ein von der IT gepflegter Alias ist vorzuziehen.</p>
-  <p>Der Link ändert weder die Serverbindung noch DNS oder Firewall. Bei Bindung an 127.0.0.1 ist nur lokaler Zugriff möglich; bei Bindung an eine einzelne IP muss auch diese nach einem IP-Wechsel angepasst werden.</p>
-  </section>
-  <section class="split-layout">
-    <div class="content-card"><p class="kicker">Datensicherung</p><h2>Prozessdaten sichern</h2><p>Erstellt eine konsistente Datenbankkopie zusammen mit Prozessdateien und Dossier-Übergabe. Word-Vorlagen und Einrichtung sind nicht enthalten und müssen zusätzlich gesichert werden. Das ZIP enthält ein SHA-256-Manifest und ist gleichwertig wie die Originaldaten zu schützen.</p><form action="{{ url_for('main.create_backup') }}" method="post" data-busy="off"><button class="button button--primary" type="submit">Backup erstellen und herunterladen</button></form></div>
-    <aside class="info-box"><h2>Restore-Schutz</h2><p>Vor jeder Wiederherstellung entsteht automatisch ein Sicherheitsbackup des aktuellen Zustands. Danach werden Archivpfade, Prüfsummen und Datenbankintegrität geprüft.</p></aside>
-  </section>
+<section class="block" id="konten"><h2>Benutzerkonten</h2>
+<p>Konten anlegen und vergessene Passwörter zurücksetzen.</p>
+<p><a href="{{ url_for('auth.users') }}">Benutzerkonten verwalten</a></p>
+</section>
 
-  <section class="content-section" aria-labelledby="backups-title"><div class="section-heading"><div><p class="kicker">Lokale Sicherungen</p><h2 id="backups-title">Verfügbare Backups</h2></div><span class="section-count">{{ backups|length }}</span></div>{% if backups %}<div class="table-wrap"><table><thead><tr><th>Datei</th><th>Zeitpunkt</th><th>Grösse</th><th></th></tr></thead><tbody>{% for backup in backups %}<tr><td><strong>{{ backup.filename }}</strong></td><td>{{ backup.modified_at|zeitpunkt }}</td><td>{{ (backup.size / 1024 / 1024)|round(1) }} MB</td><td><form action="{{ url_for('main.download_backup', filename=backup.filename) }}" method="post" data-busy="off"><button class="button button--small" type="submit">Herunterladen</button></form></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state">Noch kein lokales Backup vorhanden.</div>{% endif %}</section>
+{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Daten aus einer Sicherung wiederherstellen', open=(failed|length > 0)) %}
+  {% call action('Aus einer Sicherung wiederherstellen', 'Ersetzt alle heutigen Daten durch den Stand der Sicherung.', 'wiederherstellen', open=(failed|length > 0)) %}
+  {% call important() %}Alle heutigen Daten und Dateien der App werden durch den Stand der Sicherung ersetzt. Vorher entsteht von selbst eine Sicherung des heutigen Stands. Danach meldest du dich neu an.{% endcall %}
+  <form action="{{ url_for('main.restore_backup') }}" method="post" enctype="multipart/form-data" data-busy="Die Sicherung wird geprüft und wiederhergestellt. Das kann einige Minuten dauern.">
+    <label for="backup-file">Sicherung (ZIP-Datei der App) {{ mark() }}</label><input id="backup-file" name="backup_file" type="file" accept=".zip,application/zip" required>
+    <label for="restore-confirmation">Zur Bestätigung WIEDERHERSTELLEN eingeben {{ mark() }}</label><input id="restore-confirmation" name="confirmation" autocomplete="off" required>
+    <p><button class="button button--danger" type="submit">Wiederherstellen</button></p>
+  </form>
+  {% endcall %}
+{% endcall %}
 
-  <details class="legacy-box"><summary>System aus einem Backup wiederherstellen</summary><div class="info-box"><p><strong>Achtung:</strong> Der aktuelle Datenbank- und Dateistand wird durch den Stand im Backup ersetzt. Verwende ausschliesslich ein geprüftes MD-Backup.</p></div><form action="{{ url_for('main.restore_backup') }}" method="post" enctype="multipart/form-data"><label for="backup-file">MD-Backup</label><input id="backup-file" name="backup_file" type="file" accept=".zip,application/zip" required><label for="restore-confirmation">Zur Bestätigung WIEDERHERSTELLEN eingeben</label><input id="restore-confirmation" name="confirmation" autocomplete="off" required><button class="button" type="submit">Geprüften Restore starten</button></form></details>
-
-  <section class="content-section" aria-labelledby="audit-title"><div class="section-heading"><div><p class="kicker">Revisionsfähigkeit</p><h2 id="audit-title">Audit-Protokoll</h2></div><span class="section-count">Letzte {{ audit_entries|length }}</span></div>{% if audit_entries %}<div class="table-wrap"><table><thead><tr><th>Zeitpunkt</th><th>Aktion</th><th>Benutzerkonto</th><th>Objekt</th><th>Details</th></tr></thead><tbody>{% for entry in audit_entries %}<tr><td>{{ entry.created_at|zeitpunkt }}</td><td><strong>{{ entry.action }}</strong></td><td>{{ entry.user_email }}</td><td>{{ entry.object_type or '–' }}{% if entry.object_id %}<br><code>{{ entry.object_id }}</code>{% endif %}</td><td>{% if entry.details %}<code>{{ entry.details|tojson }}</code>{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state">Noch keine Audit-Einträge vorhanden.</div>{% endif %}</section>
+{% call fold('Verlauf und Details', 'verlauf', 'Protokoll der Aktionen, Server und Adresse, Einrichtung') %}
+  <h3>Server und Adresse der App</h3>
+  <dl class="key-facts"><div><dt>Name des Server-PCs</dt><dd><code>{{ server_hostname }}</code></dd></div><div><dt>Gebunden an / Port</dt><dd>{{ server_bind_host }} / {{ server_bind_port or 'Nicht vom Starter gemeldet' }}</dd></div><div><dt>Adresse der App</dt><dd>{% if public_base_url %}<a href="{{ public_base_url }}">{{ public_base_url }}</a>{% else %}Noch nicht hinterlegt{% endif %}</dd></div></dl>
+  {% if hostname_url %}<p class="detail-text">Vorschlag anhand des Rechnernamens (Erreichbarkeit nicht geprüft): <code>{{ hostname_url }}</code></p>{% endif %}
+  <p>Die Adresse trägst du unter <a href="{{ url_for('main.setup_guide', _anchor='ordner') }}">Einrichtung → Ordner und Adresse</a> ein. Vor dem Verteilen auf einem anderen HR-PC testen.</p>
+  {% call more_info() %}<p>Ein vollständiger DNS-Name oder ein von der IT gepflegter Alias ist vorzuziehen. Die Adresse ändert weder die Serverbindung noch DNS oder Firewall. Bei Bindung an 127.0.0.1 ist nur lokaler Zugriff möglich; bei Bindung an eine einzelne IP muss auch diese nach einem IP-Wechsel angepasst werden.</p>{% endcall %}
+  {% include '_configuration_status.html' %}
+  <h3 id="audit-title">Protokoll · letzte {{ audit_entries|length }} Aktionen</h3>
+  {% if audit_entries %}<div class="table-wrap"><table><thead><tr><th>Zeitpunkt</th><th>Aktion</th><th>Benutzerkonto</th><th>Objekt</th><th>Details</th></tr></thead><tbody>{% for entry in audit_entries %}<tr><td>{{ entry.created_at|zeitpunkt }}</td><td><strong>{{ entry.action }}</strong></td><td>{{ entry.user_email }}</td><td>{{ entry.object_type or '–' }}{% if entry.object_id %}<br><code>{{ entry.object_id }}</code>{% endif %}</td><td>{% if entry.details %}<code>{{ entry.details|tojson }}</code>{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p>Noch keine Einträge.</p>{% endif %}
+{% endcall %}
 {% endblock %}

@@ -161,7 +161,7 @@ class PartTest(TodayHelpers, unittest.TestCase):
         text = f'reminders:{self.cycle_id}'
         plan = reminder_batches.plan(self.db, self.cycle_id)
         self.assertEqual((ready[text], plan['messages'], plan['documents']), (3, 3, 15))
-        self.assertIn('<strong>3 Führungskräfte, 15 Unterlagen</strong>',
+        self.assertIn('Erinnerungen an 3 Führungskräfte, 15 Unterlagen</h3>',
                       self.client.get(self.href('ready', text)).get_data(as_text=True))
         html = self.today_page()
         self.assertIn('Nichts zu entscheiden.', html)

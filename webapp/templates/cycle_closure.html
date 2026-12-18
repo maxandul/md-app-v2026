@@ -1,3 +1,20 @@
-{% extends 'base.html' %}{% block title %}Abschluss prüfen · MD{% endblock %}{% block content %}<section class="page-head"><h1>Abschluss {{ cycle.review_year }}/{{ cycle.outlook_year }} prüfen</h1><p>Der Abschluss beendet die automatische SAP-Synchronisierung dieses Durchlaufs. Er löscht nichts und bestätigt keine externe Verarbeitung.</p></section>
-<table><thead><tr><th>Prüfpunkt</th><th>Offen</th></tr></thead><tbody>{% for label,count in summary.items() %}<tr><td>{{ label }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody></table><p><a href="{{ url_for('main.worklist',cycle_id=cycle.id) }}">Offene Aufgaben bearbeiten</a></p>
-{% if cycle.status!='abgeschlossen' %}<form action="{{ url_for('main.cycle_closure',cycle_id=cycle.id) }}" method="post"><label><input type="checkbox" name="external_checked" value="yes" required> Ich habe Ablage im Personaldossier und SAP-Verarbeitung geprüft.</label><label>Begründung für verbleibende Aufgaben<textarea name="closure_reason" rows="4"></textarea></label><label>Verantwortliche Person für Restfälle<input name="closure_owner" {% if summary.values()|sum %}required{% endif %}></label><button class="button button--primary">Durchlauf dokumentiert abschliessen</button></form>{% else %}<p>Der Durchlauf ist abgeschlossen.</p>{% endif %}{% endblock %}
+{% extends 'base.html' %}{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, mark %}
+{% block title %}Abschluss prüfen · MD{% endblock %}{% block content %}
+{% set remaining = summary.values()|sum %}
+<section class="page-top">
+  <div class="page-title"><h1>Abschluss {{ cycle.review_year }}/{{ cycle.outlook_year }} prüfen</h1>{{ state_tag('Abgeschlossen','done') if cycle.status=='abgeschlossen' else state_tag('Noch nicht abgeschlossen','open') }}</div>
+  {{ key_facts([('Offene Punkte', remaining|string)]) }}
+  <p>Der Abschluss beendet die automatische Übernahme der Stammdaten aus SAP in diesen Durchlauf. Er löscht nichts und bestätigt keine Verarbeitung ausserhalb dieser App.</p>
+</section>
+{% if cycle.status!='abgeschlossen' %}
+{% call todo() %}<div class="todo__item"><h3>Abschluss dokumentieren</h3>
+<form action="{{ url_for('main.cycle_closure',cycle_id=cycle.id) }}" method="post">
+<label>Begründung für verbleibende Aufgaben {{ mark(false) }}<textarea name="closure_reason" rows="3"></textarea></label>
+<label>Verantwortliche Person für Restfälle {{ mark(remaining>0) }}<input name="closure_owner" {% if remaining %}required{% endif %}></label>
+<label><input type="checkbox" name="external_checked" value="yes" required> Ich habe Ablage im Personaldossier und SAP-Verarbeitung geprüft.</label>
+<button class="button button--primary">Durchlauf dokumentiert abschliessen</button></form></div>{% endcall %}
+{% else %}{{ nothing_to_do('Der Durchlauf ist abgeschlossen. Restfälle bleiben bearbeitbar.') }}{% endif %}
+<section class="block"><h2>Aktuell zu prüfen</h2>
+<div class="table-wrap"><table><thead><tr><th>Prüfpunkt</th><th>Offen</th></tr></thead><tbody>{% for label,count in summary.items() %}<tr><td>{{ label }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody></table></div>
+<p><a href="{{ url_for('main.worklist',cycle_id=cycle.id) }}">Offene Aufgaben bearbeiten</a></p></section>
+{% endblock %}

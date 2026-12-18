@@ -117,10 +117,24 @@ def index(cycle_id):
              'unclear': runs.unclear(db, cycle_id), 'unclear_text': runs.UNCLEAR_TEXT,
              'drafts': runs.drafts(db, cycle_id), 'confirm': None,
              'sap_import_id': db.execute('SELECT sap_import_id FROM cycles WHERE id=?', (cycle_id,)).fetchone()[0],
-             'word_templates': word_template_status(_paths())}
+             'word_templates': word_template_status(_paths()), 'sent': _sent(db, cycle_id)}
     if state['available'] and not running:
         state['confirm'] = _confirmation(db, cycle_id)
     return render_template('shipping/run.html', active_nav='dispatch', **state)
+
+
+def _sent(db, cycle_id) -> list[dict]:
+    """Regular mails of the cycle confirmed as sent, newest first, for the folded part «Bereits versandt»."""
+    if not runs.available(db):
+        return []
+    return [dict(row) for row in db.execute(f'''SELECT p.id,p.manager_pn,d.updated_at,
+            json_array_length(p.manifest_json,'$.documents') AS documents,
+            COALESCE(NULLIF(TRIM(COALESCE(e.first_name,'')||' '||COALESCE(e.last_name,'')),''),'Führungskraft ohne Namen')
+                AS manager_name
+        FROM word_dispatch_packages p JOIN word_mail_deliveries d ON d.package_id=p.id
+        LEFT JOIN employees e ON e.pn=p.manager_pn
+        WHERE p.cycle_id=? AND d.status='sent_confirmed' AND {runs.REGULAR}
+        ORDER BY d.updated_at DESC,p.id DESC''', (cycle_id,))]
 
 
 def _confirmation(db, cycle_id) -> dict:

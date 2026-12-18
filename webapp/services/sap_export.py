@@ -289,7 +289,7 @@ def collect_sap_upload_rows(connection, cycle_id, *, _case_id=None):
     decisions = inspect_sap_upload(connection,cycle_id)
     rows = [r['export_row'] for r in decisions if r['state']=='ready' and (_case_id is None or r['case_id']==_case_id)]
     if not rows:
-        raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
+        raise ValueError('Es gibt keine neuen Rückblicke für SAP, die noch in keiner SAP-Datei stehen.')
     return rows
 
 
@@ -382,7 +382,7 @@ def _create_sap_upload_batch(
     if rows is None:
         rows = collect_sap_upload_rows(connection, cycle_id)
     if not rows:
-        raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
+        raise ValueError('Es gibt keine neuen Rückblicke für SAP, die noch in keiner SAP-Datei stehen.')
     try:
         write_sap_upload(rows, template_path, output_path)
         file_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
@@ -488,7 +488,7 @@ def create_sap_upload_batch(connection, *, expected_fingerprint=None, request_ke
             raise ValueError('Der Inhalt der SAP-Datei hat sich inzwischen geändert. Bitte den neuen Stand unten bestätigen.')
         ready = [d for d in decisions if d['state']=='ready']
         if not ready:
-            raise ValueError('Es gibt keine neuen, noch nicht exportierten SAP-relevanten Rückblicke.')
+            raise ValueError('Es gibt keine neuen Rückblicke für SAP, die noch in keiner SAP-Datei stehen.')
         if any(d['correction'] for d in ready) and not corrections_checked:
             raise ValueError('Bitte die erneute Übermittlung der Korrekturen ausdrücklich bestätigen.')
         return _create_sap_upload_batch(connection,request_key=request_key,rows=[d['export_row'] for d in ready],**values)

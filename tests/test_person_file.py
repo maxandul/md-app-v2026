@@ -36,8 +36,14 @@ class PersonFileTest(unittest.TestCase):
         return self.db.execute('SELECT employee_pn FROM dialog_cases WHERE case_id=?', (self.case_id,)).fetchone()[0]
 
     def section(self, html, anchor):
-        start = html.index(f'<h2 id="{anchor}">')
-        return html[start:html.index('</section>', start)]
+        """An open block (``<h2 id>`` up to its end) or a folded part («Weitere Aktionen», «Verlauf und Details»)."""
+        marker = f'<h2 id="{anchor}">'
+        if marker in html:
+            start = html.index(marker)
+            return html[start:html.index('</section>', start)]
+        start = html.index(f'<details class="fold" id="{anchor}"')
+        end = html.find('<details class="fold"', start + 1)
+        return html[start:end if end > 0 else html.index('</main>', start)]
 
     def user(self, email='hr-konto@example.invalid'):
         with self.db:
@@ -51,29 +57,38 @@ class PersonFileTest(unittest.TestCase):
         html = self.page(f'/mitarbeitende/{pn}')
         name = self.db.execute('SELECT first_name||" "||last_name FROM persons WHERE person_number=?', (pn,)).fetchone()[0]
         self.assertIn(f'<h1>{name}</h1>', html)
-        self.assertIn(f'Personalnummer {pn}', html)
-        self.assertIn('vorgesetzt: <a href="/mitarbeitende/111116">', html)
+        top = html[html.index('<section class="page-top">'):html.index('id="zu-tun"')]
+        self.assertIn('<span class="state-tag state-tag--done">Aktiv</span>', top)
+        self.assertIn(f'<dt>Personalnummer</dt><dd>{pn}</dd>', top)
+        self.assertIn('<dt>Vorgesetzt</dt><dd><a href="/mitarbeitende/111116">', top)
         self.assertNotIn('id="team"', html)
         self.assertNotIn('id="eingaenge"', html)
+        # Both parts wait for the manager: nothing to do for HR, one line with what is awaited.
+        self.assertIn('<strong>Nichts zu tun.</strong> <span>Gewartet wird auf 2 offene Rückblicke und Ausblicke', html)
+        self.assertNotIn('class="todo" id="zu-tun"', html)
         parts = self.section(html, 'rueckblicke')
-        self.assertIn('<th>Jahr</th><th>Rückblick oder Ausblick</th><th>Zeitraum</th><th>Zuständig</th><th>Stand</th><th>Frist</th>', parts)
+        self.assertIn('<th>Rückblick oder Ausblick</th><th>Zuständig</th><th>Stand</th><th>Aktion</th>', parts)
         self.assertEqual(parts.count('>Öffnen</a>'), 2)
         self.assertNotIn('>Dokumente</a>', parts)  # nothing has come in yet
-        self.assertRegex(parts, r'(?s)<td>2026</td><td>Ausblick</td>.*<td>2025</td><td>Rückblick</td>')  # newest first
-        self.assertRegex(parts, r'<td>\d\d\.\d\d\.\d{4} – \d\d\.\d\d\.\d{4}</td>')
-        self.assertIn('Weitere Aktionen:', parts)
-        self.assertLessEqual(parts[parts.index('Weitere Aktionen:'):].count('<a '), 3)
+        self.assertNotIn('erledigte anzeigen', parts)
+        self.assertRegex(parts, r'(?s)<strong>Ausblick 2026</strong>.*<strong>Rückblick 2025</strong>')  # newest first
+        self.assertRegex(parts, r'<span class="detail-text">\d\d\.\d\d\.\d{4} – \d\d\.\d\d\.\d{4}</span>')
+        self.assertNotIn('Unterlagen neu erstellen', parts)  # a rare action, folded
+        actions = self.section(html, 'weitere-aktionen')
+        self.assertEqual(actions.count('>Unterlagen neu erstellen</a>'), 2)
+        self.assertLessEqual(actions.count('<a '), 4)
         for removed in ('Gesprächsteil', 'Formular-OE', 'Gesprächsauftrag', 'ß'):
             self.assertNotIn(removed, html.split('<main', 1)[1])
         history = self.section(html, 'verlauf')
+        self.assertNotIn(' open>', history[:history.index('</summary>')])  # folded until asked for
         self.assertIn(f'href="/mitarbeitende/{pn}?verlauf=1#verlauf">Verlauf anzeigen</a>', history)
-        self.assertNotIn('<li>', history)
+        self.assertNotIn('· ', ''.join(re.findall(r'<li>[^<]*', history)))  # no history entries yet
 
     def test_row_links_lead_back_to_the_file(self):
         pn = self.person()
         html = self.page(f'/mitarbeitende/{pn}', state='all', back='/mitarbeitende?q=Nachname')
         self.assertIn('href="/mitarbeitende?q=Nachname">Zurück</a>', html)
-        links = [href for text, href in anchors(self.section(html, 'rueckblicke'))
+        links = [href for text, href in anchors(self.section(html, 'rueckblicke') + self.section(html, 'weitere-aktionen'))
                  if text in ('Öffnen', 'Rückblick Probezeit erfassen', 'Zusätzliches Gespräch erfassen',
                              'Probezeit-Unterlagen auf Anfrage', 'Unterlagen neu erstellen')]
         self.assertGreaterEqual(len(links), 4)
@@ -122,7 +137,13 @@ class PersonFileTest(unittest.TestCase):
         self.assertEqual(intake_views.returns(self.db, person=prefix, state='all')['total'], 0)
         self.assertEqual([r['id'] for r in intake_views.returns(self.db, person=pn, state='all')['rows']], [doc])
         self.assertNotIn('id="eingaenge"', self.page(f'/mitarbeitende/{prefix}'))
-        returns = self.section(self.page(f'/mitarbeitende/{pn}'), 'eingaenge')
+        html = self.page(f'/mitarbeitende/{pn}')
+        # The open return is the task of the file; the list of returns is folded under «Verlauf und Details».
+        todo = html[html.index('class="todo" id="zu-tun"'):html.index('id="rueckblicke"')]
+        self.assertIn('Rückblick vom ', todo)
+        self.assertIn(f'href="/arbeit/ruecklaeufe/{doc}?back=/mitarbeitende/{pn}">Eingang öffnen</a>', todo)
+        details = self.section(html, 'verlauf')
+        returns = details[details.index('<h3 id="eingaenge">'):]
         self.assertIn('<th>Datum</th><th>Art</th><th>Stand</th>', returns)
         self.assertRegex(returns, r'<td>\d\d\.\d\d\.\d{4}</td><td>Rückblick</td><td>[^<]+</td>')
         self.assertIn(f'href="/arbeit/ruecklaeufe/{doc}?back=/mitarbeitende/{pn}">Öffnen</a>', returns)
@@ -243,13 +264,13 @@ class PersonFileVolumeTest(unittest.TestCase):
         html = response.get_data(as_text=True)
         self.assertEqual(len(re.findall(r'<li>\d\d\.\d\d\.\d{4} · ', self_section(html))), 50)
         self.assertIn('>Ältere</a>', html)
-        self.assertEqual(len(re.findall(r'<td>\d{4}</td><td>(?:Rückblick|Ausblick)</td>', html)), 22)  # eleven years, two parts each, on one page of 25
+        self.assertEqual(len(re.findall(r'<td><strong>(?:Rückblick|Ausblick) \d{4}</strong>', html)), 22)  # eleven years, two parts each, on one page of 25
         print(f'\nFile of a person with ten years of history (20\'000 foreign entries): {seconds:.2f}s')
         self.assertLess(seconds, 2)
 
 
 def self_section(html):
-    return html[html.index('<h2 id="verlauf">'):]
+    return html[html.index('<details class="fold" id="verlauf"'):]
 
 
 if __name__ == '__main__':

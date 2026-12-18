@@ -1,17 +1,17 @@
 {% extends "base.html" %}
+{% from '_bausteine.html' import mark, more_info %}
 {% block title %}Anmelden · MD-Verwaltung{% endblock %}
 {% block content %}
 <section class="auth-card">
-  <p class="kicker">Geschützter HR-Bereich</p>
   <h1>Anmelden</h1>
-  <p>Bitte mit dem persönlichen HR-Konto anmelden.</p>
-  <p>Passwort vergessen? Deine HR-Systemadministration kann ein temporäres Passwort vergeben. Falls der Server nicht erreichbar ist, die betreuende Systemadministration kontaktieren.</p>
+  <p>Melde dich mit deinem persönlichen HR-Konto an.</p>
   <form method="post">
-    <label for="email">Geschäftliche E-Mail-Adresse</label>
-    <input id="email" name="email" type="email" autocomplete="username" required autofocus>
-    <label for="password">Passwort</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
-    <button class="button button--primary" type="submit">Anmelden</button>
+    <label for="email">Geschäftliche E-Mail-Adresse {{ mark() }}</label>
+    <input id="email" name="email" type="email" value="{{ request.form.get('email', '') }}" autocomplete="username" required{% if not request.form %} autofocus{% endif %}>
+    <label for="password">Passwort {{ mark() }}</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required{% if request.form %} autofocus{% endif %}>
+    <p><button class="button button--primary" type="submit">Anmelden</button></p>
   </form>
+  {% call more_info('Passwort vergessen?') %}<p>Das Administrationskonto vergibt dir ein temporäres Passwort. Ist die App nicht erreichbar, wende dich an die Systemadministration.</p>{% endcall %}
 </section>
 {% endblock %}

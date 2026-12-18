@@ -1,18 +1,18 @@
 {% extends "base.html" %}
+{% from '_bausteine.html' import mark %}
 {% block title %}Ersteinrichtung · MD-Verwaltung{% endblock %}
 {% block content %}
 <section class="auth-card">
-  <p class="kicker">Einmalige Ersteinrichtung</p>
   <h1>Erstes Administrationskonto</h1>
-  <p>Diese Seite wird nach dem Anlegen des ersten Kontos dauerhaft gesperrt.</p>
+  <p>Lege das Konto an, mit dem du die App einrichtest. Danach ist diese Seite gesperrt; weitere Konten legst du unter «Administration» an.</p>
   <form method="post">
-    <label for="email">Geschäftliche E-Mail-Adresse</label>
+    <label for="email">Geschäftliche E-Mail-Adresse {{ mark() }}</label>
     <input id="email" name="email" type="email" autocomplete="username" required autofocus>
-    <label for="password">Passwort (mindestens 12 Zeichen)</label>
+    <label for="password">Passwort (mindestens 12 Zeichen) {{ mark() }}</label>
     <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required>
-    <label for="confirmation">Passwort wiederholen</label>
+    <label for="confirmation">Passwort wiederholen {{ mark() }}</label>
     <input id="confirmation" name="confirmation" type="password" autocomplete="new-password" minlength="12" required>
-    <button class="button button--primary" type="submit">Konto erstellen</button>
+    <p><button class="button button--primary" type="submit">Konto erstellen</button></p>
   </form>
 </section>
 {% endblock %}

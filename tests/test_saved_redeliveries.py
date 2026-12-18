@@ -87,7 +87,7 @@ class SavedRedeliveriesTest(unittest.TestCase):
         id=self.sent_person(['review'])
         case=person.person(self.db,self.case_id,self.cycle_id)
         person.prepare_groups(self.db,case=case,kinds=['review'],template_paths=self.paths,output_dir=self.root/'later')
-        self.assertIn('spätere Ausgabe',' '.join(self.plan('person',id)['issues']))
+        self.assertIn('spätere Unterlagen',' '.join(self.plan('person',id)['issues']))
 
     def test_late_return_blocks_both_preparation_and_prepared_person_outlook(self):
         id=self.sent_person(['review']);new=self.prepare('person',id)

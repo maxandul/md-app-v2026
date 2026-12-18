@@ -1,4 +1,3 @@
 {% if not word_templates.ready %}
-<details class="info-box" open><summary>Word-Vorlagen einrichten</summary>
-<p>Es fehlen: {{ word_templates.missing|join(', ') }}. Das Administrationskonto lädt sie unter <a href="{{ url_for('main.setup_guide', _anchor='vorlagen') }}">Einrichtung → Vorlagen</a> hoch.</p></details>
+<div class="important" id="word-vorlagen"><strong class="important__label">Word-Vorlagen einrichten:</strong> Es fehlen {{ word_templates.missing|join(', ') }}. Ohne sie wird nichts versendet. Das Administrationskonto lädt sie unter <a href="{{ url_for('main.setup_guide', _anchor='vorlagen') }}">Einrichtung → Vorlagen</a> hoch.</div>
 {% endif %}

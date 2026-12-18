@@ -726,10 +726,19 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
     «Dokument» oder «Unterlagen» je nach Sinn (Tabelle 3.2, Begriffswächter).
   - Erledigtes: Im Postfach stehen verarbeitete Mails ohne Entscheid eingeklappt; die HR-Klärungen
     zeigen nur offene Anliegen, Erledigtes eingeklappt.
-- [ ] Seitenregeln auf die übrigen Seiten anwenden (Durchlauf, Eingänge, Personen, Auswertung und
-  Export, Einrichtung). Dabei weitere doppeldeutige Wörter klären: «Scan» (Durchgang durchs Postfach
-  und Papierscan), «SAP-Daten»/«SAP-Abgleich» neben «Stammdaten-Abgleich», «Personaldossier-Ausgang»
-  neben «Ablage im Personaldossier», «Stapel» bei Erinnerungen.
+- [x] Seitenregeln auf alle übrigen Seiten angewendet (Heute, Durchlauf, Stammdaten-Abgleich,
+  Gesprächsübersicht, Versand, Erinnern, Vorjahresziele, Eingänge mit «Alle Angaben» und Postfach,
+  Akte und Personenliste, Auswertung und Export, SAP-Datei, Abschluss, Feedbacks, Einrichtung,
+  Administration, Hilfe, Anmeldung, Übungsseiten). Jede Seite beginnt mit Titel und Stand, nennt
+  unter «Zu tun» höchstens das, was HR jetzt entscheidet, und klappt Erledigtes, weitere Aktionen
+  und den Verlauf ein. Die Hilfe ist nach Aufgaben geordnet (je Aufgabe ein Satz und die Schritte).
+  - Vereinheitlichte Wörter: «Stammdaten-Abgleich» und «Stammdaten aus SAP» statt «SAP-Abgleich» und
+    «SAP-Daten»; «Postfach jetzt lesen» und «Durchgang» statt «Scan» fürs Postfach («Scan» bleibt
+    dem eingescannten Papier vorbehalten); «Erinnerungen an N Führungskräfte» und «Versand der
+    Nachforderungen» statt «Stapel»; «Unterlagen Nr. N» statt «Ausgabe»; Kontaktstatus «Erledigt»
+    statt «Abgeschlossen». Der Begriffswächter kennt «SAP-Abgleich», «Stapel» und «Postfachscan».
+  - Bewusst geblieben: «Personaldossier-Ausgang» heisst der Ordner, in den die App Kopien legt;
+    «Ablage im Personaldossier» heisst der Vorgang. Die Hilfe erklärt den Unterschied.
 - [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
 - [ ] Die häufigsten Hürden beheben, Test wiederholen.
 

@@ -92,7 +92,7 @@ Testperson daran hängen, ist auch das ein Befund:
 1. Durchlauf → Stammdaten-Abgleich → Stammdaten-Datei aus SAP hochladen → die drei Entscheide übernehmen → im
    Durchlauf die neue Person aufnehmen.
 2. Durchlauf → Versand → «Jetzt senden».
-3. Eingänge → Postfach → «Outlook-Postfach jetzt prüfen» → Dokumente prüfen → «Ja, ist Alex Huber»
+3. Eingänge → Postfach → «Postfach jetzt lesen» → Dokumente prüfen → «Ja, ist Alex Huber»
    → «Den geklärten Rücklauf übernehmen».
 4. Eingänge → «1 Nachforderung an 1 Führungskraft vorbereiten» → «Jetzt senden».
 5. Durchlauf → «Führungskräfte erinnern» → «Jetzt senden».

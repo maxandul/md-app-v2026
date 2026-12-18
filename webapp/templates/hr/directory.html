@@ -1,15 +1,16 @@
-{% extends 'base.html' %}{% from 'hr/_person.html' import person %}
+{% extends 'base.html' %}
 {% block title %}Personen · MD{% endblock %}{% block content %}
-<section class="page-head"><h1>Personen</h1></section>
-<form method="get" action="{{ url_for('hr.people') }}" class="content-card form-grid form-grid--three">
-<label>Name oder Personalnummer<input name="q" value="{{ filters.q }}"></label>
-<label>Ansicht<select name="state">{% for value,label in [('open','Offene'),('all','Alle')] %}<option value="{{ value }}"{% if filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-<label>OE<input name="org_unit" value="{{ filters.org_unit }}" placeholder="Alle"></label>
-<label><input type="checkbox" name="role" value="manager"{% if filters.role=='manager' %} checked{% endif %}> Nur Führungskräfte</label>
-<button class="button">Anzeigen</button>
+<section class="page-head page-head--compact"><h1>Personen</h1><p class="lead">Jede Person mit ihren offenen Rückblicken und Ausblicken; bei Führungskräften auch die ihres Teams.</p></section>
+<form method="get" action="{{ url_for('hr.people') }}" class="content-card compact-filter" role="search">
+<div class="compact-filter__wide"><label for="p-q">Name oder Personalnummer</label><input id="p-q" name="q" value="{{ filters.q }}"></div>
+<div><label for="p-state">Ansicht</label><select id="p-state" name="state">{% for value,label in [('open','Mit Offenem'),('all','Alle')] %}<option value="{{ value }}"{% if filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="p-org">OE</label><input id="p-org" name="org_unit" value="{{ filters.org_unit }}" placeholder="Alle"></div>
+<div><label><input type="checkbox" name="role" value="manager"{% if filters.role=='manager' %} checked{% endif %}> Nur Führungskräfte</label></div>
+<button class="button button--small">Anzeigen</button>
 </form>
 {% include 'hr/_pager.html' %}
 <div class="table-wrap"><table><thead><tr><th>Person</th><th>Offene Rückblicke und Ausblicke</th><th>Team</th></tr></thead><tbody>
-{% for row in rows %}<tr><td><a href="{{ url_for('hr.person',pn=row.person_number,back=request.full_path) }}">{{ row.first_name }} {{ row.last_name }}</a>{{ person(row,show_name=false) }}</td><td>{{ row.open_parts }}</td>
-<td>{% if row.leads %}<a href="{{ url_for('hr.person',pn=row.person_number,back=request.full_path,_anchor='team') }}">{{ row.team_open }} offen</a>{% endif %}</td></tr>{% else %}<tr><td colspan="3">Keine Person gefunden.</td></tr>{% endfor %}
+{% for row in rows %}<tr><td><a href="{{ url_for('hr.person',pn=row.person_number,back=request.full_path) }}">{{ row.first_name }} {{ row.last_name }}</a>
+<br><span class="detail-text">{% for context in row.current_contexts|unique(attribute='id') %}{% if not loop.first %}; {% endif %}{{ context.org_unit or 'OE offen' }}{% if context.position %} · {{ context.position }}{% endif %}{% else %}Keine aktuelle Anstellung{% endfor %}</span></td><td>{{ row.open_parts }}</td>
+<td>{% if row.leads %}<a href="{{ url_for('hr.person',pn=row.person_number,back=request.full_path,_anchor='team') }}">{{ row.team_open }} offen</a>{% endif %}</td></tr>{% else %}<tr><td colspan="3">Keine Person gefunden.{% if filters.state=='open' %} <a href="{{ filter_url(state='all') }}">Auch Personen ohne Offenes zeigen</a>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% endblock %}

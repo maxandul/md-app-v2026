@@ -1,113 +1,193 @@
 {% extends "base.html" %}{% from "hr/_person.html" import person %}
-{% block title %}Word-PDF prüfen · MD-Verwaltung{% endblock %}
-{% block content %}
-<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Rückläufe</a><span aria-hidden="true">/</span><span>PDF-Prüfung</span></nav>
-<section class="page-head"><div><p class="kicker">Word-PDF</p><h1>{{ item.original_filename }}</h1><p class="lead">Original-PDF und erkannte Angaben vergleichen. Ältere Vorlagen können hier ergänzt und eindeutig zugeordnet werden.</p></div></section>
-<p><a class="button" href="{{ url_for('main.word_pdf_original', import_id=item.id) }}" target="_blank" rel="noopener">Original-PDF öffnen</a> <a href="{{ url_for('main.returns_overview') }}">Alle Rückläufe</a></p>
-{% if goal_back %}<p><a class="button button--secondary" href="{{ goal_back }}">{{ 'Zurück zu den ausgewählten Rückblicken' if goal_back.startswith('/arbeit/ziele') else 'Zurück zur aufrufenden Auswahl' }}</a></p>{% endif %}
-{% if item.status=='pending' %}
-<section class="content-card" aria-labelledby="pdf-classification-title">
-{% if pdf_state.not_md %}
-<h2 id="pdf-classification-title">Als kein MD-Dokument ausgeschlossen</h2>
-<p>Dieser Eingang wird bei der MD-Verarbeitung und bei der Erstellung von Rückblicken nicht mehr berücksichtigt. Das Original bleibt erhalten. {{ pdf_state.reason }}</p>
-<form method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><input type="hidden" name="back" value="{{ goal_back }}"><button class="button button--secondary" name="action" value="reopen">Ausschluss aufheben und erneut prüfen</button></form>
-{% else %}
-<h2 id="pdf-classification-title">Gehört dieses PDF zum Mitarbeitenden-Dialog?</h2>
-<p>Wenn das Original keinen MD-Bezug hat, schliesse es hier aus. Dafür musst du keine Personendaten oder MD-Felder ausfüllen. Der Eingang blockiert danach keine Rückblicke mehr; das Original bleibt erhalten.</p>
-<form method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><input type="hidden" name="back" value="{{ goal_back }}"><button class="button button--secondary" name="action" value="not_md">Kein MD-Dokument – ausschliessen</button></form>
-{% endif %}
-</section>
-{% endif %}
-{% if not pdf_state.not_md %}
-{% if parsed.get('data',{}).get('document_kind')=='outlook' and not pdf_state.dismissed %}<form method="post" action="{{ url_for('goal_work.from_pdf',import_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ session.goal_csrf }}"><button class="button button--secondary">Diesen Ausblick als Vorjahresziele bearbeiten</button><p>Das gesicherte Original bleibt erhalten. Eine bereits erfolgte Ablage im Personaldossier wird nicht wiederholt.</p></form>{% endif %}
-{% if return_review_enabled and return_document_id %}<p><a class="button button--primary" href="{{ url_for('return_work.detail',document_id=return_document_id) }}">Nachweis und Ablage im Personaldossier bearbeiten</a></p>{% endif %}
-{% if item.status != 'pending' %}<div class="info-box">{{ 'Dieser Rücklauf ist eine inhaltliche Dublette.' if item.status=='duplicate' else 'Dieser Rücklauf wurde übernommen.' }} {{ item.review_note }} {% if item.case_id %}<p>Gespräch: {{ item.case_id }}{% for c in candidates if c.case_id == item.case_id %} · <a href="{{ person_file_url(c.case_id) }}">Akte öffnen</a>{% endfor %}</p>{% endif %}</div>{% endif %}
-{% if parsed.get('form_name_hint') %}<p class="info-box">Fehlende Personalnummer anhand des eindeutigen Formularnamens {{ parsed.form_name_hint.name }} zugeordnet: {{ parsed.form_name_hint.pn }}.</p>{% endif %}
-{% if parsed.get('identity_warnings') %}<p class="info-box">{{ parsed.identity_warnings|join(' ') }}</p>{% endif %}
-{% if parsed.get('form_name_pn_conflict') %}{% set conflict=parsed.form_name_pn_conflict %}<section class="content-card"><h2>Formularidentität vergleichen</h2><table><thead><tr><th>Angabe im Formular</th><th>Zuordnung laut Stammdaten</th></tr></thead><tbody><tr><td>Name: {{ conflict.name }}</td><td>{% for c in conflict.get('name_candidates',[]) %}{{ c.first_name }} {{ c.last_name }} · PN {{ c.person_number }}{% if not loop.last %}; {% endif %}{% else %}Keine eindeutige Person gefunden{% endfor %}</td></tr><tr><td>Personalnummer: {{ conflict.pn }}</td><td>{{ conflict.pn_name }}</td></tr></tbody></table><p>Die Zuordnung unten anhand des Originals wählen und in der Prüfnotiz begründen. Bis dahin wird keine Rücklaufpflicht erfüllt.</p></section>{% endif %}
-{% if parsed.get('data',{}).get('manager_pn') and candidates %}<section class="content-card"><h2>Führungskraft im Formular und im Rückblick oder Ausblick</h2><p>Im Formular: {{ (manager_choice.first_name ~ ' ' ~ manager_choice.last_name) if manager_choice else parsed.data.manager_pn }}</p><ul>{% for c in candidates %}<li>{{ 'Rückblick' if c.kind=='review' else 'Ausblick' }} · {{ c.period_start|zeitraum(c.period_end) }} · Zuständig: {{ c.manager_name }}{% if c.manager_pn!=parsed.data.manager_pn %} · Abweichende Führungskraft: Übernahme am Original prüfen und begründen; andernfalls unten «Aktuelle Version weiter erwarten» wählen.{% endif %}</li>{% endfor %}</ul></section>{% endif %}
-{% if parsed.get('multiple_people') %}<section class="content-card"><h2>Sammelscan manuell trennen</h2><p>Dieses PDF enthält verschiedene Mitarbeitenden-Personalnummern: {{ parsed.multiple_people|join(', ') }}. Es wird keiner Person zugeordnet und nicht im Personaldossier abgelegt. Bitte das Original manuell in Einzel-PDFs trennen.</p><p><a class="button button--primary" href="{{ url_for('main.returns_overview',tab='documents') }}">Einzel-PDFs neu einlesen</a></p><p>Nach dem erneuten Einlesen diesen Sammelscan unten mit einer Prüfnotiz zurückstellen.</p></section>{% endif %}
-{% if parsed.issues %}<section class="content-card"><h2>Zu prüfen</h2><ul>{% for issue in parsed.issues %}<li>{{ issue }}</li>{% endfor %}</ul></section>{% endif %}
-{% if parsed.get('automation') %}<section class="content-card"><h2>Verarbeitung dieses Eingangs</h2><p>{{ {'needs_review':'Zu entscheiden','signature_required':'Angaben automatisch übernommen; früher wegen D oder E zurückgehalten','handoff_pending':'Angaben automatisch übernommen; Ablage im Personaldossier offen','staged':'Automatisch übernommen und im Personaldossier-Ausgang bereitgestellt','duplicate':'Bereits vorhandener Inhalt'}.get(parsed.automation.state,parsed.automation.state) }}</p>{% if parsed.automation.reasons %}<ul>{% for reason in parsed.automation.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
-{% if pdf_state.dismissed %}<p class="info-box">Zurückgestellt: {{ pdf_state.reason }}. Zum Weiterbearbeiten bitte unten wieder öffnen.</p>{% endif %}
-<form method="post" data-review-form>
-<input type="hidden" name="revision" value="{{ pdf_state.revision }}"><input type="hidden" name="back" value="{{ goal_back }}"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
-<fieldset {% if item.status != 'pending' %}disabled{% endif %}>
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, mark %}
+{% from 'intake/_klaerung.html' import clarify_controls with context %}
 {% set data = reviewed.data %}
-<section class="content-card"><h2>Person und Zeitraum</h2>
-<p>Beim jährlichen Rückblick sind nur «Zeitraum von», «Zeitraum bis» und die Gesamtbeurteilung Pflichtangaben. Der Zeitraum muss im Rückblickjahr und innerhalb der gewählten Anstellung liegen. Fehlt das Gesprächsdatum, wird bei der Übernahme das heutige Datum eingesetzt. Beim Ausblick und Probezeitformular werden leere Zeiträume aus dem gewählten Gespräch ergänzt. Weitere leere Felder sind erlaubt.</p>
-{% if reviewed.get('filled_fields',{}).get('dialog_date') %}<p class="info-box">Das fehlende Gesprächsdatum wurde bei der Übernahme mit {{ reviewed.filled_fields.dialog_date.value|datum }} ergänzt.</p>{% endif %}
-{% if return_review_enabled %}<label>Datenquelle<select name="source_role"><option value="digital" {% if reviewed.get('source_role','digital')=='digital' %}selected{% endif %}>Digitales PDF</option><option value="scan" {% if reviewed.get('source_role')=='scan' %}selected{% endif %}>Scan – alle benötigten Angaben vollständig am Original geprüft</option></select></label><p>Bei einem Scan fehlende oder unsichere Angaben konkret ergänzen und prüfen. Sind sie nicht zuverlässig klärbar, das digitale PDF anfordern. OCR-Erfolg allein genügt nicht.</p>{% endif %}
-<label>Dokumenttyp<select name="document_kind" required><option value="">Bitte wählen</option>{% for k,l in [('review','Rückblick'),('outlook','Ausblick')] %}<option value="{{ k }}" {% if data.get('document_kind')==k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+{% set open_review = item.status=='pending' and not pdf_state.not_md %}
+{% set kind_label = {'review':'Rückblick','outlook':'Ausblick'}.get(parsed.get('data',{}).get('document_kind'),'Dokument') %}
+{% set chosen = employment_choices|selectattr('id','in',[selected_employment, selected_employment|string, selected_employment|int])|list %}
+{% set person_name = (rules_row.person_name if rules_row and rules_row.person_name else ((chosen[0].first_name ~ ' ' ~ chosen[0].last_name) if chosen else '')) %}
+{% set posted = request.method=='POST' %}
+{% set waiting_request = rules_row and rules_row.requested and not rules_row.unclear_message %}
+{% set posted_action = request.form.get('action','') %}
+{% set expect_targets = [] %}{% if parsed.get('data',{}).get('manager_pn') %}{% for c in candidates if c.manager_pn!=parsed.data.manager_pn %}{% set _ = expect_targets.append(c) %}{% endfor %}{% endif %}
+{% block title %}Alle Angaben · {{ item.original_filename }} · MD-Verwaltung{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Brotkrumen"><a href="{{ url_for('hr.start') }}">Heute</a><span aria-hidden="true">/</span><a href="{{ url_for('main.returns_overview') }}">Eingänge</a><span aria-hidden="true">/</span><span>Alle Angaben</span></nav>
+
+<section class="page-top">
+  <div class="page-title"><h1>{{ kind_label }}{% if person_name %} · {{ person_name }}{% else %} · Person offen{% endif %}</h1>
+  {% if pdf_state.not_md %}{{ state_tag('Kein MD-Dokument','muted') }}
+  {% elif item.status=='duplicate' %}{{ state_tag('Dublette','muted') }}
+  {% elif item.status=='historical' %}{{ state_tag('Als Vorjahresziele übernommen','done') }}
+  {% elif item.status!='pending' %}{{ state_tag('Übernommen','done') }}
+  {% elif pdf_state.dismissed %}{{ state_tag('Zurückgestellt','muted') }}
+  {% elif waiting_request %}{{ state_tag('Nachgefordert · wartet auf Führungskraft','open') }}
+  {% elif rules_row %}{{ state_tag('Angehalten · ' ~ rules_row.group_label,'warning') }}
+  {% else %}{{ state_tag('Prüfung offen','open') }}{% endif %}</div>
+  {{ key_facts([('Datei', item.original_filename), ('Eingelesen', date_label(item.created_at,true)), ('Personalnummer im Dokument', data.get('pn')), ('Zeitraum', data.get('period_start')|zeitraum(data.get('period_end')) if data.get('period_start') and data.get('period_end') else '')]) }}
+  <p class="button-row"><a href="{{ url_for('main.word_pdf_original', import_id=item.id) }}" target="_blank" rel="noopener">Original öffnen</a>{% if goal_back %}<a href="{{ goal_back }}">{{ 'Zurück zu den ausgewählten Rückblicken' if goal_back.startswith('/arbeit/ziele') else 'Zurück zur Liste' }}</a>{% else %}<a href="{{ url_for('main.returns_overview') }}">Alle Eingänge</a>{% endif %}</p>
+</section>
+
+{# ---- Zu tun: why the intake was held, and the one decision ---- #}
+{% if open_review and not pdf_state.dismissed and waiting_request %}
+{{ nothing_to_do(rules_row.reason ~ '. Gewartet wird auf das ergänzte Dokument der Führungskraft.') }}
+{% elif open_review and not pdf_state.dismissed %}
+{% call todo() %}
+  {% if rules_row %}<div class="todo__item"><h3>Angehalten: {{ rules_row.reason }}</h3>
+    {% if rules_row.hint %}<p class="detail-text">{{ rules_row.hint }}</p>{% endif %}
+    {{ clarify_controls(rules_row, 'exceptions', 1, goal_csrf_token) }}
+    {% if rules_row.options.question %}<p class="detail-text">Deine Angabe wird vorgemerkt. Übernommen wird gesammelt in der Liste mit «geklärte übernehmen»; danach geht es dort weiter.</p>{% endif %}
+    {% if not rules_row.options.kind and not rules_row.requested and not rules_row.unclear_message %}
+      {% if rules_row.group=='request' %}<p>Die Unterlage wird bei der Führungskraft nachgefordert. Das bereitest du gesammelt für alle Nachforderungen vor.</p><p><a class="button button--primary" href="{{ url_for('main.returns_overview',tab='documents',nachfordern=1,cycle_id='',_anchor='nachfordern') }}">Nachforderung vorbereiten</a></p>
+      {% else %}<p>Prüfe die Angaben am Original und übernimm sie unten unter «Zuordnung prüfen und übernehmen».</p>{% endif %}
+    {% endif %}
+  </div>
+  {% else %}<div class="todo__item"><h3>Am Original prüfen und übernehmen</h3>
+    {% if parsed.issues %}<ul>{% for issue in parsed.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+    {% elif parsed.get('automation') and parsed.automation.reasons %}<ul>{% for reason in parsed.automation.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+    {% else %}<p>Vergleiche Person, Zeitraum und Beurteilung mit dem Original und übernimm die Angaben unten.</p>{% endif %}
+  </div>{% endif %}
+  {% if rules_row and parsed.issues %}<div class="todo__item"><h3>Beim Lesen aufgefallen</h3><ul>{% for issue in parsed.issues %}<li>{{ issue }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if parsed.get('identity_warnings') %}<div class="todo__item">{% call important('Person prüfen') %}{{ parsed.identity_warnings|join(' ') }}{% endcall %}</div>{% endif %}
+  {% if parsed.get('form_name_pn_conflict') %}{% set conflict=parsed.form_name_pn_conflict %}<div class="todo__item"><h3>Formularidentität vergleichen</h3><div class="table-wrap"><table><thead><tr><th>Angabe im Formular</th><th>Zuordnung laut Stammdaten</th></tr></thead><tbody><tr><td>Name: {{ conflict.name }}</td><td>{% for c in conflict.get('name_candidates',[]) %}{{ c.first_name }} {{ c.last_name }} · PN {{ c.person_number }}{% if not loop.last %}; {% endif %}{% else %}Keine eindeutige Person gefunden{% endfor %}</td></tr><tr><td>Personalnummer: {{ conflict.pn }}</td><td>{{ conflict.pn_name }}</td></tr></tbody></table></div><p>Wähle die Person unten anhand des Originals und begründe es in der Prüfnotiz. Bis dahin wird keine Rücklaufpflicht erfüllt.</p></div>{% endif %}
+  {% if expect_targets %}<div class="todo__item"><h3>Führungskraft weicht ab</h3><p>Im Formular: {{ (manager_choice.first_name ~ ' ' ~ manager_choice.last_name) if manager_choice else parsed.data.manager_pn }}. Zuständig laut Gespräch: {% for c in expect_targets %}{{ c.manager_name }} ({{ 'Rückblick' if c.kind=='review' else 'Ausblick' }} {{ c.period_start|zeitraum(c.period_end) }}){% if not loop.last %}; {% endif %}{% endfor %}.</p><p>Übernimm am Original geprüft und begründet, oder wähle unter «Weitere Aktionen» «Aktuelle Version weiter erwarten».</p></div>{% endif %}
+  {% if parsed.get('multiple_people') %}<div class="todo__item"><h3>Sammelscan manuell trennen</h3><p>Dieses PDF enthält verschiedene Personalnummern: {{ parsed.multiple_people|join(', ') }}. Es wird keiner Person zugeordnet und nicht im Personaldossier abgelegt. Trenne das Original in Einzel-PDFs und lies sie neu ein.</p><p><a class="button button--primary" href="{{ url_for('main.returns_overview',tab='documents',_anchor='upload') }}">Einzel-PDFs neu einlesen</a></p><p class="detail-text">Danach diesen Sammelscan unter «Weitere Aktionen» zurückstellen.</p></div>{% endif %}
+{% endcall %}
+{% elif open_review and pdf_state.dismissed %}
+{% call todo() %}<div class="todo__item"><h3>Zurückgestellt</h3><p>{{ pdf_state.reason }}. Zum Weiterbearbeiten wieder öffnen.</p><button class="button button--primary" form="pruef-form" name="action" value="reopen" formnovalidate>Wieder öffnen</button></div>{% endcall %}
+{% elif pdf_state.not_md %}
+{{ nothing_to_do('Als kein MD-Dokument ausgeschlossen. Der Eingang blockiert keine Rückblicke; das Original bleibt erhalten.' ~ (' ' ~ pdf_state.reason if pdf_state.reason else '') ~ ' Aufheben unter «Weitere Aktionen».') }}
+{% else %}
+{{ nothing_to_do(('Dieser Rücklauf ist eine inhaltliche Dublette; es wurden keine zusätzlichen Angaben übernommen.' if item.status=='duplicate' else 'Die Angaben sind übernommen.') ~ (' ' ~ item.review_note if item.review_note else '')) }}
+{% if (return_review_enabled and return_document_id) or item.case_id %}<p class="button-row">{% if return_review_enabled and return_document_id %}<a href="{{ url_for('return_work.detail',document_id=return_document_id) }}">Nachweis und Ablage im Personaldossier bearbeiten</a>{% endif %}{% for c in candidates if c.case_id == item.case_id %}<a href="{{ person_file_url(c.case_id) }}">Akte öffnen</a>{% endfor %}</p>{% endif %}
+{% endif %}
+
+{% if not pdf_state.not_md %}
+{# ---- The review form: core facts open, everything else read from the document folded ---- #}
+{% macro conducted_fields() %}<label>Gespräch durchgeführt {{ mark(false) }}<select name="conducted"><option value="">Nicht erfasst / unklar</option>{% for v in ['ja','nein'] %}<option value="{{ v }}" {% if data.get('conducted')==v %}selected{% endif %}>{{ v|capitalize }}</option>{% endfor %}</select></label>
+<label>Begründung der Nichtdurchführung (aus dem PDF) {{ mark(false) }}<textarea name="no_md_reason" rows="3">{{ data.get('no_md_reason','') }}</textarea></label>
+{% call more_info('Was bedeutet «Nein»?') %}<p>Bei «Nein» entfällt nur dieser Rückblick oder Ausblick. Gesprächsdatum, Beurteilung, Anstellungsentscheid und Scan-Anforderung bleiben leer. Aktuelle Einschätzungen und neu vereinbarte Ziele müssen vor der Übernahme geklärt werden. Das PDF bleibt als administrativer Nachweis gespeichert; eine Unterschrift ist dafür nicht erforderlich.</p>{% endcall %}{% endmacro %}
+{% macro probation_fields() %}<label>Probezeitformular<select name="probation">{% for v,l in [('nein','Nein'),('ja','Ja')] %}<option value="{{ v }}" {% if data.get('probation')==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+<label>Anstellungsentscheid (nur Probezeit) {{ mark(false) }}<select name="employment_continues"><option value="">Nicht zutreffend / nicht erfasst</option>{% for v,l in [('ja','Arbeitsverhältnis wird weitergeführt'),('nein','Arbeitsverhältnis wird nicht weitergeführt')] %}<option value="{{ v }}" {% if data.get('employment_continues')==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>{% endmacro %}
+{% set conducted_open = data.get('conducted')=='nein' %}
+{% set probation_open = data.get('probation')=='ja' %}
+{% set review_form %}
+<form method="post" data-review-form id="pruef-form">
+<input type="hidden" name="revision" value="{{ pdf_state.revision }}"><input type="hidden" name="back" value="{{ goal_back }}"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}">
+<fieldset class="review-fieldset" {% if item.status != 'pending' %}disabled{% endif %}>
+<section class="block" id="pruefen" aria-labelledby="pruefen-title"><h2 id="pruefen-title">{{ 'Zuordnung prüfen und übernehmen' if item.status=='pending' else 'Übernommene Zuordnung' }}</h2>
+<p>Vergleiche Person, Zeitraum und Beurteilung mit dem Original. Die erkannten Angaben sind Vorschläge.</p>
+{% call more_info('Was ist Pflicht?') %}<p>Beim jährlichen Rückblick sind nur «Zeitraum von», «Zeitraum bis» und die Gesamtbeurteilung Pflicht. Der Zeitraum muss im Rückblickjahr und innerhalb der gewählten Anstellung liegen. Fehlt das Gesprächsdatum, wird bei der Übernahme das heutige Datum eingesetzt. Beim Ausblick und beim Probezeitformular werden leere Zeiträume aus dem gewählten Gespräch ergänzt. Weitere leere Felder sind erlaubt.</p>{% endcall %}
+{% if reviewed.get('filled_fields',{}).get('dialog_date') %}<p class="detail-text">Das fehlende Gesprächsdatum wurde bei der Übernahme mit {{ reviewed.filled_fields.dialog_date.value|datum }} ergänzt.</p>{% endif %}
+<label>Dokumenttyp {{ mark() }}<select name="document_kind" required><option value="">Bitte wählen</option>{% for k,l in [('review','Rückblick'),('outlook','Ausblick')] %}<option value="{{ k }}" {% if data.get('document_kind')==k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
 {% if config.HR_GOAL_WORKFLOW %}
 <div class="form-grid intake-person-picker">
 <label>Mitarbeitende suchen<input type="search" data-lookup="employment" data-target="pdf-employment" data-url="{{ url_for('goal_work.lookup') }}" placeholder="Vorname oder Nachname"></label>
-<label>Person und Anstellung<select name="employment_id" id="pdf-employment" required><option value="">Bitte eindeutig auswählen</option>{% for c in employment_choices %}<option value="{{ c.id }}"{% if c.id|string==selected_employment|string %} selected{% endif %}>{{ c.label }}</option>{% endfor %}</select></label>
+<label>Person und Anstellung {{ mark() }}<select name="employment_id" id="pdf-employment" required><option value="">Bitte eindeutig auswählen</option>{% for c in employment_choices %}<option value="{{ c.id }}"{% if c.id|string==selected_employment|string %} selected{% endif %}>{{ c.label }}</option>{% endfor %}</select></label>
 <label>Führungskraft suchen<input type="search" data-lookup="manager" data-target="pdf-manager" data-url="{{ url_for('goal_work.lookup') }}" placeholder="Vorname oder Nachname"></label>
-<label>Im Dokument genannte Führungskraft<select name="manager_pn" id="pdf-manager"><option value="">Nicht erfasst / unklar</option>{% if manager_choice %}<option value="{{ manager_choice.pn }}" selected>{{ manager_choice.first_name }} {{ manager_choice.last_name }} · {{ manager_choice.org_unit }}</option>{% elif data.get('manager_pn') %}<option value="{{ data.manager_pn }}" selected>Nicht in Stammdaten gefunden – am Original klären</option>{% endif %}</select></label>
-
+<label>Im Dokument genannte Führungskraft {{ mark(false) }}<select name="manager_pn" id="pdf-manager"><option value="">Nicht erfasst / unklar</option>{% if manager_choice %}<option value="{{ manager_choice.pn }}" selected>{{ manager_choice.first_name }} {{ manager_choice.last_name }} · {{ manager_choice.org_unit }}</option>{% elif data.get('manager_pn') %}<option value="{{ data.manager_pn }}" selected>Nicht in Stammdaten gefunden – am Original klären</option>{% endif %}</select></label>
 </div>
 <input type="hidden" name="pn" value="{{ data.get('pn','') }}"><input type="hidden" name="assignment" value="{{ data.get('ans','') }}">
 {% for c in employment_choices if c.id|string==selected_employment|string %}<div class="intake-person-context"><span class="context-label">Erkannte Person und Anstellung – am Original prüfen</span>{{ person(c) }}</div>{% endfor %}
-{% if parsed.get("identity_hints",{}).get("pn") %}<p class="info-box">Die Personalnummer wurde aus dem Dateinamen ergänzt. Bitte Name und PN am Original vergleichen.</p>{% endif %}
-<p>Erkannte Angaben sind Vorschläge. Vergleiche Name, OE und Führungskraft am Original. Die aktuelle direkte Führungskraft hilft bei der Anstellungszuordnung; die Verantwortung für den gewählten Rückblick oder Ausblick kann abweichen.</p>
-<button class="button" name="refresh" value="yes" formnovalidate>Person übernehmen und Gesprächsvorschläge aktualisieren</button>
-<details><summary>Erkannte technische Zuordnung</summary>Personalnummer {{ data.get('pn','Nicht erkannt') }} · Anstellung {{ data.get('ans','Nicht erkannt') }}</details>
+{% if parsed.get("identity_hints",{}).get("pn") %}<p class="detail-text">Die Personalnummer wurde aus dem Dateinamen ergänzt. Vergleiche Name und Personalnummer am Original.</p>{% endif %}
+{% call more_info('Welche Führungskraft zählt?') %}<p>Vergleiche Name, OE und Führungskraft am Original. Die aktuelle direkte Führungskraft hilft bei der Anstellungszuordnung; die Verantwortung für den gewählten Rückblick oder Ausblick kann abweichen.</p>{% endcall %}
+<button class="button button--quiet" name="refresh" value="yes" formnovalidate>Person übernehmen und Gesprächsvorschläge aktualisieren</button>
 <div class="form-grid form-grid--three">{% for key,label in [('period_start','Zeitraum von'),('period_end','Zeitraum bis'),('dialog_date','Gesprächsdatum')] %}<label>{{ label }}<input name="{{ key }}" type="date" value="{{ data.get(key,'') }}"></label>{% endfor %}</div>
 {% else %}
 {% for key,label,type in [('pn','Personalnummer','text'),('manager_pn','Personalnummer Führungskraft','text'),('period_start','Zeitraum von','date'),('period_end','Zeitraum bis','date'),('dialog_date','Gesprächsdatum','date')] %}<label>{{ label }}<input name="{{ key }}" type="{{ type }}" value="{{ data.get(key,'') }}" {% if key == 'pn' or (key in ['period_start','period_end'] and data.get('document_kind')=='review' and data.get('probation')!='ja') %}required{% endif %}></label>{% endfor %}
-{% if assignments|length > 1 %}<p class="info-box">Mehrfachanstellung: Ans. anhand von Funktion, Organisationseinheit und Führungskraft manuell klären. Keine Anstellung raten. Bei Unklarheit Entwurf speichern und bei der Führungskraft nachfragen.</p><ul>{% for a in assignments %}<li>Ans. {{ a.assignment_number }} · {{ a.org_unit }}</li>{% endfor %}</ul>{% endif %}
-<label>Anstellung<input name="assignment" value="{{ request.form.get('assignment',reviewed.get('_draft',{}).get('assignment',data.get('ans',assignments[0].assignment_number if assignments|length==1 else ''))) }}" list="assignments" required></label><datalist id="assignments">{% for a in assignments %}<option value="{{ a.assignment_number }}">{% endfor %}</datalist>
+{% if assignments|length > 1 %}{% call important('Mehrfachanstellung') %}Kläre die Anstellung anhand von Funktion, Organisationseinheit und Führungskraft. Keine Anstellung raten; bei Unklarheit Entwurf speichern und bei der Führungskraft nachfragen.{% endcall %}<ul>{% for a in assignments %}<li>Ans. {{ a.assignment_number }} · {{ a.org_unit }}</li>{% endfor %}</ul>{% endif %}
+<label>Anstellung {{ mark() }}<input name="assignment" value="{{ request.form.get('assignment',reviewed.get('_draft',{}).get('assignment',data.get('ans',assignments[0].assignment_number if assignments|length==1 else ''))) }}" list="assignments" required></label><datalist id="assignments">{% for a in assignments %}<option value="{{ a.assignment_number }}">{% endfor %}</datalist>
 {% endif %}
-<label>Gespräch durchgeführt<select name="conducted"><option value="">Nicht erfasst / unklar</option>{% for v in ['ja','nein'] %}<option value="{{ v }}" {% if data.get('conducted')==v %}selected{% endif %}>{{ v|capitalize }}</option>{% endfor %}</select></label>
-<label>Begründung der Nichtdurchführung (aus dem PDF)<textarea name="no_md_reason" rows="3">{{ data.get('no_md_reason','') }}</textarea></label>
-<p>Bei «Nein» entfällt nur dieser Rückblick oder Ausblick. Gesprächsdatum, Beurteilung, Anstellungsentscheid und Scan-Anforderung bleiben leer. Aktuelle Einschätzungen und neu vereinbarte Ziele müssen vor der Übernahme geklärt werden. Das PDF bleibt als administrativer Nachweis gespeichert; eine Unterschrift ist dafür nicht erforderlich.</p>
-<label>Probezeitformular<select name="probation">{% for v,l in [('nein','Nein'),('ja','Ja')] %}<option value="{{ v }}" {% if data.get('probation')==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
-<label>Anstellungsentscheid (nur Probezeit)<select name="employment_continues"><option value="">Nicht zutreffend / nicht erfasst</option>{% for v,l in [('ja','Arbeitsverhältnis wird weitergeführt'),('nein','Arbeitsverhältnis wird nicht weitergeführt')] %}<option value="{{ v }}" {% if data.get('employment_continues')==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
 <label>Gesamtbeurteilung (jährlicher Rückblick)<select name="rating"><option value="">Bitte am PDF prüfen / Ausblick</option>{% for v in ['A','B','C','D','E'] %}<option value="{{ v }}" {% if data.get('rating')==v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-</section>
-<section class="content-card"><h2>Zuordnung</h2>
-<label>Übernahme<select name="destination"><option value="case">Zu einem MD-Gespräch</option><option value="historical" {% if request.form.get('destination',reviewed.get('_draft',{}).get('destination'))=='historical' or item.status=='historical' %}selected{% endif %}>Nachgereichter Ausblick mit Vorjahreszielen</option></select></label>
+{% if conducted_open %}{{ conducted_fields() }}{% endif %}
+{% if probation_open %}{{ probation_fields() }}{% endif %}
+<h3>Gespräch</h3>
 <label>Passendes Gespräch<select name="case_id"><option value="">Bitte Gespräch wählen / Nachreichung ohne Gespräch</option>{% for c in candidates %}<option value="{{ c.case_id }}" data-review-min="{{ c.review_min }}" data-review-max="{{ c.review_max }}" {% if selected_case==c.case_id %}selected{% endif %}>{{ c.first_name }} {{ c.last_name }}{% if not c.active %} · Inaktives Gespräch (Nachzügler){% endif %} · Ans. {{ c.employment_assignment }} · {{ c.review_year }}/{{ c.outlook_year }} · Verantwortlich: {{ c.manager_name if config.HR_GOAL_WORKFLOW else c.manager_pn }} · {{ c.scope_label }}</option>{% endfor %}</select></label>
-<p>Die Vorschläge berücksichtigen die gewählte Person und den Dokumentzeitraum. Eine Vorlage aus dem Intranet ist auch ohne erfassten Versand zulässig. Bei korrigierten Angaben mit «Vorschläge aktualisieren» neu suchen.</p>
-<button class="button" name="refresh" value="yes" formnovalidate>Vorschläge aktualisieren</button>
-<p>Der MD-Umfang wird aus dem gewählten Gespräch übernommen. Ein einzelner eingereichter Rückblick oder Ausblick ändert den Umfang nicht. Änderungen am Umfang bitte separat in der Akte vornehmen.</p>
-{% if not selected_case %}<p class="info-box">{% if parsed.get("identity_conflicts") %}Dateiname und Dokument enthalten widersprüchliche Personalnummern. Bitte die Person und das Gespräch am Original klären.{% elif not selected_employment %}Person oder Anstellung ist noch nicht eindeutig erkannt. Bitte anhand von Name, PN, OE und Führungskraft zuordnen.{% elif not candidates %}Für diese Person und den Dokumentzeitraum wurde kein passendes Gespräch gefunden. Bitte Person und Zeitraum prüfen.{% else %}Der passende Rückblick oder Ausblick ist noch nicht eindeutig. Bitte Anstellung, Zeitraum und zuständige Führungskraft vergleichen und das Gespräch wählen.{% endif %}</p>{% endif %}
+{% if not selected_case and item.status=='pending' %}<p class="info-box">{% if parsed.get("identity_conflicts") %}Dateiname und Dokument enthalten widersprüchliche Personalnummern. Kläre Person und Gespräch am Original.{% elif not selected_employment %}Person oder Anstellung ist noch nicht eindeutig erkannt. Ordne sie anhand von Name, Personalnummer, OE und Führungskraft zu.{% elif not candidates %}Für diese Person und den Dokumentzeitraum wurde kein passendes Gespräch gefunden. Prüfe Person und Zeitraum.{% else %}Der passende Rückblick oder Ausblick ist noch nicht eindeutig. Vergleiche Anstellung, Zeitraum und zuständige Führungskraft und wähle das Gespräch.{% endif %}</p>{% endif %}
+<button class="button button--quiet" name="refresh" value="yes" formnovalidate>Vorschläge aktualisieren</button>
+{% call more_info('Wie entstehen die Vorschläge?') %}<p>Die Vorschläge berücksichtigen die gewählte Person und den Dokumentzeitraum. Eine Vorlage aus dem Intranet ist auch ohne erfassten Versand zulässig. Bei korrigierten Angaben mit «Vorschläge aktualisieren» neu suchen.</p><p>Der MD-Umfang wird aus dem gewählten Gespräch übernommen. Ein einzelner eingereichter Rückblick oder Ausblick ändert den Umfang nicht; Änderungen am Umfang nimmst du in der Akte vor.</p>{% endcall %}
 </section>
-<section class="content-card"><h2>Weitere Angaben</h2>
-<p>Nur ausdrücklich beantwortete Fragen übernehmen. Fehlende oder unklare Antworten bleiben offen. Bei alten Vorlagen am Original prüfen.</p>
+
+{% call fold('Alle gelesenen Angaben', 'alle-angaben', 'Ziele, Textfelder, Einschätzungen, weitere Fragen – nur ändern, wenn etwas nicht stimmt', open=posted and posted_action not in ('not_md','reopen')) %}
+<h3>Herkunft und Art</h3>
+{% if return_review_enabled %}<label>Datenquelle<select name="source_role"><option value="digital" {% if reviewed.get('source_role','digital')=='digital' %}selected{% endif %}>Digitales PDF</option><option value="scan" {% if reviewed.get('source_role')=='scan' %}selected{% endif %}>Scan – alle benötigten Angaben vollständig am Original geprüft</option></select></label><p class="detail-text">Bei einem Scan fehlende oder unsichere Angaben konkret ergänzen und prüfen. Sind sie nicht zuverlässig klärbar, das digitale PDF anfordern. Dass der Text gelesen werden konnte, genügt allein nicht.</p>{% endif %}
+{% if not conducted_open %}{{ conducted_fields() }}{% endif %}
+{% if not probation_open %}{{ probation_fields() }}{% endif %}
+<label>Übernahme<select name="destination"><option value="case">Zu einem MD-Gespräch</option><option value="historical" {% if request.form.get('destination',reviewed.get('_draft',{}).get('destination'))=='historical' or item.status=='historical' %}selected{% endif %}>Nachgereichter Ausblick mit Vorjahreszielen</option></select></label>
+<h3>Weitere Fragen</h3>
+<p class="detail-text">Nur ausdrücklich beantwortete Fragen übernehmen. Fehlende oder unklare Antworten bleiben offen. «Nein» bei den Bewilligungen wird in der Auswertung als Klärungsbedarf ausgewiesen.</p>
 {% for key,label in [('higher_manager_requested','Rückblick: Gespräch mit nächsthöherer Führungskraft gewünscht'),('sap_current','Rückblick: Bewilligungen für Nebenbeschäftigungen / öffentliche Ämter vollständig und aktuell'),('career_requested','Ausblick: Laufbahnorientierte Entwicklung gewünscht')] %}
 <label>{{ label }}<select name="{{ key }}"><option value="">Nicht erfasst / nicht zutreffend / unklar</option>{% for v in ['ja','nein'] %}<option value="{{ v }}" {% if data.get(key)==v %}selected{% endif %}>{{ v|capitalize }}</option>{% endfor %}</select></label>{% endfor %}
-<p>«Nein» bei den Bewilligungen wird in der Auswertung als Klärungsbedarf ausgewiesen.</p>
-<h3>Weitere Textfelder und Zeichenanzahlen</h3>
-<p>Zeichen einschliesslich Leerzeichen und normalisierter Zeilenumbrüche; ohne Rand-Leerraum. Nicht erkannte Felder anhand des Originals ergänzen. Ein leeres Feld wird nur dann mit 0 gezählt, wenn seine Erfassung bestätigt ist.</p>
-{% for key,info in narrative_fields.items() %}<details {% if reviewed.get('narratives',{}).get(key) %}open{% endif %}><summary>{{ info[0] }}</summary>
+<h3>Textfelder</h3>
+<p class="detail-text">Gezählt werden Zeichen einschliesslich Leerzeichen und Zeilenumbrüche, ohne Leerraum am Rand. Ein leeres Feld zählt nur mit 0, wenn es am Original geprüft ist.</p>
+{% for key,info in narrative_fields.items() %}<details class="more-info" {% if reviewed.get('narratives',{}).get(key) %}open{% endif %}><summary>{{ info[0] }}</summary>
 <label><input type="checkbox" name="narrative_present_{{ key }}" value="yes" {% if key in reviewed.get('narratives',{}) %}checked{% endif %}> Feld am Original geprüft (auch wenn leer)</label>
 <textarea aria-label="{{ info[0] }}" name="narrative_{{ key }}" rows="3">{{ reviewed.get('narratives',{}).get(key,'') }}</textarea></details>{% endfor %}
-</section>
 {% for group,title in [('performance','Leistungsziele'),('development','Entwicklungsziele')] %}
-<section class="content-card"><h2>{{ title }}{% if data.get('document_kind')=='review' %} aus dem Vorjahr{% endif %}</h2>
-<p>Listen und nummerierte Schritte bleiben als Text erhalten. Leere Zeilen werden nicht übernommen.</p>
+<h3>{{ title }}{% if data.get('document_kind')=='review' %} aus dem Vorjahr{% endif %}</h3>
+<p class="detail-text">Listen und nummerierte Schritte bleiben als Text erhalten. Leere Zeilen werden nicht übernommen.</p>
 <div class="table-wrap"><table><thead><tr>{% if group=='development' %}<th>Kompetenz</th>{% endif %}<th>Ziel</th><th>Messkriterien</th><th>Weg zum Ziel</th><th>Termin</th><th></th></tr></thead>
 <tbody id="{{ group }}-rows">{% for goal in reviewed.get(group+'_goals',[]) + [{}] %}<tr>
 {% if group=='development' %}<td><select name="development_competency"><option value="">Bitte wählen</option>{% for name in competencies.values() %}<option {% if goal.get('competency')==name %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></td>{% endif %}
-{% for key in ['title','criteria','steps','target_date'] %}<td><textarea aria-label="{{ title }} {{ key }}" name="{{ group }}_{{ key }}" rows="4">{{ goal.get(key,'') }}</textarea></td>{% endfor %}<td><button type="button" class="button button--danger remove-goal">Entfernen</button></td></tr>{% endfor %}</tbody></table></div>
-<button type="button" class="button add-goal" data-group="{{ group }}">Ziel ergänzen</button>
-</section>{% endfor %}
-<section class="content-card"><h2>Aktuelle Kompetenz-Einschätzungen</h2><p>Nur tatsächlich besprochene und ausgefüllte Einschätzungen erfassen. Vorjahresziele zählen nicht als aktuelle Einschätzung.</p>
-{% for tag,name in competencies.items() %}<details {% if reviewed.get('assessments',{}).get(name) %}open{% endif %}><summary>{{ name }}</summary><textarea aria-label="{{ name }}" name="assessment_{{ tag }}" rows="3">{{ reviewed.get('assessments',{}).get(name,'') }}</textarea></details>{% endfor %}</section>
-<section class="content-card"><label>Prüfnotiz / Ersetzungsgrund (bei abweichender Führungskraft oder Formularwiderspruch erforderlich)<textarea name="reason" rows="3">{{ request.form.get('reason',reviewed.get('_draft',{}).get('reason',item.review_note)) }}</textarea></label>
-<p>{% if return_review_enabled %}Bei D/E (genügend/ungenügend) im Rückblick erhalten Rückblick und Ausblick den Vermerk «Scan erforderlich», bis ein unterschriebener Scan vorliegt.{% else %}Nur beim Rückblick mit D/E (genügend/ungenügend) wird ein unterschriebener Scan benötigt. Hier werden keine Unterschriften geprüft.{% endif %}</p>
-<label><input type="checkbox" name="checked" value="yes" required> Ich habe Person, Anstellung, Zeitraum, Beurteilung und alle Zielinhalte mit dem Original-PDF verglichen.</label>
-<div class="form-actions"><button class="button" name="action" value="draft" formnovalidate>Prüfentwurf speichern</button>
-{% if pdf_state.dismissed %}<button class="button" name="action" value="reopen" formnovalidate>Wieder öffnen</button>{% else %}<button class="button button--primary" name="action" value="confirm">Geprüfte Angaben übernehmen</button>{% if parsed.get('data',{}).get('manager_pn') %}{% for c in candidates if c.manager_pn!=parsed.data.manager_pn %}{% if loop.first %}<button class="button" name="action" value="expect_current">Aktuelle Version weiter erwarten</button>{% endif %}{% endfor %}{% endif %}<button class="button button--danger" name="action" value="dismiss" formnovalidate>Zurückstellen</button>{% endif %}</div>
-<p>Zurückstellen entfernt diesen Eingang aus der offenen MD-Prüfung. Ein benötigtes, aber noch ungeklärtes MD-Dokument als Entwurf offen lassen. Fachfremde Dokumente kannst du oben mit «Kein MD-Dokument – ausschliessen» kennzeichnen. Das Original wird nicht gelöscht.</p><p>{% if return_review_enabled %}Bei korrekten Angaben: übernehmen. Danach auf derselben Rücklaufseite im Personaldossier-Ausgang ablegen; ein Scan folgt zusätzlich.{% else %}Bei korrekten Angaben: übernehmen. Eine Kopie geht direkt in den Personaldossier-Ausgang; Rückblicke D/E warten stattdessen auf den geprüften Scan.{% endif %} Bei unklaren Angaben: Entwurf speichern und Rückfrage halten. Bei falschem Eingang: zurückstellen; es erfolgt keine Ablage im Personaldossier.</p></section>
-</fieldset></form>
-{% if item.status=='pending' and not pdf_state.dismissed %}<form method="post" action="{{ url_for('main.classify_feedback',import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><p>Dieses Dokument ist ein Feedback an eine Führungskraft?</p><button class="button">Als Feedback prüfen</button></form>{% endif %}
-{% if not return_review_enabled and item.status=='pending' and not pdf_state.dismissed %}<section class="content-card"><h2>Dieser Eingang ist der unterschriebene Rückblick-Scan?</h2><p>Original oben öffnen. Person, Anstellung, Zeitraum, vollständigen Inhalt und erforderliche Unterschriften mit dem bereits erfassten Rückblick D/E vergleichen. Bei fehlenden Unterschriften oder falschen Seiten nicht übernehmen: korrigierten Scan anfordern und Prüfung offen lassen.</p><form method="post" action="{{ url_for('main.assign_inbound_scan', import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><label>Rückblick mit ausstehendem Scan<select name="case_id" required><option value="">Bitte eindeutig zuordnen</option>{% for c in scan_cases %}<option value="{{ c.case_id }}" data-review-min="{{ c.review_min }}" data-review-max="{{ c.review_max }}">{{ c.first_name }} {{ c.last_name }} · PN {{ c.employee_pn }} · Ans. {{ c.employment_assignment }} · {{ c.period_start|zeitraum(c.period_end) }}</option>{% endfor %}</select></label><label><input type="checkbox" name="scan_checked" value="yes" required> Zuordnung, vollständiger Inhalt und erforderliche Unterschriften am Scan geprüft.</label><button class="button">Geprüften Scan übernehmen und im Personaldossier ablegen</button></form></section>{% endif %}
-{% if return_review_enabled and item.status=='pending' and not pdf_state.dismissed and evidence_targets %}<section class="content-card"><h2>Als Scan zu bereits übernommenen Angaben zuordnen</h2><p>Für einen zusätzlichen Scan keine Fachdaten doppelt übernehmen. Enthält das Original Rückblick und Ausblick derselben Person, zunächst einem Teil zuordnen; danach dort «Gemeinsamen Scan auch dem anderen Teil zuordnen» verwenden. Nach der Zuordnung ist der Scan für das Dossier fällig.</p>{% for target in evidence_targets %}<form method="post" action="{{ url_for('return_work.act',document_id=target.id) }}"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="action" value="attach"><input type="hidden" name="revision" value="{{ target.revision }}"><input type="hidden" name="token" value="{{ target.token }}"><input type="hidden" name="import_id" value="{{ item.id }}"><input type="hidden" name="back" value="{{ request.full_path }}"><p>{{ target.first_name }} {{ target.last_name }} · {{ 'Rückblick' if target.document_kind=='review' else 'Ausblick' }} · Ans. {{ target.employment_assignment }} · {{ target.part.period_start|zeitraum(target.part.period_end) }}</p><button class="button">Diesem Rücklauf als Scan zuordnen</button></form>{% endfor %}</section>{% endif %}
+{% for key in ['title','criteria','steps','target_date'] %}<td><textarea aria-label="{{ title }} {{ key }}" name="{{ group }}_{{ key }}" rows="4">{{ goal.get(key,'') }}</textarea></td>{% endfor %}<td><button type="button" class="button button--quiet remove-goal">Entfernen</button></td></tr>{% endfor %}</tbody></table></div>
+<button type="button" class="button button--quiet add-goal" data-group="{{ group }}">Ziel ergänzen</button>
+{% endfor %}
+<h3>Aktuelle Kompetenz-Einschätzungen</h3><p class="detail-text">Nur tatsächlich besprochene und ausgefüllte Einschätzungen erfassen. Vorjahresziele zählen nicht als aktuelle Einschätzung.</p>
+{% for tag,name in competencies.items() %}<details class="more-info" {% if reviewed.get('assessments',{}).get(name) %}open{% endif %}><summary>{{ name }}</summary><textarea aria-label="{{ name }}" name="assessment_{{ tag }}" rows="3">{{ reviewed.get('assessments',{}).get(name,'') }}</textarea></details>{% endfor %}
+{% endcall %}
+
+{% if item.status=='pending' %}
+<section class="block" id="uebernehmen" aria-labelledby="uebernehmen-title"><h2 id="uebernehmen-title">Übernehmen</h2>
+<p>{% if return_review_enabled %}Beim Übernehmen werden die Angaben dem Gespräch zugeordnet. Danach legst du das Dokument auf der Rücklaufseite im Personaldossier ab.{% else %}Beim Übernehmen werden die Angaben dem Gespräch zugeordnet und eine Kopie in den Personaldossier-Ausgang gelegt; Rückblicke D oder E warten auf den geprüften Scan.{% endif %}</p>
+<label>Prüfnotiz {{ mark(false) }}<textarea name="reason" rows="3">{{ request.form.get('reason',reviewed.get('_draft',{}).get('reason',item.review_note)) }}</textarea></label>
+<p class="detail-text">Pflicht bei abweichender Führungskraft oder widersprüchlichem Formular. {% if return_review_enabled %}Bei D oder E im Rückblick erhalten Rückblick und Ausblick den Vermerk «Scan erforderlich», bis ein unterschriebener Scan vorliegt.{% else %}Nur beim Rückblick mit D oder E wird ein unterschriebener Scan benötigt. Hier werden keine Unterschriften geprüft.{% endif %}</p>
+<label><input type="checkbox" name="checked" value="yes" required> Ich habe Person, Anstellung, Zeitraum, Beurteilung und alle Zielinhalte mit dem Original verglichen. {{ mark() }}</label>
+<div class="button-row">{% if not pdf_state.dismissed %}<button class="button button--primary" name="action" value="confirm">Geprüfte Angaben übernehmen</button>{% endif %}<button class="button button--quiet" name="action" value="draft" formnovalidate>Prüfentwurf speichern</button></div>
+{% call more_info('Wann Entwurf, wann zurückstellen?') %}<p>Bei unklaren Angaben: Entwurf speichern und Rückfrage halten; es werden noch keine Angaben übernommen. Bei falschem Eingang: unter «Weitere Aktionen» zurückstellen oder als kein MD-Dokument ausschliessen; es erfolgt keine Ablage im Personaldossier. Das Original wird nie gelöscht.</p>{% endcall %}
+</section>
 {% endif %}
-<details><summary>Ausgelesenen Originaltext anzeigen</summary><pre class="pdf-extracted-text">{{ parsed.text }}</pre></details>
+</fieldset></form>
+{% endset %}
+{% set rules_decide = rules_row and (rules_row.options.kind or rules_row.group in ('request','requested') or rules_row.requested or rules_row.unclear_message) %}
+{% if item.status=='pending' and rules_decide %}{% call fold('Selbst am Original prüfen und übernehmen', 'selbst-pruefen', 'Statt der Entscheidung oben: alle Angaben einzeln prüfen und diesen Eingang allein übernehmen', open=(posted and posted_action not in ('not_md','reopen')) or expect_targets|length>0) %}{{ review_form }}{% endcall %}
+{% elif item.status=='pending' %}{{ review_form }}{% else %}{% call fold('Übernommene Angaben', 'angaben', 'Zuordnung, Ziele, Textfelder – nur Anzeige') %}{{ review_form }}{% endcall %}{% endif %}
+{% endif %}
+
+{# ---- Rare interventions ---- #}
+{% if item.status=='pending' %}
+{% set scan_like = reviewed.get('source_role')=='scan' or parsed.get('shared_scan_person') %}
+{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Ausschluss aufheben' if pdf_state.not_md else 'Ausschliessen, zurückstellen, als Feedback, Scan oder Vorjahresziele behandeln', open=posted_action in ('not_md','dismiss','expect_current','reopen') and not pdf_state.dismissed and not pdf_state.not_md) %}
+  {% if pdf_state.not_md %}
+  {% call action('Ausschluss aufheben', 'Der Eingang wird wieder zur MD-Prüfung vorgelegt.', 'ausschluss', open=true) %}<form method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><input type="hidden" name="back" value="{{ goal_back }}"><button class="button button--primary" name="action" value="reopen">Ausschluss aufheben und erneut prüfen</button></form>{% endcall %}
+  {% else %}
+  {% if waiting_request %}{% call action('Nochmals nachfordern lassen', 'Gibt die Nachforderung frei: Der Eingang kommt in die nächste Nachforderung an die Führungskraft.', 'nochmals') %}<form action="{{ url_for('return_rules.request_release',import_id=item.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="ausgang" value="exceptions"><input type="hidden" name="rpage" value="1"><button class="button button--quiet">Nochmals nachfordern lassen</button></form>{% endcall %}{% endif %}
+  {% call action('Kein MD-Dokument', 'Schliesst einen fremden Anhang aus. Dafür musst du nichts ausfüllen; das Original bleibt erhalten.', 'ausschliessen') %}<form method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><input type="hidden" name="back" value="{{ goal_back }}"><button class="button button--quiet" name="action" value="not_md">Kein MD-Dokument – ausschliessen</button></form>{% endcall %}
+  {% if not pdf_state.dismissed %}
+  {% call action('Zurückstellen', 'Nimmt den Eingang aus der offenen Prüfung, ohne Ablage im Personaldossier. Wieder öffnen ist jederzeit möglich.', 'zurueckstellen') %}<p>Begründe es in der Prüfnotiz unter «Übernehmen».</p><button class="button button--quiet" form="pruef-form" name="action" value="dismiss" formnovalidate>Zurückstellen</button>{% endcall %}
+  {% if expect_targets %}{% call action('Aktuelle Version weiter erwarten', 'Die Führungskraft im Formular weicht ab: Dieses Dokument nicht übernehmen, der Rückblick oder Ausblick bleibt offen.', 'weiter-erwarten') %}<p>Wähle oben das Gespräch, begründe den Entscheid in der Prüfnotiz und bestätige die Prüfung am Original.</p><button class="button button--quiet" form="pruef-form" name="action" value="expect_current">Aktuelle Version weiter erwarten</button>{% endcall %}{% endif %}
+  {% call action('Als Feedback prüfen', 'Das Dokument ist ein Feedback an eine Führungskraft.', 'feedback') %}<form method="post" action="{{ url_for('main.classify_feedback',import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><button class="button button--quiet">Als Feedback prüfen</button></form>{% endcall %}
+  {% if parsed.get('data',{}).get('document_kind')=='outlook' %}{% call action('Als Vorjahresziele bearbeiten', 'Dieser Ausblick liefert die Ziele für den nächsten Rückblick. Eine bereits erfolgte Ablage im Personaldossier wird nicht wiederholt.', 'vorjahresziele') %}<form method="post" action="{{ url_for('goal_work.from_pdf',import_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ session.goal_csrf }}"><button class="button button--quiet">Diesen Ausblick als Vorjahresziele bearbeiten</button></form>{% endcall %}{% endif %}
+  {% if return_review_enabled and evidence_targets %}{% call action('Als Scan zu bereits übernommenen Angaben zuordnen', 'Für einen zusätzlichen unterschriebenen Scan, ohne die Angaben doppelt zu übernehmen.', 'als-scan', open=scan_like) %}
+    {% call more_info() %}<p>Enthält das Original Rückblick und Ausblick derselben Person, ordne es zuerst einem Teil zu und verwende danach dort «Gemeinsamen Scan auch dem anderen Teil zuordnen». Nach der Zuordnung ist der Scan für das Personaldossier fällig.</p>{% endcall %}
+    {% for target in evidence_targets %}<form method="post" action="{{ url_for('return_work.act',document_id=target.id) }}" class="evidence-target"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="action" value="attach"><input type="hidden" name="revision" value="{{ target.revision }}"><input type="hidden" name="token" value="{{ target.token }}"><input type="hidden" name="import_id" value="{{ item.id }}"><input type="hidden" name="back" value="{{ request.full_path }}"><p>{{ target.first_name }} {{ target.last_name }} · {{ 'Rückblick' if target.document_kind=='review' else 'Ausblick' }} · Ans. {{ target.employment_assignment }} · {{ target.part.period_start|zeitraum(target.part.period_end) }}</p><button class="button button--quiet">Diesem Rücklauf als Scan zuordnen</button></form>{% endfor %}
+  {% endcall %}{% endif %}
+  {% if not return_review_enabled %}{% call action('Unterschriebener Rückblick-Scan', 'Dieser Eingang ist der unterschriebene Scan zu einem erfassten Rückblick D oder E.', 'rueckblick-scan') %}
+    <p>Vergleiche Person, Anstellung, Zeitraum, vollständigen Inhalt und die Unterschriften mit dem erfassten Rückblick. Fehlen Unterschriften oder Seiten, nicht übernehmen: korrigierten Scan anfordern und die Prüfung offen lassen.</p>
+    <form method="post" action="{{ url_for('main.assign_inbound_scan', import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><label>Rückblick mit ausstehendem Scan {{ mark() }}<select name="case_id" required><option value="">Bitte eindeutig zuordnen</option>{% for c in scan_cases %}<option value="{{ c.case_id }}" data-review-min="{{ c.review_min }}" data-review-max="{{ c.review_max }}">{{ c.first_name }} {{ c.last_name }} · PN {{ c.employee_pn }} · Ans. {{ c.employment_assignment }} · {{ c.period_start|zeitraum(c.period_end) }}</option>{% endfor %}</select></label><label><input type="checkbox" name="scan_checked" value="yes" required> Zuordnung, vollständiger Inhalt und erforderliche Unterschriften am Scan geprüft.</label><button class="button button--quiet">Geprüften Scan übernehmen und im Personaldossier ablegen</button></form>
+  {% endcall %}{% endif %}
+  {% endif %}
+  {% endif %}
+{% endcall %}
+{% endif %}
+
+{% call fold('Verlauf und Details', 'details', 'Verarbeitung, erkannte Zuordnung, ausgelesener Text') %}
+  {% if parsed.get('automation') %}<h3>Verarbeitung dieses Eingangs</h3><p class="detail-text">{{ {'needs_review':'Zu entscheiden','signature_required':'Angaben automatisch übernommen; früher wegen D oder E zurückgehalten','handoff_pending':'Angaben automatisch übernommen; Ablage im Personaldossier offen','staged':'Automatisch übernommen und im Personaldossier-Ausgang bereitgestellt','duplicate':'Bereits vorhandener Inhalt'}.get(parsed.automation.state,parsed.automation.state) }}</p>{% if parsed.automation.reasons %}<ul class="detail-text">{% for reason in parsed.automation.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}{% endif %}
+  {% if parsed.get('identity_warnings') and not (open_review and not pdf_state.dismissed) %}<p class="detail-text">{{ parsed.identity_warnings|join(' ') }}</p>{% endif %}
+  {% if parsed.get('form_name_hint') %}<p class="detail-text">Fehlende Personalnummer anhand des eindeutigen Formularnamens {{ parsed.form_name_hint.name }} zugeordnet: {{ parsed.form_name_hint.pn }}.</p>{% endif %}
+  <h3>Erkannte technische Zuordnung</h3><p class="detail-text">Personalnummer {{ data.get('pn','Nicht erkannt') }} · Anstellung {{ data.get('ans','Nicht erkannt') }}</p>
+  {% if item.status!='pending' and item.case_id %}<p class="detail-text">Gespräch: {{ item.case_id }}</p>{% endif %}
+  <details class="more-info"><summary>Ausgelesenen Originaltext anzeigen</summary><pre class="pdf-extracted-text">{{ parsed.text }}</pre></details>
+{% endcall %}
 {% if config.HR_GOAL_WORKFLOW and not pdf_state.not_md %}<script src="{{ url_for('static',filename='goal_workflow.js') }}" defer></script>{% endif %}
 {% if not pdf_state.not_md %}<script src="{{ url_for('static', filename='word_pdf_review.js') }}" defer></script>{% endif %}
 {% endblock %}

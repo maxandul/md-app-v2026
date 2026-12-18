@@ -28,7 +28,7 @@ def template():
         cell.font=Font(bold=True,color='FFFFFF')
         cell.fill=PatternFill('solid',fgColor='9C2F25' if required else '175A70')
         cell.comment=Comment('Pflichtspalte zur eindeutigen Zuordnung.' if required else
-            'Im vollständigen Export erwartet. Fehlt die Spalte, bleiben bestehende Werte nach bestätigter Teilübernahme erhalten.', 'MD-Verwaltung')
+            'In der vollständigen Stammdaten-Datei erwartet. Fehlt die Spalte, bleiben bestehende Werte nach bestätigter Teilübernahme erhalten.', 'MD-Verwaltung')
         sheet.column_dimensions[get_column_letter(index)].width=max(18,len(names[0])+2)
     sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
     notes=book.create_sheet('Hinweise')
@@ -184,5 +184,5 @@ def detail(change_id):
 def original(batch_id):
     row=get_db().execute('SELECT * FROM hr_sap_batches WHERE id=?',(batch_id,)).fetchone()
     if not row or not Path(row['stored_path']).is_file():abort(404)
-    if service.legacy.file_sha256(Path(row['stored_path']))!=row['sha256']:abort(409,'Der Originalexport wurde verändert. Bitte dieselbe Originaldatei erneut hochladen.')
+    if service.legacy.file_sha256(Path(row['stored_path']))!=row['sha256']:abort(409,'Die hochgeladene Originaldatei wurde verändert. Bitte dieselbe Datei erneut hochladen.')
     return send_file(row['stored_path'],as_attachment=True,download_name=row['original_filename'])

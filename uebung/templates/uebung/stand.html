@@ -1,16 +1,20 @@
 {% extends 'uebung/_layout.html' %}
+{% from '_bausteine.html' import state_tag, more_info %}
 {% block uebung_title %}Stand der Aufgaben{% endblock %}
 {% block uebung %}
-<section class="page-head"><h1>Stand der Aufgaben</h1>
-<p class="lead">Für die Moderation, nicht für die Testperson. Erreicht: {{ reached }} von 7 prüfbaren Aufgaben; Aufgabe 6 ist eine mündliche Antwort.</p>
-<p><a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a></p></section>
-{% for item in items %}
-<section class="uebung-card uebung-block" id="aufgabe-{{ item.number }}">
-<h2>Aufgabe {{ item.number }} · {{ item.title }} ·
-{% if item.answer %}<span>mündlich</span>{% elif item.reached %}<span class="uebung-state--reached">erreicht</span>{% else %}<span class="uebung-state--open">offen</span>{% endif %}</h2>
-<p>{{ item.criterion }}</p>
-{% if item.answer %}<p><strong>Richtige Antwort:</strong></p><ul>{% for line in item.answer %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
-{% if item.details %}<ul>{% for line in item.details %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+<nav class="breadcrumb"><a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a><span>/</span><span>Stand der Aufgaben</span></nav>
+<section class="page-top">
+<div class="page-title"><h1>Stand der Aufgaben</h1>{{ state_tag(reached ~ ' von 7 erreicht', 'done' if reached == 7 else 'open') }}</div>
+<p>Für die Moderation, nicht für die Testperson. Aufgabe 6 ist eine mündliche Antwort und wird nicht gezählt.</p>
 </section>
+<section class="block"><h2>Aufgaben</h2>
+<ul class="record-list uebung-tasks">
+{% for item in items %}
+<li id="aufgabe-{{ item.number }}"><div class="record-list__main"><strong>Aufgabe {{ item.number }} · {{ item.title }}</strong>
+<p class="detail-text">{{ item.criterion }}</p>
+{% if item.answer %}{% call more_info('Richtige Antwort') %}<ul>{% for line in item.answer %}<li>{{ line }}</li>{% endfor %}</ul>{% endcall %}{% endif %}
+{% if item.details %}{% call more_info('Einzelheiten') %}<ul>{% for line in item.details %}<li>{{ line }}</li>{% endfor %}</ul>{% endcall %}{% endif %}</div>
+<div class="record-list__links">{% if item.answer %}{{ state_tag('mündlich', 'muted') }}{% elif item.reached %}{{ state_tag('erreicht', 'done') }}{% else %}{{ state_tag('offen', 'warning') }}{% endif %}</div></li>
 {% endfor %}
+</ul></section>
 {% endblock %}

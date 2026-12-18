@@ -1,33 +1,50 @@
 {% extends 'base.html' %}{% from 'hr/_person.html' import person %}
+{% from '_bausteine.html' import state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link, mark %}
 {% block title %}Vorjahresziele · MD{% endblock %}
 {% block content %}
-<nav class="breadcrumbs" aria-label="Pfad"><a href="{{ url_for('main.worklist',cycle_id='') }}">Arbeit</a> / Vorjahresziele</nav>
-<div class="page-heading"><p class="kicker">Arbeit · alle Jahre</p><h1>Alte Ziele übernehmen</h1><p>Alte Ausblicke prüfen, betroffene Rückblicke aktualisieren und den Versand nachvollziehen.</p></div>
-<p class="goal-actions"><a class="button button--secondary" href="{{ url_for('main.returns_overview',cycle_id='') }}">Eingänge</a> <a class="button button--secondary" href="{{ url_for('goal_work.dispatches') }}">Versand fortsetzen</a> <a href="{{ url_for('main.goal_sources') }}">Vorjahresziele und Quellen klären</a></p>
-{% if group %}<div class="notice"><strong>{{ group.title }}</strong> · Eingang {{ group.created_at|zeitpunkt }} · <a href="{{ url_for('goal_work.index') }}">Alle Vorjahresziele</a></div>{% endif %}
-<section class="goal-panel" aria-labelledby="goal-overview-title">
-<h2 id="goal-overview-title">Was ist als Nächstes zu tun?</h2>
-{% include 'goal_work/_steps.html' %}
-<p>Einlesen sichert die Dokumente und erkennt Ziele. Vor der Erstellung musst du die Zuordnung und Ziele am Original prüfen und bestätigen.</p>
-<p class="muted">Die Übersicht zählt Dokumente mit Vorjahreszielen über alle Seiten mit den gewählten Such-, Jahr- und OE-Filtern{% if group %} in diesem Eingang{% endif %}; unabhängig vom Arbeitsstandfilter. Ein Dokument kann mehrere Rückblicke betreffen.</p>
-<div class="goal-actions">{% for key,label in labels.items() %}{% if summary.get(key,0) %}<a class="button button--secondary" href="{{ state_url(key) }}"><strong>{{ summary[key] }}</strong> · {{ label }}</a>{% endif %}{% endfor %}</div>
-{% if not summary %}<p>Noch keine passenden Vorjahresziele. Beginne mit «Alte Ausblicke einlesen».</p>{% endif %}
+{% set open_states = labels.keys()|reject('equalto','done')|list %}
+{% set open_total = summary.items()|selectattr('0','in',open_states)|map(attribute='1')|sum %}
+<nav class="breadcrumb" aria-label="Pfad"><a href="{{ url_for('main.worklist',cycle_id='') }}">Arbeit</a><span>/</span><span>Vorjahresziele</span></nav>
+<section class="page-top">
+  <div class="page-title"><h1>Vorjahresziele übernehmen</h1>{% if open_total %}{{ state_tag(open_total ~ (' Dokument offen' if open_total==1 else ' Dokumente offen'),'open') }}{% elif summary %}{{ state_tag('Nichts offen','done') }}{% endif %}</div>
+  <p>Ziele aus alten Ausblicken prüfen, betroffene Rückblicke aktualisieren und an die Führungskräfte versenden.</p>
+  {% include 'goal_work/_steps.html' %}
+  {% if group %}<p class="detail-text">Eingang: <strong>{{ group.title }}</strong> vom {{ group.created_at|zeitpunkt }} · <a href="{{ url_for('goal_work.index') }}">Alle Vorjahresziele anzeigen</a></p>{% endif %}
 </section>
-<details class="goal-panel" id="upload"><summary>Alte Ausblicke einlesen</summary><form action="{{ url_for('goal_work.upload') }}" method="post" enctype="multipart/form-data" data-busy="Die Dokumente werden hochgeladen und gelesen. Das kann eine Minute dauern.">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Word oder PDF<input type="file" name="forms" accept=".docx,.docm,.pdf" multiple required></label><label>Zieljahr, falls im Dokument nicht erkennbar<input type="number" name="goal_year" min="2020" max="2100"></label><button class="button">Einlesen und prüfen</button><p class="muted">Gesicherte Mailanhänge kannst du direkt im Eingang öffnen. Ein erneuter Upload ist nicht nötig.</p></form></details>
-<form method="get" class="compact-filter">
+
+{% if open_total %}{% call todo('Was ist als Nächstes zu tun?') %}
+<ul class="record-list">{% for key,label in labels.items() if key!='done' and summary.get(key,0) %}<li><div class="record-list__main"><a href="{{ state_url(key) }}"><strong>{{ summary[key] }}</strong> · {{ label }}</a></div></li>{% endfor %}</ul>
+{% call more_info() %}<p>Gezählt werden Dokumente mit Vorjahreszielen über alle Seiten, mit den gewählten Such-, Jahr- und OE-Filtern{% if group %} in diesem Eingang{% endif %}. Ein Dokument kann mehrere Rückblicke betreffen.</p>{% endcall %}
+{% endcall %}
+{% else %}{{ nothing_to_do('Keine offenen Vorjahresziele. Neue alte Ausblicke liest du unten ein.' if not summary else 'Alle Vorjahresziele dieser Auswahl sind abgeschlossen.') }}{% endif %}
+
+{% call fold('Alte Ausblicke einlesen','upload','Schritt 1 · Word oder PDF hochladen', open=not summary) %}
+<form action="{{ url_for('goal_work.upload') }}" method="post" enctype="multipart/form-data" data-busy="Die Dokumente werden hochgeladen und gelesen. Das kann eine Minute dauern.">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Word oder PDF {{ mark() }}<input type="file" name="forms" accept=".docx,.docm,.pdf" multiple required></label><label>Zieljahr, falls im Dokument nicht erkennbar {{ mark(false) }}<input type="number" name="goal_year" min="2020" max="2100"></label><div class="button-row"><button class="button button--primary">Einlesen und prüfen</button></div>
+<p class="detail-text">Gesicherte Mailanhänge kannst du direkt im Eingang öffnen. Ein erneuter Upload ist nicht nötig.</p></form>
+{% endcall %}
+
+<section class="block" id="liste"><h2>Dokumente mit Vorjahreszielen</h2>
+<form method="get" class="compact-filter" aria-label="Auswahl">
 {% if filters.batch_id %}<input type="hidden" name="batch_id" value="{{ filters.batch_id }}">{% endif %}
-<label>Name, PN oder Datei<input type="search" name="q" value="{{ filters.q }}"></label>
-<label>Arbeitsstand<select name="state"><option value="open"{% if filters.state=='open' %} selected{% endif %}>Alle offenen</option><option value="all"{% if filters.state=='all' %} selected{% endif %}>Alle einschliesslich Verlauf</option>{% for key,label in labels.items() %}<option value="{{ key }}"{% if filters.state==key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-<label>Zieljahr<input type="number" name="year" value="{{ filters.year or '' }}"></label><label>Aktuelle Anstellungs-OE<input name="org_unit" value="{{ filters.org_unit }}"></label>
-<label>Pro Seite<select name="page_size">{% for size in (25,50,100) %}<option{% if page_size==size %} selected{% endif %}>{{ size }}</option>{% endfor %}</select></label><button class="button">Filtern</button><a href="{{ url_for('goal_work.index') }}">Filter zurücksetzen</a>
+<div><label for="g-q">Name, PN oder Datei</label><input id="g-q" type="search" name="q" value="{{ filters.q }}"></div>
+<div><label for="g-state">Arbeitsstand</label><select id="g-state" name="state"><option value="open"{% if filters.state=='open' %} selected{% endif %}>Alle offenen</option><option value="all"{% if filters.state=='all' %} selected{% endif %}>Alle einschliesslich Verlauf</option>{% for key,label in labels.items() %}<option value="{{ key }}"{% if filters.state==key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="g-year">Zieljahr</label><input id="g-year" type="number" name="year" value="{{ filters.year or '' }}"></div><div><label for="g-oe">Aktuelle Anstellungs-OE</label><input id="g-oe" name="org_unit" value="{{ filters.org_unit }}"></div>
+<div><label for="g-size">Pro Seite</label><select id="g-size" name="page_size">{% for size in (25,50,100) %}<option{% if page_size==size %} selected{% endif %}>{{ size }}</option>{% endfor %}</select></div><button class="button button--small">Filtern</button> <a href="{{ url_for('goal_work.index') }}">Filter zurücksetzen</a>
 </form>
-<p><strong>{{ total }} {{ 'Dokument' if total==1 else 'Dokumente' }} mit Vorjahreszielen</strong> · Seite {{ page }} von {{ pages }}. Offene Altjahre bleiben ohne Jahresfilter sichtbar.</p>
+<p><strong>{{ total }} {{ 'Dokument' if total==1 else 'Dokumente' }}</strong> · Seite {{ page }} von {{ pages }}{% if summary.get('done') and filters.state=='open' %} · <a href="{{ state_url('done') }}">{{ summary.done }} {{ 'abgeschlossenes' if summary.done==1 else 'abgeschlossene' }} anzeigen</a>{% endif %}</p>
 <form method="get" action="{{ url_for('goal_work.outputs') }}"><input type="hidden" name="back" value="{{ request.full_path }}">
 {% if rows %}<div class="table-wrap"><table data-server-paginated data-bulk-selection="source" data-bulk-page><thead><tr><th>Auswahl</th><th>Person / Anstellung</th><th>Zieljahr / Original</th><th>Nächste Aktion</th></tr></thead><tbody>
-{% for row in rows %}<tr><td>{% if row.status=='confirmed' %}<input type="checkbox" name="source" value="{{ row.id }}" aria-label="Vorjahresziele für {{ row.first_name }} {{ row.last_name }} auswählen">{% else %}<a href="{{ url_for('goal_work.source',source_id=row.id,back=request.full_path) }}">Ziele prüfen</a>{% endif %}</td><td>{{ person(row) }}</td><td>{{ row.goal_year or 'Jahr klären' }}<br>{{ row.original_filename }}</td><td><a href="{{ (url_for('goal_work.outputs',source=row.id,back=request.full_path) if row.status=='confirmed' and row.task_state not in ('done','withdrawal') else url_for('goal_work.source',source_id=row.id,back=request.full_path)) }}">{{ labels[row.task_state] }}</a>{% if row.next_reason %}<p>{{ row.next_reason }}</p>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div><p>Die Auswahl gilt nur für diese Seite. Bei einem Filterwechsel wird sie aufgehoben.</p><button class="button">Rückblicke der Auswahl vorbereiten</button>
+{% for row in rows %}<tr><td>{% if row.status=='confirmed' %}<input type="checkbox" name="source" value="{{ row.id }}" aria-label="Vorjahresziele für {{ row.first_name }} {{ row.last_name }} auswählen">{% else %}<a href="{{ url_for('goal_work.source',source_id=row.id,back=request.full_path) }}">Ziele prüfen</a>{% endif %}</td><td>{{ person(row) }}</td><td>{{ row.goal_year or 'Jahr klären' }}<br><span class="detail-text">{{ row.original_filename }}</span></td><td><a href="{{ (url_for('goal_work.outputs',source=row.id,back=request.full_path) if row.status=='confirmed' and row.task_state not in ('done','withdrawal') else url_for('goal_work.source',source_id=row.id,back=request.full_path)) }}">{{ labels[row.task_state] }}</a>{% if row.next_reason %}<p class="detail-text">{{ row.next_reason }}</p>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><div class="button-row"><button class="button button--primary">Rückblicke der Auswahl vorbereiten</button></div><p class="detail-text">Die Auswahl gilt nur für diese Seite. Bei einem Filterwechsel wird sie aufgehoben.</p>
 {% else %}<div class="empty-state">Keine Vorjahresziele für diese Auswahl. <a href="{{ url_for('goal_work.index',state='all') }}">Filter zurücksetzen und Verlauf anzeigen</a></div>{% endif %}
 </form>
 <nav class="goal-actions" aria-label="Listenseiten">{% if page>1 %}<a href="{{ page_url(page-1) }}">Vorherige Seite</a>{% endif %}{% if page<pages %}<a href="{{ page_url(page+1) }}">Nächste Seite</a>{% endif %}</nav>
+</section>
+
+{% call fold('Weitere Aktionen','weitere-aktionen','Eingänge, Versand, Quellen klären') %}
+{{ action_link('Eingänge','Gesicherte Mailanhänge und PDF-Eingänge mit Ausblicken.',url_for('main.returns_overview',cycle_id='')) }}
+{{ action_link('Versand fortsetzen','Vorbereitete Mails mit aktualisierten Rückblicken an die Führungskräfte.',url_for('goal_work.dispatches')) }}
+{{ action_link('Vorjahresziele und Quellen klären','Mehrere Quellen einer Person vergleichen und die massgebende festlegen.',url_for('main.goal_sources')) }}
+{% endcall %}
 {% endblock %}

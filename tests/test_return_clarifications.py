@@ -363,12 +363,41 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
         self.assertEqual(self.item(copy)['duplicate_of'], first)
         self.assertIn('von HR in der Prüfliste bestätigt', self.item(copy)['review_note'])
 
-    def test_master_data_reasons_point_to_the_next_import(self):
+    def test_unknown_number_without_a_known_name_offers_the_search_and_the_next_import(self):
         item = self.stage('unknown', pn='999999', manager='111116')
         self.assertEqual(self.entry(item).decision.reason, 'person_unknown')
         options = self.options(item)
-        self.assertEqual((options['kind'], options['choices'], options['search']), ('master_data', [], False))
-        self.assertIn('Nach dem nächsten Stammdaten-Import wird neu ausgewertet.', self.page())
+        self.assertEqual((options['kind'], options['choices'], options['search']), ('person', [], True))
+        html = self.page()
+        self.assertIn('Von wem ist das Dokument?', html)
+        self.assertIn('name="suche"', html)
+        self.assertIn('Ist die Person neu, wird nach dem nächsten Stammdaten-Import neu ausgewertet.', html)
+
+    def test_mistyped_number_with_the_name_of_one_person_is_confirmed_in_the_line(self):
+        item = self.stage('typo', pn='999999', manager='111117', employee_name='Rufname5 Nachname5')
+        self.assertEqual(self.entry(item).decision.reason, 'person_unknown')
+        html = self.page()
+        self.assertIn('Ist das Dokument von Rufname5 Nachname5 (Personalnummer 111115)?', html)
+        self.assertIn('Ja, ist Rufname5 Nachname5', html)
+        self.assertIn('Andere Person', html)
+        self.assertIn('Ist die Person neu, wird nach dem nächsten Stammdaten-Import neu ausgewertet.', html)
+        self.clarify(item, 'person_number', '111115')
+        self.take_over()
+        self.assert_taken_over_by_hr(item, ['person'], case_id='2025-111117-111115')
+
+    def test_mistyped_number_with_a_name_two_people_share_proposes_nobody(self):
+        with self.db:
+            self.db.execute("UPDATE persons SET first_name='Rufname5',last_name='Nachname5' WHERE person_number='111114'")
+        item = self.stage('shared', pn='999999', manager='111117', employee_name='Rufname5 Nachname5')
+        options = self.options(item)
+        self.assertEqual((options['kind'], options['choices'], options['search']), ('person', [], True))
+
+    def test_other_master_data_reasons_point_to_the_next_import(self):
+        decision = rules.decide('entry_date_missing', document_type='review')
+        entry = decisions.ResolvedEntry(1, decision, decision, {'apply_code': ''})
+        options = clarifications.options_for(self.db, entry)
+        self.assertEqual((options['kind'], options['note'], options['search']),
+                         ('master_data', 'Nach dem nächsten Stammdaten-Import wird neu ausgewertet.', False))
 
 
 class RulesAndTakeoverTest(ClarifyFixture, unittest.TestCase):

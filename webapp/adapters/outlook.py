@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -153,6 +154,43 @@ def review_sandbox() -> bool:
         return False
 
 
+PRACTICE_STAND_IN_KEY = "OUTLOOK_STAND_IN"
+
+
+def practice_mode() -> bool:
+    """Der Übungsmodus (``HR_PRACTICE`` in der App-Konfiguration oder in der Umgebung) ist aktiv."""
+    if os.environ.get("HR_PRACTICE", "").strip() not in ("", "0"):
+        return True
+    try:
+        from flask import current_app, has_app_context
+        return has_app_context() and bool(current_app.config.get("HR_PRACTICE"))
+    except ImportError:
+        return False
+
+
+def practice_stand_in():
+    """Im Übungsmodus der Outlook-Stellvertreter der App, sonst ``None``.
+
+    Letzte Sperre: Im Übungsmodus erreicht kein Weg COM oder Outlook. Fehlt der
+    Stellvertreter (``OUTLOOK_STAND_IN``), bricht jeder Zugriff mit einer Meldung ab.
+    """
+    if not practice_mode():
+        return None
+    stand_in = None
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context():
+            stand_in = current_app.config.get(PRACTICE_STAND_IN_KEY)
+    except ImportError:
+        stand_in = None
+    if stand_in is None:
+        raise OutlookUnavailableError(
+            "Übungsmodus: Outlook bleibt gesperrt, und es ist kein Übungs-Postausgang hinterlegt. "
+            "Bitte die Übung über MD-Uebung.bat neu starten."
+        )
+    return stand_in
+
+
 class OutlookDraftAdapter:
     """Erzeugt oder versendet S/MIME-markierte Outlook-Nachrichten."""
 
@@ -204,6 +242,11 @@ class OutlookDraftAdapter:
     ) -> DraftResult:
         if review_sandbox():
             raise OutlookUnavailableError("HR-Test: Outlook-Zugriff bleibt gesperrt.")
+        stand_in = practice_stand_in()
+        if stand_in is not None:
+            method = stand_in.send_encrypted if send_now else stand_in.create_encrypted_draft
+            return method(sender_email=sender_email, recipient_email=recipient_email, subject=subject,
+                          body_html=body_html, attachments=attachments)
         try:
             import pythoncom
             import win32com.client as win32
@@ -280,6 +323,11 @@ class OutlookInboxAdapter:
         self, *, mailbox_name: str, limit: int = 1000
     ) -> list[InboundMessage]:
         self.read_errors = []
+        stand_in = practice_stand_in()
+        if stand_in is not None:
+            messages = stand_in.read_messages(mailbox_name=mailbox_name, limit=limit)
+            self.read_errors = list(getattr(stand_in, "read_errors", []))
+            return messages
         try:
             import pythoncom
             import win32com.client as win32
@@ -389,6 +437,15 @@ class OutlookInboxAdapter:
         if not recipient_email:
             raise ForwardNotSubmittedError('HR-Absenderadresse fehlt. Bitte unter «Einrichtung» eintragen.')
         try:
+            stand_in = practice_stand_in()
+        except OutlookUnavailableError as exc:
+            raise ForwardNotSubmittedError(str(exc)) from exc
+        if stand_in is not None:
+            return stand_in.forward_for_processing(
+                mailbox_name=mailbox_name, entry_id=entry_id, recipient_email=recipient_email,
+                subject=subject, body_text=body_text, attachment_indices=attachment_indices,
+                attachment_manifest=attachment_manifest, token=token)
+        try:
             import pythoncom
             import win32com.client as win32
         except ImportError as exc:
@@ -451,6 +508,9 @@ class OutlookInboxAdapter:
     def move_message(
         self, *, mailbox_name: str, entry_id: str, target_folder: str
     ) -> str:
+        stand_in = practice_stand_in()
+        if stand_in is not None:
+            return stand_in.move_message(mailbox_name=mailbox_name, entry_id=entry_id, target_folder=target_folder)
         try:
             import pythoncom
             import win32com.client as win32

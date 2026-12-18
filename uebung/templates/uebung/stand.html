@@ -1,0 +1,16 @@
+{% extends 'uebung/_layout.html' %}
+{% block uebung_title %}Stand der Aufgaben{% endblock %}
+{% block uebung %}
+<section class="page-head"><h1>Stand der Aufgaben</h1>
+<p class="lead">Für die Moderation, nicht für die Testperson. Erreicht: {{ reached }} von 7 prüfbaren Aufgaben; Aufgabe 6 ist eine mündliche Antwort.</p>
+<p><a href="{{ url_for('uebung.index') }}">Zur Übungsseite</a></p></section>
+{% for item in items %}
+<section class="uebung-card uebung-block" id="aufgabe-{{ item.number }}">
+<h2>Aufgabe {{ item.number }} · {{ item.title }} ·
+{% if item.answer %}<span>mündlich</span>{% elif item.reached %}<span class="uebung-state--reached">erreicht</span>{% else %}<span class="uebung-state--open">offen</span>{% endif %}</h2>
+<p>{{ item.criterion }}</p>
+{% if item.answer %}<p><strong>Richtige Antwort:</strong></p><ul>{% for line in item.answer %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+{% if item.details %}<ul>{% for line in item.details %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

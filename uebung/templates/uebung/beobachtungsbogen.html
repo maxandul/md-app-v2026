@@ -1,0 +1,22 @@
+{% extends 'uebung/_layout.html' %}
+{% block uebung_title %}Beobachtungsbogen{% endblock %}
+{% block uebung %}
+<section class="page-head"><h1>Beobachtungsbogen</h1>
+<table class="uebung-head"><tr><td>Testperson (Kürzel, kein Name)</td><td>____________</td><td>Datum</td><td>____________</td><td>Moderation</td><td>____________</td></tr></table></section>
+{% for title in titles %}
+<section class="uebung-card uebung-block">
+<h2>Aufgabe {{ loop.index }} · {{ title }}</h2>
+<p>Start (Uhrzeit) ________ &nbsp; Ende (Uhrzeit) ________</p>
+<p class="uebung-choices"><strong>Gelöst:</strong> <span>☐ ohne Hilfe</span><span>☐ mit einem Hinweis</span><span>☐ nicht gelöst</span></p>
+<p>Wo gestockt oder falsch abgebogen?</p><div class="uebung-box"></div>
+<p>Wörter, die nicht verstanden wurden</p><div class="uebung-line"></div>
+<p>Zitat</p><div class="uebung-line"></div>
+<p class="uebung-choices"><strong>Wie leicht war das?</strong> <span>☐ 1</span><span>☐ 2</span><span>☐ 3</span><span>☐ 4</span><span>☐ 5</span> (1 = sehr schwer, 5 = sehr leicht)</p>
+</section>
+{% endfor %}
+<section class="uebung-card uebung-block"><h2>Zum Schluss</h2>
+{% for question in ['Was war am schwierigsten?', 'Was hat dich überrascht?', 'Was hat gefehlt?'] %}
+<p>{{ question }}</p><div class="uebung-box"></div>
+{% endfor %}
+</section>
+{% endblock %}

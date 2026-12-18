@@ -51,6 +51,48 @@ def check_start(app, env, marker, label):
     print(f'{label}: BAT startup, HTTP, assets and browser handoff passed', flush=True)
 
 
+def check_practice_start(app, env, root):
+    """MD-Uebung.bat builds a fresh practice folder and serves it on 127.0.0.1:5055 with the band."""
+    marker = root / 'practice-browser.txt'
+    probe = root / 'practice_probe.py'
+    probe.write_text(
+        "import pathlib, sys, urllib.request\n"
+        "opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))\n"
+        "with opener.open(sys.argv[1], timeout=10) as response:\n"
+        "    assert response.status == 200\n"
+        "    page = response.read().decode('utf-8')\n"
+        "    assert 'erfundene Personen' in page and 'Übungs-Postausgang' in page\n"
+        f"pathlib.Path({str(marker)!r}).write_text(sys.argv[1])\n"
+    )
+    practice_env = dict(env, BROWSER=f'"{Path(sys.executable).as_posix()}" "{probe.as_posix()}" %s')
+    practice_env.pop('HR_PRACTICE', None)
+    before = set((app / 'instance' / 'uebung').glob('*')) if (app / 'instance' / 'uebung').exists() else set()
+    log = root / 'practice-start.log'
+    with log.open('wb') as output:
+        process = subprocess.Popen(
+            [os.environ['COMSPEC'], '/d', '/c', 'MD-Uebung.bat'], cwd=app, env=practice_env,
+            stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline and process.poll() is None:
+                if marker.exists():
+                    assert marker.read_text() == 'http://127.0.0.1:5055/uebung'
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError('No ready practice app/browser: ' + log.read_text(encoding='utf-8', errors='replace'))
+        finally:
+            subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            process.wait(timeout=15)
+    text = log.read_text(encoding='utf-8', errors='replace')
+    assert 'Übungs-App läuft auf http://127.0.0.1:5055/uebung' in text, text
+    created = set((app / 'instance' / 'uebung').glob('*')) - before
+    assert len(created) == 1 and (created.pop() / 'uebung.sqlite3').exists(), text
+    print('Practice: MD-Uebung.bat build, HTTP on 127.0.0.1:5055 and band passed', flush=True)
+
+
 def main():
     if sys.platform != 'win32':
         raise SystemExit('Run this smoke check on Windows.')
@@ -90,6 +132,7 @@ def main():
             assert 'Alle benoetigten Pakete sind vorhanden' in installed.stdout, installed.stdout
             print(f'{label}: INSTALL_MD.bat completed', flush=True)
             check_start(app, env, marker, label)
+        check_practice_start(app, env, root)
         # Import failures must stop the launcher visibly before any browser handoff.
         broken = root / 'broken dependency'
         broken.mkdir()

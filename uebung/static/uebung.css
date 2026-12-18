@@ -1,0 +1,21 @@
+/* Übungsseiten: schlicht am Bildschirm, A4 beim Drucken. */
+.uebung-card { border: 1px solid #c8d0d8; border-radius: .4rem; padding: 1rem 1.25rem; margin: 1rem 0; background: #fff; }
+.uebung-card h2 { margin-top: 0; }
+.uebung-task { font-size: 1.15rem; line-height: 1.6; }
+.uebung-notes { border-bottom: 1px solid #999; height: 2.2rem; margin: 0; }
+.uebung-line { border-bottom: 1px solid #999; min-height: 1.8rem; margin: .4rem 0 .8rem; }
+.uebung-box { border: 1px solid #999; min-height: 4.5rem; margin: .3rem 0 .8rem; }
+.uebung-choices span { display: inline-block; margin-right: 1.5rem; }
+.uebung-state--reached { color: #1a7f37; font-weight: 650; }
+.uebung-state--open { color: #b42318; font-weight: 650; }
+.uebung-text { white-space: pre-wrap; }
+.uebung-head td { padding: .3rem 1rem .3rem 0; }
+@media print {
+  @page { size: A4; margin: 16mm; }
+  .practice-band, .skip-link, .messages, .page-chapters, .uebung-screen-only { display: none !important; }
+  body { font-size: 11pt; }
+  .uebung-card { border: 0; padding: 0; margin: 0; }
+  .uebung-page { break-after: page; page-break-after: always; }
+  .uebung-page:last-child { break-after: auto; page-break-after: auto; }
+  .uebung-block { break-inside: avoid; }
+}

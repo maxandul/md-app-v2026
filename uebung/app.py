@@ -18,6 +18,7 @@ from webapp import create_app
 from webapp.organisation import DEFAULTS
 
 from . import bestand
+from .dateien import write_text
 from .outlook import PracticeOutlook
 
 HOST = '127.0.0.1'
@@ -108,6 +109,6 @@ def create_practice_app(directory: Path, *, today: date | None = None, testing: 
     app.register_blueprint(bp)
     facts = bestand.build(app, stand_in, directory, today)
     facts.update(today=today.isoformat(), created=datetime.now().astimezone().isoformat(timespec='seconds'))
-    (directory / STATE_FILE).write_text(json.dumps(facts, ensure_ascii=False, indent=2), encoding='utf-8')
+    write_text(directory / STATE_FILE, json.dumps(facts, ensure_ascii=False, indent=2))
     app.config['PRACTICE_FACTS'] = facts
     return app

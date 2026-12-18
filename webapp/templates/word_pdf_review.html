@@ -154,6 +154,9 @@
 {% endif %}
 
 {# ---- Rare interventions ---- #}
+{# An outlook stays usable for the goals of the next review after it was taken over; only a dismissed one is not. #}
+{% set is_outlook = parsed.get('data',{}).get('document_kind')=='outlook' %}
+{% set prior_goals_action %}{% call action('Als Vorjahresziele bearbeiten', 'Dieser Ausblick liefert die Ziele für den nächsten Rückblick. Eine bereits erfolgte Ablage im Personaldossier wird nicht wiederholt.', 'vorjahresziele') %}<form method="post" action="{{ url_for('goal_work.from_pdf',import_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ session.goal_csrf }}"><button class="button button--quiet">Diesen Ausblick als Vorjahresziele bearbeiten</button></form>{% endcall %}{% endset %}
 {% if item.status=='pending' %}
 {% set scan_like = reviewed.get('source_role')=='scan' or parsed.get('shared_scan_person') %}
 {% call fold('Weitere Aktionen', 'weitere-aktionen', 'Ausschluss aufheben' if pdf_state.not_md else 'Ausschliessen, zurückstellen, als Feedback, Scan oder Vorjahresziele behandeln', open=posted_action in ('not_md','dismiss','expect_current','reopen') and not pdf_state.dismissed and not pdf_state.not_md) %}
@@ -166,7 +169,7 @@
   {% call action('Zurückstellen', 'Nimmt den Eingang aus der offenen Prüfung, ohne Ablage im Personaldossier. Wieder öffnen ist jederzeit möglich.', 'zurueckstellen') %}<p>Begründe es in der Prüfnotiz unter «Übernehmen».</p><button class="button button--quiet" form="pruef-form" name="action" value="dismiss" formnovalidate>Zurückstellen</button>{% endcall %}
   {% if expect_targets %}{% call action('Aktuelle Version weiter erwarten', 'Die Führungskraft im Formular weicht ab: Dieses Dokument nicht übernehmen, der Rückblick oder Ausblick bleibt offen.', 'weiter-erwarten') %}<p>Wähle oben das Gespräch, begründe den Entscheid in der Prüfnotiz und bestätige die Prüfung am Original.</p><button class="button button--quiet" form="pruef-form" name="action" value="expect_current">Aktuelle Version weiter erwarten</button>{% endcall %}{% endif %}
   {% call action('Als Feedback prüfen', 'Das Dokument ist ein Feedback an eine Führungskraft.', 'feedback') %}<form method="post" action="{{ url_for('main.classify_feedback',import_id=item.id) }}"><input type="hidden" name="revision" value="{{ pdf_state.revision }}"><button class="button button--quiet">Als Feedback prüfen</button></form>{% endcall %}
-  {% if parsed.get('data',{}).get('document_kind')=='outlook' %}{% call action('Als Vorjahresziele bearbeiten', 'Dieser Ausblick liefert die Ziele für den nächsten Rückblick. Eine bereits erfolgte Ablage im Personaldossier wird nicht wiederholt.', 'vorjahresziele') %}<form method="post" action="{{ url_for('goal_work.from_pdf',import_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ session.goal_csrf }}"><button class="button button--quiet">Diesen Ausblick als Vorjahresziele bearbeiten</button></form>{% endcall %}{% endif %}
+  {% if is_outlook %}{{ prior_goals_action }}{% endif %}
   {% if return_review_enabled and evidence_targets %}{% call action('Als Scan zu bereits übernommenen Angaben zuordnen', 'Für einen zusätzlichen unterschriebenen Scan, ohne die Angaben doppelt zu übernehmen.', 'als-scan', open=scan_like) %}
     {% call more_info() %}<p>Enthält das Original Rückblick und Ausblick derselben Person, ordne es zuerst einem Teil zu und verwende danach dort «Gemeinsamen Scan auch dem anderen Teil zuordnen». Nach der Zuordnung ist der Scan für das Personaldossier fällig.</p>{% endcall %}
     {% for target in evidence_targets %}<form method="post" action="{{ url_for('return_work.act',document_id=target.id) }}" class="evidence-target"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="action" value="attach"><input type="hidden" name="revision" value="{{ target.revision }}"><input type="hidden" name="token" value="{{ target.token }}"><input type="hidden" name="import_id" value="{{ item.id }}"><input type="hidden" name="back" value="{{ request.full_path }}"><p>{{ target.first_name }} {{ target.last_name }} · {{ 'Rückblick' if target.document_kind=='review' else 'Ausblick' }} · Ans. {{ target.employment_assignment }} · {{ target.part.period_start|zeitraum(target.part.period_end) }}</p><button class="button button--quiet">Diesem Rücklauf als Scan zuordnen</button></form>{% endfor %}
@@ -178,6 +181,8 @@
   {% endif %}
   {% endif %}
 {% endcall %}
+{% elif is_outlook and not pdf_state.dismissed %}
+{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Als Vorjahresziele bearbeiten') %}{{ prior_goals_action }}{% endcall %}
 {% endif %}
 
 {% call fold('Verlauf und Details', 'details', 'Verarbeitung, erkannte Zuordnung, ausgelesener Text') %}

@@ -228,9 +228,8 @@ Durchlauf jetzt eintreffen.
 - [x] **Trockenlauf bauen:** `MD-Trockenlauf.bat` wertet die bereits eingegangenen
       Dokumente nach den neuen Regeln aus, ohne etwas zu ändern. Die Regeln stehen in
       `webapp/services/return_rules.py` und werden für die Automatik wiederverwendet.
-- [ ] **Trockenlauf am Arbeitsplatz ausführen** und die Zusammenfassung auswerten.
-      Das zeigt die tatsächliche Automatikquote und entscheidet die offenen
-      Regelfragen unten.
+- [x] **Trockenlauf am Arbeitsplatz ausgeführt** und die Zusammenfassung ausgewertet
+      (mehrere Läufe im Dezember 2026; Ergebnisse und Entscheide weiter unten).
 - [x] **Kern ohne Oberfläche:** Der Einlesevorgang berechnet je PDF den Entscheid nach
       den neuen Regeln (`webapp/services/return_decisions.py`), speichert ihn
       (`hr_return_rule_outcomes`, Migration 015) und übernimmt «Angenommen» ohne
@@ -328,10 +327,12 @@ Durchlauf jetzt eintreffen.
       Einlesevorgang zuerst ein lesbarer Scan, wird er das Dokument und das PDF danach
       erledigt (Ablage richtig: nur der Scan; Inhalte des PDF fehlen). Scans ohne lesbare
       Person bilden kein Paar.
-- [ ] Automatik standardmässig an, sobald die Oberfläche steht.
-- [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
-- [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
-      als «Alle Angaben anzeigen» erreichbar.
+- [ ] Automatik standardmässig an: Die Oberfläche steht; die Vorgabe bleibt «Aus», bis die
+      Abnahme mit echten Daten am Arbeitsplatz vorliegt (Entscheid des Auftraggebers).
+- [x] Ergebnis je Einlesevorgang mit Korrekturmöglichkeit je Zeile: umgesetzt als «Ergebnis
+      der Auswertung» mit Prüfliste unter «Eingänge».
+- [x] Ausnahmen als kurze Zeilen mit Grund und Entscheid statt als Grossformular. Das
+      bisherige Formular bleibt als «Alle Angaben» erreichbar.
 - [x] Nachforderungsliste mit einer Sammelmail je Führungskraft.
 - [x] Bei D/E «Scan erforderlich» vermerken statt Unterschriften prüfen; das PDF wird
       trotzdem abgelegt. PDF und Scan eines Dokuments sind zwei getrennte Übergaben, jede
@@ -402,13 +403,13 @@ Feedback).**
 - Gewählter Weg: lokale Texterkennung mit der in Windows eingebauten OCR
   (`webapp/adapters/windows_ocr.py`, Pakete in `requirements-ocr.txt`). Sie läuft
   offline. Die App braucht die Pakete nicht, solange die Texterkennung nur gemessen wird.
-- [ ] **OCR-Messung am Arbeitsplatz:** `MD-Trockenlauf-OCR.bat` liest die Scans ohne
+- [x] **OCR-Messung am Arbeitsplatz** (ausgeführt, Ergebnis unten): `MD-Trockenlauf-OCR.bat` liest die Scans ohne
       verwertbaren Text mit Windows-OCR, wendet dieselben Regeln an und berichtet in
       Abschnitt 11 der Zusammenfassung nur Zahlen. Der Code ist unter Windows noch nie
       gelaufen; ein eingebauter Selbsttest zeigt, ob die Erkennung überhaupt arbeitet.
-- [ ] Nach der Messung entscheiden: Texterkennung in den Einlesevorgang einbauen, oder
-      ergänzend einen maschinenlesbaren Code je Person und Gesprächsteil auf das
-      Formular drucken. Handschriftliche Angaben liest keine der beiden Lösungen.
+- [x] Nach der Messung entschieden: Die Texterkennung ist im Einlesevorgang eingebaut
+      (Scans ohne lesbaren Text werden einmal gelesen). Ein maschinenlesbarer Code auf dem
+      Formular wurde nicht umgesetzt. Handschriftliche Angaben liest die Texterkennung nicht.
 
 **Ergebnis der OCR-Messung (13. Dezember 2026).** Die Windows-Texterkennung arbeitet am
 Arbeitsplatz ohne Abbruch und liest jeden Scan (0,6 Sekunden je Seite). Angenommen werden

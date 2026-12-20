@@ -67,6 +67,17 @@ Listen zeigen Offenes. Erledigtes eingeklappt mit Anzahl:
 - Formulare, deren Antwort eine Datei ist (Download), erhalten `data-busy="off"`.
 - Öffnet ein Link einen Anker in einem eingeklappten Teil (`#aendern`), klappt `page_open.js` ihn auf.
 
+## 6a. Aussagen über den Stand
+Eine Seite darf nichts behaupten, was nicht stimmt. Drei Regeln:
+- **«Nichts zu tun»** steht nur, wenn wirklich nichts fehlt – weder ein Entscheid von HR noch ein
+  Schritt der App, der noch aussteht (z. B. ein Versand an die neue Führungskraft).
+- **Eine Zahl neben «offen», «zu tun» oder «zu entscheiden»** zählt nur, was HR in der App tun muss.
+  Was auf eine Führungskraft wartet, heisst «wartet» oder «nachgefordert»; was nur im SAP lösbar ist,
+  heisst «im SAP nachtragen». Beides steht getrennt und zählt nicht mit. Dieselbe Sache hat auf jeder
+  Seite dieselbe Zahl.
+- **Eine Ergebnis-Meldung** nennt, was als Nächstes ansteht, mit Link dorthin – oder sagt
+  ausdrücklich, dass nichts ansteht. Sie nennt Knöpfe mit der Beschriftung, die auf der Seite steht.
+
 ## 7. Sprache
 - Du-Form, kurze Sätze, HR-Wörter statt Systemwörter («Automatisch übernommen, nicht von HR gegengelesen»).
 - Schweizer Schreibweise: kein ß, immer ss; Umlaute ä, ö, ü normal schreiben.

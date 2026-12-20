@@ -67,9 +67,10 @@ def export(cycle_id):
         except (BadSignature,ValueError,KeyError,TypeError) as exc:flash(str(exc) or 'Die Bestätigung ist abgelaufen. Bitte den Stand unten erneut bestätigen.','error')
     try:plan=views.export_plan(db,cycle_id)
     except LookupError:abort(404)
-    filtered=[r for r in plan['rows'] if (not request.args.get('state') or r['state']==request.args['state']) and request.args.get('q','').casefold() in (r['first_name']+' '+r['last_name']+' '+str(r.get('manager_name',''))+' '+str(r['part']['employee_org_unit'] if r['part'] else '')).casefold()]
+    filtered=[r for r in plan['rows'] if views.matches(r,request.args.get('state','')) and request.args.get('q','').casefold() in (r['first_name']+' '+r['last_name']+' '+str(r.get('manager_name',''))+' '+str(r['part']['employee_org_unit'] if r['part'] else '')).casefold()]
     pages=max(1,(len(filtered)+24)//25);number=min(max(request.args.get('page',1,type=int),1),pages)
     return page(plan,rows=filtered[(number-1)*25:number*25],page=number,pages=pages,total=len(filtered),labels=views.LABELS,
+        filters=views.filters(plan),waiting_labels={k:v[0] for k,v in views.WAITING_REASONS.items()},
         review_token=token('sap',cycle_id,plan['fingerprint']))
 
 
@@ -82,8 +83,12 @@ def batch(batch_id):
         WHERE s.batch_id=? ORDER BY e.last_name,e.first_name,s.id''',(batch_id,))]
     for row in rows:
         row['evidence']=json.loads(row.get('evidence_json') or '{}')
+    replacements=views.replacement_summary([{'date_origin':r['evidence'].get('date_origin'),'dialog_date':r['dialog_date']} for r in rows])
+    only_replaced=request.args.get('datum')=='ersatz'
+    if only_replaced:rows=[r for r in rows if r['evidence'].get('date_origin','form')!='form']
     page=max(1,request.args.get('page',1,type=int));pages=max(1,(len(rows)+24)//25);page=min(page,pages)
-    return render('export_work/batch.html',batch=batch,rows=rows[(page-1)*25:page*25],page=page,pages=pages)
+    return render('export_work/batch.html',batch=batch,rows=rows[(page-1)*25:page*25],page=page,pages=pages,
+        replacements=replacements,only_replaced=only_replaced)
 
 
 @bp.route('/<int:cycle_id>/abschluss',methods=['GET','POST'])

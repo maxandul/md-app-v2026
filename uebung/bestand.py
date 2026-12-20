@@ -174,6 +174,7 @@ class Return:
     rating: str = 'Gut'
     pn: str = ''              # abweichende Personalnummer auf dem Formular
     note: str = ''
+    date_typo: bool = False   # Gesprächsdatum ein Jahr zu spät (in der Zukunft): zeigt das Ersatzdatum der SAP-Datei
 
     @property
     def manager(self) -> Person:
@@ -185,7 +186,7 @@ EARLIER_RETURNS = (
     Return('review', LENA, 'Sehr gut'), Return('outlook', LENA),
     Return('review', NOAH, 'Gut'),
     Return('review', LEA, 'Gut'), Return('outlook', LEA),
-    Return('review', DAVID, 'Vorzüglich'), Return('outlook', DAVID),
+    Return('review', DAVID, 'Vorzüglich', date_typo=True), Return('outlook', DAVID),
     Return('review', EVA, 'Sehr gut'),
 )
 
@@ -204,7 +205,21 @@ INBOX_RETURNS = (
 )
 
 
-def form_file(item: Return, review_year: int) -> tuple[str, bytes]:
+# Das Gespräch fand eine Woche vor dem Eingang der Mail statt.
+DIALOG_BEFORE_RECEIPT = timedelta(days=7)
+
+
+def dialog_date(item: Return, received: date) -> date:
+    """Gesprächsdatum auf dem Formular: vor dem Eingang und damit am Übungstag plausibel.
+
+    Ein Formular (``date_typo``) trägt bewusst ein Datum ein Jahr später; die SAP-Datei setzt
+    dafür ein Ersatzdatum und zeigt den Sammelhinweis.
+    """
+    day = received - DIALOG_BEFORE_RECEIPT
+    return day + timedelta(days=365) if item.date_typo else day
+
+
+def form_file(item: Return, review_year: int, conversation: date | None = None) -> tuple[str, bytes]:
     from .dokumente import feedback_pdf, form_pdf, pdf_bytes
     person = item.person
     if item.kind == 'feedback':
@@ -212,14 +227,16 @@ def form_file(item: Return, review_year: int) -> tuple[str, bytes]:
                                                         text='Mehr Zeit für Rückfragen'))
         return f'Feedback_{person.last}_{person.first}.pdf', content
     year = review_year if item.kind == 'review' else review_year + 1
+    raw = conversation.strftime('%d.%m.%Y') if conversation else None
     content = pdf_bytes(lambda target: form_pdf(target, kind=item.kind, rating=item.rating, pn=item.pn or person.pn,
-                                                manager=item.manager.pn, year=year, employee_name=person.name))
+                                                manager=item.manager.pn, year=year, employee_name=person.name,
+                                                raw_dialog_date=raw))
     label = 'Rückblick' if item.kind == 'review' else 'Ausblick'
     return f'{label}_{year}_{person.last}_{person.first}_{item.pn or person.pn}.pdf', content
 
 
 def deliver(outlook, item: Return, review_year: int, received: datetime) -> None:
-    name, content = form_file(item, review_year)
+    name, content = form_file(item, review_year, dialog_date(item, received.date()))
     label = {'review': 'Rückblick', 'outlook': 'Ausblick', 'feedback': 'Feedback'}[item.kind]
     sender = item.manager.address or f'{item.manager.pn}@{DOMAIN}'
     outlook.deliver(sender_email=sender, subject=f'{label} {item.person.name}', received_at=received,

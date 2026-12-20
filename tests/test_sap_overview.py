@@ -74,7 +74,7 @@ class SapOverviewTest(SapGroupsFixture, unittest.TestCase):
         group = self.groups()['conflict']
         row = self.row_of('conflict', EMPLOYEES[4])
         self.assertEqual((group['total'], row['suggestion'], row['choices']), (1, 'keep', ('keep', 'wait')))
-        self.assertEqual(row['text'], 'Widersprüchliche Anstellungsangabe: OE Bez..')
+        self.assertEqual(row['text'], 'OE: «Testbereich» (Zeile 11) und «Andere OE» (Zeile 43).')
         self.assertIn('mit der nächsten Datei erledigt sich der Eintrag von selbst', group['note'])
         page = self.client.get('/stammdaten/abgleich').text
         self.assertIn('Bisherigen Stand behalten (Vorschlag)', page)

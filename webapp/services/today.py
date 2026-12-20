@@ -1,4 +1,5 @@
-"""The page «Heute»: what HR decides, what waits for managers, what one batch step settles.
+"""The page «Heute»: what HR decides, what waits for managers, what one batch step settles,
+and apart what only the SAP data can settle.
 
 Every number is taken from the function or query of the page its line links to
 (``hr_views.task_counts`` for /arbeit, ``return_overview.group_of`` for the
@@ -31,7 +32,14 @@ DECIDE_KINDS = (
 )
 DISPATCH_CONTINUE = ('Angefangener Versand fortsetzen', 'Angefangene Versände fortsetzen')
 EMPTY = {'decide': 'Nichts zu entscheiden.', 'waiting': 'Keine ausstehenden Rückmeldungen.',
-         'ready': 'Nichts bereit für einen Sammelschritt.'}
+         'ready': 'Nichts bereit für einen Sammelschritt.', 'outside': ''}
+# Held back parts only the SAP data can release (``dispatch_runs.OUTSIDE``): what to do there, what it is.
+OUTSIDE = {
+    'no_email': ('Im SAP nachtragen:', ('Unterlage angehalten, Mailadresse der Führungskraft fehlt',
+                                        'Unterlagen angehalten, Mailadresse der Führungskraft fehlt')),
+    'conflict': ('Im SAP korrigieren:', ('Unterlage angehalten, Widerspruch in den Stammdaten',
+                                         'Unterlagen angehalten, Widerspruch in den Stammdaten')),
+}
 
 
 def line(key, count, texts, endpoint, sub=False, note='', prefix='', **args):
@@ -51,11 +59,11 @@ def dispatch_lines(db, facts, continued: int) -> dict:
     cycle (packages in Outlook, failed or prepared); a run still going on or held counts
     once when nothing else is open.
     """
-    from . import dispatch_runs
+    from . import dispatch_runs, dispatch_summary
     if not continued and dispatch_runs.active(db):
         continued = 1
     result = {'decide': [line('open:Versand', continued, DISPATCH_CONTINUE, 'dispatch_stages.entry')],
-              'ready': []}
+              'ready': [], 'outside': []}
     if not facts:
         return result
     cycle = facts['cycle_id']
@@ -65,9 +73,13 @@ def dispatch_lines(db, facts, continued: int) -> dict:
     result['ready'].append(line('dispatch_ready', facts['managers'],
                                 (f'Führungskraft, {documents} {unit} bereit', f'Führungskräfte, {documents} {unit} bereit'),
                                 'dispatch_stages.index', prefix=prefix, cycle_id=cycle))
+    # Only what HR can release in the app is to decide; the rest is a note what to change in SAP.
+    result['outside'] = [line(f'dispatch_held:{reason}', count, OUTSIDE[reason][1], 'dispatch_stages.index',
+                              prefix=OUTSIDE[reason][0], cycle_id=cycle, _anchor=f'angehalten-{reason}')
+                         for reason, count in dispatch_summary.held_outside(facts).items()]
     result['decide'] += [
-        line('dispatch_held', facts['held'], ('Unterlage angehalten', 'Unterlagen angehalten'), 'dispatch_stages.index',
-             prefix=prefix, cycle_id=cycle),
+        line('dispatch_held', dispatch_summary.held_in_app(facts), ('Unterlage angehalten', 'Unterlagen angehalten'),
+             'dispatch_stages.index', prefix=prefix, cycle_id=cycle),
         line('cycle_additions', facts['new_people'], ('neue Person für den Durchlauf', 'neue Personen für den Durchlauf'),
              'hr.cycle_plan', cycle_id=cycle, _anchor='neue-personen')]
     return result
@@ -107,7 +119,7 @@ def intake_lines(db, intakes) -> dict:
     page = 'main.returns_overview'
     if intakes is None:
         # Stage «Aus»: every open intake is checked by hand, as before.
-        return {'decide': [line('pdf', counts(db)['pdf'], ('Eingang am Original prüfen', 'Eingänge am Original prüfen'), page,
+        return {'decide': [line('pdf', counts(db, None)['pdf'], ('Eingang am Original prüfen', 'Eingänge am Original prüfen'), page,
                                      tab='documents')],
                 'waiting': [], 'ready': []}
     groups = intakes['groups']
@@ -182,14 +194,17 @@ def overview(db, *, template_paths=None, today=None) -> dict:
 
     waiting = [
         line('parts', task('Gesprächsteil', 'waiting'),
-             ('Rückblick oder Ausblick noch nicht zurück', 'Rückblicke und Ausblicke noch nicht zurück'), 'hr.work',
-             state='waiting', kind='Gesprächsteil'),
+             ('Rückblick oder Ausblick versandt, noch nicht zurück', 'Rückblicke und Ausblicke versandt, noch nicht zurück'),
+             'hr.work', state='waiting', kind='Gesprächsteil'),
         line('parts_overdue', task('Gesprächsteil', 'waiting', 'overdue'), 'davon überfällig', 'hr.work', sub=True,
              state='waiting', kind='Gesprächsteil', due='overdue'),
         *intakes['waiting'],
         line('scan', task('Rücklauf', 'waiting'),
              ('Dokument mit Vermerk «Scan erforderlich»', 'Dokumente mit Vermerk «Scan erforderlich»'), 'hr.work',
              state='waiting', kind='Rücklauf'),
+        line('feedback_waiting', task('Feedback', 'waiting'),
+             ('Feedbacksammlung noch unvollständig', 'Feedbacksammlungen noch unvollständig'), 'hr.work',
+             state='waiting', kind='Feedback'),
         line('goals', task('Ziele', 'waiting'),
              ('Ziel-Aufgabe wartet auf Rückmeldung', 'Ziel-Aufgaben warten auf Rückmeldung'), 'hr.work',
              state='waiting', kind='Ziele'),
@@ -211,7 +226,7 @@ def overview(db, *, template_paths=None, today=None) -> dict:
 
     blocks = []
     for key, title, lines in (('decide', 'Zu entscheiden', decide), ('waiting', 'Wir warten auf Führungskräfte', waiting),
-                              ('ready', 'Bereit', ready)):
+                              ('ready', 'Bereit', ready), ('outside', 'Ausserhalb der App', dispatch['outside'])):
         shown = [item for item in lines if item['count']]
         blocks.append({'key': key, 'title': title, 'lines': shown, 'empty': EMPTY[key]})
     return {'blocks': blocks, 'facts': facts}

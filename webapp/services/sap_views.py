@@ -49,6 +49,74 @@ def comparison(before,after):
     return result
 
 
+# --- Contradictions in the file --------------------------------------------------------------------
+
+# Column names of older stored issues without values, in the words of this page.
+COLUMN_WORDS=(('lange ID/Nummer','E-Mail'),('Rufname','Vorname'),('Plans. Bez.','Funktion'),('OE Bez.','OE'),
+              ('Ende Probezeit','Probezeitende'))
+
+
+def lines_text(lines):
+    if not lines:return ''
+    return ' (Zeile '+str(lines[0])+')' if len(lines)==1 else ' (Zeilen '+', '.join(map(str,lines))+')'
+
+
+def listed(parts):
+    return parts[0] if len(parts)==1 else ', '.join(parts[:-1])+' und '+parts[-1]
+
+
+def issue_label(issue,*,full=False):
+    """«OE», with «Ans. 2 · » when the person has several employments (always on the detail page)."""
+    if issue.get('kind')=='period':
+        return 'Ans. '+issue['assignment']+' · Austritt und Eintritt' if full else ''
+    label=LABELS.get(issue.get('key'),'')
+    if issue.get('assignment') and (full or issue.get('several')) and issue.get('key') in EMPLOYMENT_FIELDS:
+        label='Ans. '+issue['assignment']+' · '+label
+    return label
+
+
+def issue_values(issue):
+    """The contradicting values with their Excel rows; '' for issues stored before values were kept."""
+    if issue.get('kind')=='period':
+        return ('Austritt '+date_label(issue.get('exit'))+' liegt vor Eintritt '+date_label(issue.get('entry'))
+                +lines_text(issue.get('lines')))
+    if issue.get('kind')!='values' or not issue.get('values'):return ''
+    text=listed(['«'+(v['value'] or 'leer')+'»'+lines_text(v.get('lines')) for v in issue['values']])
+    return ('ungültiges Datum '+text) if issue.get('invalid') else text
+
+
+def issue_text(issue):
+    """One contradiction in plain words, without a final period: «OE: «A» (Zeile 14) und «B» (Zeile 15)»."""
+    values=issue_values(issue)
+    if values:
+        label=issue_label(issue)
+        return label+': '+values if label else values
+    text=issue['text']
+    for column,word in COLUMN_WORDS:text=text.replace(column,word)
+    return text.rstrip('.')
+
+
+def conflict_fields(issues,before):
+    """Rows for «Vorher und nachher»: each contradiction with the stored value and the values of the file."""
+    old={e['assignment_number']:e for e in (before or {}).get('employments',[])}
+    result=[]
+    for issue in issues:
+        values=issue_values(issue)
+        if not issue.get('blocking') or not values:continue
+        key=issue.get('key')
+        if key in ('first_name','last_name','email','salutation'):
+            shown=display(key,(before or {}).get('person',{}).get(key,''))
+        elif key in EMPLOYMENT_FIELDS and issue.get('assignment') in old:
+            employment=old[issue['assignment']];shown=display(key,employment.get(key,''),employment)
+        elif issue.get('kind')=='period' and issue.get('assignment') in old:
+            employment=old[issue['assignment']]
+            shown='Austritt '+date_label(employment.get('exit_date'))+', Eintritt '+date_label(employment.get('entry_date'))
+        else:
+            shown='nicht erfasst'
+        result.append(dict(label=issue_label(issue,full=True) or 'Angabe',before=shown,after=values))
+    return result
+
+
 def structural_change(before,after):
     if not before or not after:return True
     old={e['assignment_number']:e for e in before.get('employments',[])}

@@ -2,7 +2,9 @@
 <section class="block" id="ausnahmen" aria-labelledby="ausnahmen-title"><h2 id="ausnahmen-title">{{ rules.title }}</h2>
 <nav class="intake-tabs" aria-label="Ergebnis der Auswertung">{% for key,label,count in rules.tabs %}<a href="{{ url_for('main.returns_overview',tab='documents',ausgang=key,cycle_id='',_anchor='ausnahmen') }}"{% if rules.group==key %} aria-current="page"{% endif %}>{{ label }} <span>{{ count }}</span></a>{% endfor %}</nav>
 {% if rules.group=='exceptions' and (rules.ready or rules.clarified) %}<p>{% if rules.ready %}<a href="{{ url_for('main.returns_overview',tab='documents',ausgang='accepted',cycle_id='',_anchor='ausnahmen') }}">{{ rules.texts.show_ready }}</a>{% endif %}{% if rules.ready and rules.clarified %} · {% endif %}{% if rules.clarified %}<a href="{{ url_for('main.returns_overview',tab='documents',ausgang='clarified',cycle_id='',_anchor='ausnahmen') }}">{{ rules.texts.show_clarified }}</a>{% endif %}</p>{% endif %}
-{% if rules.group=='exceptions' and rules.clarifications %}<p class="detail-text">Wo eine Frage steht, genügt die eine Angabe. Sie wird vorgemerkt; übernommen wird gesammelt mit «geklärte übernehmen».</p>{% endif %}
+{# The hint names only the button that is on the page now: the main button of «Ergebnis der Auswertung». #}
+{% if rules.group=='exceptions' and rules.clarifications and rules.clarified and not rules.run %}<p class="detail-text">Wo eine Frage steht, genügt deine eine Antwort. Sie wird vorgemerkt; übernommen wird gesammelt mit <a href="#ergebnis">«{{ rules.texts.apply_clarified }}»</a> oben auf der Seite.</p>
+{% elif rules.group=='exceptions' and rules.clarifications %}<p class="detail-text">Wo eine Frage steht, genügt deine eine Antwort.</p>{% endif %}
 <div class="table-wrap"><table data-server-paginated><thead><tr><th>Person</th><th>Dokument</th><th>Warum angehalten · was zu tun ist</th><th>Eingang</th></tr></thead><tbody>
 {% for row in rules.rows %}
 <tr id="eingang-{{ row.import_id }}">
@@ -12,7 +14,7 @@
 {{ clarify_controls(row, rules.group, rules.page, goal_csrf_token) }}
 <p class="clarify-links detail-text"><a href="{{ url_for('main.word_pdf_original',import_id=row.import_id) }}" target="_blank" rel="noopener">Original öffnen</a> · <a href="{{ url_for('main.word_pdf_review',import_id=row.import_id,back=request.full_path) }}">Alle Angaben</a></p></td>
 <td>{{ date_label(row.received_at) }}</td></tr>
-{% else %}<tr><td colspan="4">{{ 'Keine Ausnahmen.' if rules.group=='exceptions' else 'Keine Eingänge in dieser Auswahl.' }}</td></tr>{% endfor %}
+{% else %}<tr><td colspan="4">{% if rules.group=='exceptions' %}Keine Ausnahmen.{% set requested = rules.counts.get('requested', 0) %}{% if requested %} {{ requested }} {{ 'Rücklauf ist nachgefordert und wartet' if requested==1 else 'Rückläufe sind nachgefordert und warten' }} auf die Führungskraft: <a href="{{ url_for('main.returns_overview',tab='documents',ausgang='requested',cycle_id='',_anchor='ausnahmen') }}">anzeigen</a>.{% endif %}{% else %}Keine Eingänge in dieser Auswahl.{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% if rules.pages>1 %}<nav aria-label="Seiten der Auswertung"><span>Seite {{ rules.page }} von {{ rules.pages }}</span> {% if rules.page>1 %}<a class="button" href="{{ url_for('main.returns_overview',tab='documents',ausgang=rules.group,rpage=rules.page-1,cycle_id='',_anchor='ausnahmen') }}">Zurück</a>{% endif %}{% if rules.page<rules.pages %}<a class="button" href="{{ url_for('main.returns_overview',tab='documents',ausgang=rules.group,rpage=rules.page+1,cycle_id='',_anchor='ausnahmen') }}">Weiter</a>{% endif %}</nav>{% endif %}
 </section>

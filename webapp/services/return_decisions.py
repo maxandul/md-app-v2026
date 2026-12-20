@@ -115,7 +115,7 @@ APPLY_CODES = {
     'not_available': 'Die Datenbank ist noch nicht bereit; bitte die App neu starten',
     'technical_error': 'Technischer Fehler; bitte von Hand prüfen',
     'backup_failed': 'Datensicherung nicht möglich; nichts übernommen',
-    'clarified_pending': 'Von HR geklärt; wird mit «geklärte übernehmen» übernommen',
+    'clarified_pending': 'Von HR geklärt; wird mit dem Knopf für die geklärten Rückläufe übernommen',
     'not_clarified': 'Keine Angabe von HR vorgemerkt',
     'scan_attach_deferred': 'Scan wird beim nächsten Durchgang als Nachweis angehängt',
 }

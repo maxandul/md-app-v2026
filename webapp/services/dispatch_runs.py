@@ -66,6 +66,8 @@ HELD = {
     'no_email': 'Keine Mailadresse der Führungskraft',
     'outlook_open': 'Anderer Outlook-Vorgang offen',
 }
+# Reasons HR cannot settle in the app: the SAP data has to change (see the page «Versand»).
+OUTSIDE = ('conflict', 'no_email')
 ERROR_CODES = {
     'outlook_unavailable': 'Outlook nicht erreichbar',
     'encryption_unverified': 'Verschlüsselung von Outlook nicht bestätigt',
@@ -367,11 +369,12 @@ COUNT_PARTS = """SELECT dc.case_id,o.document_kind AS kind,o.required,o.status,d
 def counts(db, cycle_id) -> dict:
     """The numbers of ``plan`` without a limit, for «Heute» and the task list. Reads only.
 
-    ``managers`` and ``documents`` ready, ``held`` held back. The same rules as
-    ``plan`` (``part_delivery.covering``, the reasons of ``HELD``), read in one
-    query instead of one resolution per part.
+    ``managers`` and ``documents`` ready, ``held`` held back; of these ``held_conflict``
+    and ``held_no_email``, the reasons only the SAP data can settle (``OUTSIDE``). The
+    same rules as ``plan`` (``part_delivery.covering``, the first reason of ``HELD``),
+    read in one query instead of one resolution per part.
     """
-    result = {'managers': 0, 'documents': 0, 'held': 0}
+    result = {'managers': 0, 'documents': 0, 'held': 0, 'held_conflict': 0, 'held_no_email': 0}
     if not db.execute('SELECT 1 FROM cycles WHERE id=?', (cycle_id,)).fetchone():
         return result
     from webapp.migrations import available as modern
@@ -390,9 +393,15 @@ def counts(db, cycle_id) -> dict:
         if row['ambiguous'] or not row['known_employee'] or not row['known_manager']:
             result['held'] += 1  # held back as in ``_broken``: no manager, or the part not clearly linked
             continue
-        if row['employee_pn'] in conflicts or manager in conflicts or row['employee_pn'] in waiting \
-                or not row['email'].strip() or (row['kind'] == 'review' and row['case_id'] in goal_open):
+        if row['employee_pn'] in conflicts or manager in conflicts:
             result['held'] += 1
+            result['held_conflict'] += 1
+            continue
+        if row['employee_pn'] in waiting or not row['email'].strip() \
+                or (row['kind'] == 'review' and row['case_id'] in goal_open):
+            result['held'] += 1
+            if row['employee_pn'] not in waiting and not row['email'].strip():
+                result['held_no_email'] += 1
             continue
         result['documents'] += 1
         ready.add(manager)

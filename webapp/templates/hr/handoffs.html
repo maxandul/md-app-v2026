@@ -8,7 +8,7 @@
 </section>
 <form method="get" class="content-card compact-filter">
 <div class="compact-filter__wide"><label for="h-q">Name oder Datei</label><input id="h-q" name="q" value="{{ filters.q }}"></div>
-<div><label for="h-state">Ansicht</label><select id="h-state" name="state">{% for value,label in {'open':'Ablage offen','done':'Im Personaldossier-Ausgang abgelegt','all':'Alle'}.items() %}<option value="{{ value }}"{% if filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="h-state">Ansicht</label><select id="h-state" name="state">{% for value,label in {'open':'Ablage offen','waiting':'Wartet auf Scan','done':'Im Personaldossier-Ausgang abgelegt','all':'Alle'}.items() %}<option value="{{ value }}"{% if filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
 <div><label for="h-year">Jahr</label><input id="h-year" name="year" type="number" min="1900" max="2200" value="{{ filters.year or '' }}" placeholder="Alle Jahre"></div>
 <div><label for="h-size">Pro Seite</label><select id="h-size" name="page_size">{% for n in [25,50,100] %}<option{% if filters.page_size==n %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
 <button class="button button--small">Anzeigen</button>
@@ -16,7 +16,7 @@
 {% include 'hr/_pager.html' %}
 <div class="table-wrap"><table><thead><tr><th>Person · Dokument</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
 {% for row in rows %}<tr><td><strong>{{ row.subject }}</strong> · {{ kinds.get(row.kind,row.kind) }} {{ row.year }}<br><span class="detail-text">{{ row.filename or 'Noch kein Ablagename' }} · {{ row.stamp|zeitpunkt }} · PN {{ row.pn }}</span></td><td>{{ row.label }}</td><td><a href="{{ row.href }}">{{ 'Sammlung herunterladen' if row.target=='feedback_bundle' else 'Nachweis und Verlauf öffnen' }}</a></td></tr>
-{% else %}<tr><td colspan="3">{% if filters.state=='open' and not filters.q and not filters.year %}Nichts offen: Alle Dokumente liegen im Personaldossier-Ausgang.{% else %}Keine passenden Einträge.{% endif %}</td></tr>{% endfor %}
+{% else %}<tr><td colspan="3">{% if filters.state=='open' and not filters.q and not filters.year %}Nichts offen{% if waiting %}. {{ waiting }} {{ 'Dokument wartet' if waiting==1 else 'Dokumente warten' }} auf den Scan («Scan erforderlich»): <a href="{{ filter_url(state='waiting') }}">anzeigen</a>{% else %}: Alle Dokumente liegen im Personaldossier-Ausgang{% endif %}.{% else %}Keine passenden Einträge.{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-{% if filters.state=='open' %}<p class="detail-text"><a href="{{ filter_url(state='done') }}">Bereits abgelegte anzeigen</a></p>{% endif %}
+{% if filters.state=='open' %}<p class="detail-text">{% if waiting and rows %}<a href="{{ filter_url(state='waiting') }}">{{ waiting }} {{ 'Dokument wartet' if waiting==1 else 'Dokumente warten' }} auf den Scan</a> · {% endif %}<a href="{{ filter_url(state='done') }}">Bereits abgelegte anzeigen</a></p>{% endif %}
 {% endblock %}

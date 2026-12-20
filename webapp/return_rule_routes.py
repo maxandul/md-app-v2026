@@ -223,9 +223,12 @@ def clarify(import_id):
     except ValueError as exc:
         flash(str(exc), 'error')
         return _back_to_line(import_id)
-    if decision.outcome == 'accepted':
+    button = overview_service.clarified_button(db) if decision.outcome == 'accepted' else ''
+    if button:
         flash('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». '
-              'Übernommen wird er mit «geklärte übernehmen».', 'success')
+              f'Übernommen wird er mit «{button}» oben auf der Seite.', 'success')
+    elif decision.outcome == 'accepted':
+        flash('Vorgemerkt. Der Eingang ist jetzt geklärt.', 'success')
     else:
         flash('Vorgemerkt. Bitte die nächste Frage in derselben Zeile beantworten.', 'success')
     return _back_to_line(import_id)

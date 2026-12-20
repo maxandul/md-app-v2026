@@ -45,10 +45,12 @@ HR_SECTIONS = [
     '«Nicht aufnehmen».'))),
 ('Durchlauf eröffnen und Umfang prüfen', '\n'.join((
     'Ein Durchlauf umfasst die Rückblicke eines Jahres und die Ausblicke aufs Folgejahr.',
-    '«Durchlauf» öffnen; für ein neues Jahr «Anderes Rückblickjahr» wählen.',
+    '«Durchlauf» öffnen; für ein neues Jahr «Neuen Durchlauf eröffnen» wählen. Frühere Jahre öffnest du über '
+    '«Bestehenden Durchlauf».',
     'Im Schritt «Gespräche planen» Personen, Führungskräfte, Fristen und Umfang prüfen. Die Liste steht in der '
     '«Gesprächsübersicht».',
-    'Ob ein Rückblick oder Ausblick entfällt, entscheidest du auf seiner Seite in der Akte der Person.',
+    'Ob ein Rückblick oder Ausblick entfällt, entscheidest du auf seiner Seite (in der Akte der Person «Öffnen») '
+    'unter «Weitere Aktionen».',
     'Mehr dazu: Die Phase («Vorbereitung», «Versand», «Rücklauf») führt die App selbst. Vorher zeigt die '
     'Durchlaufseite offene Entscheide zu den Stammdaten und wie viele Personen ohne Führungskraft kein Gespräch '
     'erhalten würden.'))),
@@ -67,16 +69,22 @@ HR_SECTIONS = [
     'ob die Entwürfe versendet oder verworfen sind.',
     'Angehaltene Unterlagen nennen den Grund. Nach der Korrektur gehen sie beim nächsten Versand mit.',
     'Mehr dazu: Ist Outlook nicht erreichbar, hält der Versand an; «Weiter» macht dort weiter. Ist unklar, ob eine '
-    'Mail hinausging, steht sie unter «In Outlook nachsehen»: dort «Wurde gesendet» oder «Wurde nicht gesendet» '
-    'vermerken. Nach dem ersten Versand heisst die Zeile «Nachversand»: Dann geht nur, was die heute zuständige '
-    'Führungskraft noch nie erhalten hat. Probezeit-Anfragen und aktualisierte Rückblicke haben eine eigene Seite.'))),
+    'Mail hinausging, steht sie unter «In Outlook nachsehen»: dort «Wurde gesendet bzw. Entwurf vorhanden» oder '
+    '«Wurde nicht gesendet» vermerken. Nach dem ersten Versand heisst die Zeile «Nachversand»: Dann geht nur, was die '
+    'heute zuständige Führungskraft noch nie erhalten hat, zum Beispiel nach einem Führungswechsel. Probezeit-Anfragen und aktualisierte Rückblicke haben eine eigene Seite.'))),
 ('Eingegangene PDFs prüfen', '\n'.join((
     'Ausgefüllte Rückblicke und Ausblicke kommen als PDF zurück.',
-    'Unter «Eingänge» bei «Dokumente hinzufügen» die PDFs wählen und «Einlesen und prüfen» klicken.',
-    'Unter «Zu prüfen» jeden Eingang öffnen, mit dem Original vergleichen und fehlende Angaben ergänzen.',
-    'Übernehmen. Einen falschen Eingang stellst du mit Begründung zurück; er bleibt auffindbar.',
-    'Mehr dazu: «Prüfentwurf speichern» erlaubt eine Pause, ohne etwas zu übernehmen. Je nach Stufe unter '
-    '«Einrichtung» übernimmt die App eindeutige Eingänge selbst; das steht dann im Verlauf des Eingangs.'))),
+    'Unter «Eingänge» bei «Dokumente hinzufügen» die PDFs wählen und «Einlesen und prüfen» klicken. Mit der Stufe '
+    '«Automatik» übernimmt die App Eindeutiges selbst.',
+    'Nur was unter «Zu prüfen» steht, braucht dich. Je Zeile steht der Grund und was zu tun ist; wo eine Frage steht, '
+    'genügt die eine Angabe.',
+    'Geklärte übernimmst du gesammelt mit dem Knopf oben auf der Seite. Einen falschen Eingang stellst du mit '
+    'Begründung zurück; er bleibt auffindbar.',
+    'Mehr dazu: «Original öffnen» und «Alle Angaben» brauchst du nur, wenn der Grund in der Zeile nicht reicht. Dort '
+    'erlaubt «Prüfentwurf speichern» eine Pause, ohne etwas zu übernehmen. Ob die App Eindeutiges selbst übernimmt, '
+    'legt die Stufe unter «Einrichtung» → «Rückläufe automatisch auswerten» fest: «Automatik» übernimmt, «Vorschlag» '
+    'zeigt nur das Ergebnis, bei «Aus» prüfst du jeden Eingang von Hand. Was die App übernommen hat, steht im Verlauf '
+    'des Eingangs.'))),
 ('Postfach lesen', '\n'.join((
     'Die App holt die Anhänge aus dem HR-Postfach in Outlook.',
     'Unter «Eingänge» → «Postfach» auf «Postfach jetzt lesen» klicken. Die Anhänge kommen in die Prüfung.',
@@ -89,7 +97,8 @@ HR_SECTIONS = [
     'Übernommene Dokumente gehen als Kopie in den Personaldossier-Ausgang.',
     'Bei Gesamtbeurteilung D oder E tragen Rückblick und Ausblick den Vermerk «Scan erforderlich», bis der '
     'unterschriebene Scan da ist.',
-    'Den Scan wie ein PDF unter «Eingänge» einlesen und zuordnen. Er wird zusätzlich zum PDF abgelegt.',
+    'Den Scan wie ein PDF unter «Eingänge» einlesen. Passt er zum Dokument desselben Gesprächs, hängt ihn die App als '
+    'Nachweis an und legt ihn zusätzlich zum PDF ab; sonst steht er unter «Zu prüfen».',
     'Den Stand der Ablage siehst du unter «Eingänge» → «Nachweise & Ablage».',
     'Mehr dazu: «Abgelegt» heisst: Die Kopie liegt im Personaldossier-Ausgang. Ob sie im Personaldossier '
     'weiterverarbeitet wurde, zeigt die App nicht. Fehlt der Scan nach der Frist, fordert ihn die Erinnerung nach. '
@@ -110,6 +119,9 @@ HR_SECTIONS = [
     'und «Ereignis anlegen» klicken.',
     'Ereignisse ohne Durchlauf einem offenen Durchlauf desselben Rückblickjahres zuordnen.',
     'Eine Fehlanlage ohne Dokumente kannst du aufheben.',
+    'Wechselt die Führungskraft nur für einen Rückblick oder Ausblick, änderst du das auf seiner Seite unter '
+    '«Weitere Aktionen» → «Zuständigkeit oder Zeitraum ändern». Die Unterlagen gehen danach mit dem nächsten '
+    'Nachversand an die neue Führungskraft; die Seite führt mit «Zum Versand» dorthin.',
     'Mehr dazu: Rückblick und Ausblick können verschiedene Führungskräfte haben. Einen Nachzügler darfst du einem '
     'inaktiven Gespräch zuordnen; es wird dadurch nicht wieder versendet.'))),
 ('Nicht durchgeführt oder korrigiert', '\n'.join((

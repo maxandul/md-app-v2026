@@ -60,8 +60,9 @@ class PartChangeTest(unittest.TestCase):
         self.assertEqual(parts.resolve(self.db,self.case_id,'review'),before)
         for t in counts:self.assertEqual(self.db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0],counts[t])
         html=self.client.get(response.location).text;self.assertIn('Zuordnungsänderung dokumentiert',html)
-        # New documents are recreated only from the file of the person.
-        self.assertIn('href="/mitarbeitende/111113#rueckblicke">Akte</a>',html);self.assertNotIn('word-correction',html)
+        # The new manager gets the part with the next dispatch; new documents are recreated only from the file of the person.
+        self.assertIn('href="/arbeit/versandetappen/%d">Zum Versand</a>'%self.cycle_id,html)
+        self.assertIn('href="/mitarbeitende/111113#rueckblicke">Neue Unterlagen erstellen</a>',html);self.assertNotIn('word-correction',html)
         case=person_corrections.person(self.db,self.case_id,self.cycle_id)
         ids,errors=person_corrections.prepare_groups(self.db,case=case,kinds=['outlook'],template_paths=self.paths,output_dir=self.root/'corrections')
         self.assertFalse(errors)

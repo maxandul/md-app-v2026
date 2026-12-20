@@ -1,4 +1,6 @@
 """Paged intake views, with recognition kept separate from confirmed assignment."""
+from datetime import date
+
 from ..formatting import date_label  # noqa: F401  (kept for existing callers)
 from . import hr_workflow, hr_views, person_display, return_review
 
@@ -8,15 +10,79 @@ PDF_STATES = {'pending':'Prüfung offen','dismissed':'Zurückgestellt','not_md':
               'imported':'Übernommen','historical':'Vorjahresziele','duplicate':'Dublette','all':'Alle'}
 
 
-def counts(db):
+# Open PDF intakes: pending, not dismissed, not kept as goals of the year before.
+OPEN_PDF = """SELECT w.id FROM word_pdf_imports w LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
+    WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0
+    AND NOT EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id)"""
+
+
+def counts(db, intakes=False):
+    """What the tabs of the intake page count: only what HR does in the app, and apart what waits.
+
+    ``pdf``: open PDF intakes but those asked for again (they wait for the manager,
+    ``pdf_requested``), from the groups of the list (``hr_views.intake_groups``; pass
+    them when already read). ``returns``: returns HR has to settle; ``returns_waiting``:
+    those that only lack the scan (``hr_views.RETURN_WAITING``). ``mail``: mail requests to work on.
+    """
+    from .return_overview import REQUESTED
     from .word_returns import available as word_available
+    if intakes is False:
+        intakes = hr_views.intake_groups(db)
+    pending = [row[0] for row in db.execute(OPEN_PDF)]
+    groups = intakes['groups'] if intakes else {}
+    requested = sum(1 for import_id in pending if groups.get(import_id) == REQUESTED)
     return dict(words=db.execute('SELECT COUNT(*) FROM hr_word_returns WHERE obligation_id IS NULL').fetchone()[0] if word_available(db) else 0,
-        pdf=db.execute('''SELECT COUNT(*) FROM word_pdf_imports w
-        LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
-        WHERE w.status='pending' AND COALESCE(s.dismissed,0)=0
-        AND NOT EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id)''').fetchone()[0],
+        pdf=len(pending) - requested, pdf_requested=requested,
         mail=db.execute("SELECT COUNT(*) FROM inbound_mail_messages WHERE (status='review_required' AND review_completed_at='') OR status IN ('failed','new','ready_to_move')").fetchone()[0],
-        returns=db.execute('SELECT COUNT(*) FROM hr_return_status s WHERE s.is_current=1 AND NOT s.complete AND NOT '+hr_views.RETURN_WAITING).fetchone()[0])
+        returns=db.execute('SELECT COUNT(*) FROM hr_return_status s WHERE s.is_current=1 AND NOT s.complete AND NOT '+hr_views.RETURN_WAITING).fetchone()[0],
+        returns_waiting=db.execute('SELECT COUNT(*) FROM hr_return_status s WHERE s.is_current=1 AND NOT s.complete AND '+hr_views.RETURN_WAITING).fetchone()[0])
+
+
+def last_read(db, schedule) -> str:
+    """When the mailbox was last read: by hand (a pass of ``mail_scans``) or by the schedule, the later one."""
+    from . import mail_scans
+    stamps = [schedule.get('last_started') or '']
+    if mail_scans.available(db):
+        stamps.append(db.execute('SELECT COALESCE(MAX(started_at),\'\') FROM hr_mail_scans').fetchone()[0])
+    # Both are local ISO moments of this PC, as the page «Postfach» compares them.
+    return max(stamps)
+
+
+def read_hint(stamp: str, *, automatic: bool, today=None) -> str:
+    """The tab «Postfach» without a request to work on: when it was read, never a number of mails.
+
+    The app cannot know unread mails before it reads the mailbox, so it never claims «0 offen».
+    """
+    from ..formatting import datum, zeitpunkt
+    prefix = 'Automatik · ' if automatic else ''
+    if not stamp:
+        return prefix + 'noch nie gelesen'
+    day, _, time = zeitpunkt(stamp).partition(' ')
+    return prefix + 'gelesen ' + (time if time and day == datum(today or date.today()) else day)
+
+
+def tabs(db, counts_value: dict, schedule: dict, today=None) -> list:
+    """(key, label, hint) of the three tabs. A number stands only for what HR does in the app."""
+    def plural(number, one, many):
+        return f"{number} {one if number == 1 else many}"
+    if counts_value['pdf']:
+        documents = f"{counts_value['pdf']} offen"
+    elif counts_value['pdf_requested']:
+        documents = f"{counts_value['pdf_requested']} nachgefordert"
+    else:
+        documents = 'nichts offen'
+    if counts_value['returns']:
+        returns_hint = f"{counts_value['returns']} offen"
+    elif counts_value['returns_waiting']:
+        returns_hint = plural(counts_value['returns_waiting'], 'wartet auf Scan', 'warten auf Scan')
+    else:
+        returns_hint = 'nichts offen'
+    if counts_value['mail']:
+        mail = plural(counts_value['mail'], 'Anliegen offen', 'Anliegen offen')
+    else:
+        mail = read_hint(last_read(db, schedule), automatic=bool(schedule.get('enabled')), today=today)
+    return [('documents', 'Dokumente prüfen', documents), ('returns', 'Nachweise & Ablage', returns_hint),
+            ('mail', 'Postfach', mail)]
 
 
 def documents(db, **filters):

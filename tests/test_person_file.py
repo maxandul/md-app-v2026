@@ -53,6 +53,7 @@ class PersonFileTest(unittest.TestCase):
     # -- sections ----------------------------------------------------------
 
     def test_person_without_team_shows_head_parts_and_no_team(self):
+        send_everything(self.db, self.cycle_id)  # the manager has both parts: nothing left to dispatch
         pn = self.person()
         html = self.page(f'/mitarbeitende/{pn}')
         name = self.db.execute('SELECT first_name||" "||last_name FROM persons WHERE person_number=?', (pn,)).fetchone()[0]
@@ -63,8 +64,10 @@ class PersonFileTest(unittest.TestCase):
         self.assertIn('<dt>Vorgesetzt</dt><dd><a href="/mitarbeitende/111116">', top)
         self.assertNotIn('id="team"', html)
         self.assertNotIn('id="eingaenge"', html)
-        # Both parts wait for the manager: nothing to do for HR, one line with what is awaited.
-        self.assertIn('<strong>Nichts zu tun.</strong> <span>Gewartet wird auf 2 offene Rückblicke und Ausblicke', html)
+        # Both parts wait for the manager: nothing to do for HR, one line with who is awaited; the state of each part on top.
+        self.assertIn('<strong>Nichts zu tun.</strong> <span>Gewartet wird auf Rufname6 Nachname6.</span>', html)
+        self.assertRegex(top, r'Rückblick 2025: offen bei Rufname6 Nachname6, (Frist|überfällig seit) \d\d\.\d\d\.\d{4} · '
+                              r'Ausblick 2026: offen bei Rufname6 Nachname6')
         self.assertNotIn('class="todo" id="zu-tun"', html)
         parts = self.section(html, 'rueckblicke')
         self.assertIn('<th>Rückblick oder Ausblick</th><th>Zuständig</th><th>Stand</th><th>Aktion</th>', parts)

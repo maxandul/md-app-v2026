@@ -5,6 +5,19 @@ from . import sap_export,part_changes,part_responsibilities as parts,person_disp
 
 LABELS={'ready':'Kommt in die Datei','attention':'Zuerst klären','waiting':'Rückblick noch nicht zurück','exported':'Schon in einer früheren Datei','excluded':'Keine Beurteilung für SAP'}
 
+# Why a review waiting for its PDF stays out of the file, from the stored data; the order is the
+# order of the check. (label of the row and the filter, words in the count line)
+WAITING_REASONS={
+    'requested':('Zurück, aber nachgefordert','zurück, aber nachgefordert'),
+    'received':('Eingegangen, noch nicht übernommen','eingegangen, noch nicht übernommen'),
+    'left':('Ausgetreten, Rückblick nicht zurück','ausgetreten'),
+    'outstanding':('Rückblick noch nicht zurück','noch nicht zurück'),
+}
+# A case whose event asks for the outlook only has no review to wait for (as «outlook_only» in sap_export).
+NO_REVIEW='Kein Rückblick in diesem Durchlauf vorgesehen (nur Ausblick).'
+# Where the date for SAP comes from when the form has no plausible one (``sap_export``, ``date_origin``).
+REPLACEMENT_ORIGINS={'received_at':'mit dem Eingangsdatum','first_import':'mit dem Datum des ersten Imports','current_date':'mit dem aktuellen Datum'}
+
 # Each unclear case gets one reason HR can act on, matched on the canonical
 # collector's message, and the place where it is resolved.
 HINTS=(('führende SAP-Ereignis','Es ist nicht festgelegt, welcher Rückblick für SAP zählt.','leading'),
@@ -47,6 +60,87 @@ def corrections(db,rows):
     return result
 
 
+def table(db,name):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(name,)).fetchone() is not None
+
+
+def waiting_reasons(db,rows):
+    """Name, for each review still waiting for its PDF, why: requested again, received but not
+    taken over, the person left, or simply not back. Cases with the outlook only leave the count.
+
+    Only the display changes; ``sap_export.inspect_sap_upload`` decides what enters the file.
+    """
+    waiting=[r for r in rows if r['state']=='waiting']
+    if not waiting:return
+    from . import return_requests
+    events=[r['event_db_id'] for r in waiting if r['event_db_id']]
+    marks=','.join('?' for _ in events)
+    outlook_only={r[0] for r in db.execute(f"SELECT id FROM dialog_events WHERE id IN ({marks}) AND required_scope='outlook_only'",events)} if events else set()
+    people=sorted({r['employee_pn'] for r in waiting})
+    marks=','.join('?' for _ in people)
+    left={r[0] for r in db.execute(f'SELECT pn FROM employees WHERE pn IN ({marks}) AND active=0',people)}
+    received,requested={},set()
+    if table(db,'hr_return_rule_outcomes'):
+        # Open intakes of a review whose part is known; an intake without a case is counted where it is decided.
+        for intake in db.execute("""SELECT o.import_id,o.case_id FROM hr_return_rule_outcomes o JOIN word_pdf_imports w ON w.id=o.import_id
+                WHERE w.status='pending' AND o.part_kind='review' AND o.case_id<>''"""):
+            received.setdefault(intake['case_id'],set()).add(intake['import_id'])
+        requested=return_requests.requested_ids(db)
+    for row in waiting:
+        if row['event_db_id'] in outlook_only:
+            row.update(state='excluded',reason=NO_REVIEW);continue
+        intakes=received.get(row['case_id'],set())
+        row['waiting_reason']=('requested' if intakes&requested else 'received' if intakes
+                               else 'left' if row['employee_pn'] in left else 'outstanding')
+
+
+def waiting_groups(rows):
+    """[(key, words, count)] of the waiting reasons with rows, in the order of ``WAITING_REASONS``."""
+    counts={key:sum(r.get('waiting_reason')==key for r in rows if r['state']=='waiting') for key in WAITING_REASONS}
+    return [{'key':'waiting_'+key,'words':WAITING_REASONS[key][1],'count':n} for key,n in counts.items() if n]
+
+
+def replacement_summary(items):
+    """How many of ``items`` (dicts with ``date_origin`` and ``dialog_date``) carry a replacement date.
+
+    ``origins``: one entry per kind of replacement with its count and the dates used.
+    """
+    replaced=[i for i in items if (i.get('date_origin') or 'form')!='form']
+    origins=[]
+    for origin,label in REPLACEMENT_ORIGINS.items():
+        chosen=[i for i in replaced if i['date_origin']==origin]
+        if chosen:origins.append({'label':label,'count':len(chosen),'dates':sorted({str(i['dialog_date'])[:10] for i in chosen})})
+    other=len(replaced)-sum(o['count'] for o in origins)
+    if other:origins.append({'label':'Herkunft unbekannt','count':other,'dates':[]})
+    return {'count':len(replaced),'total':len(items),'origins':origins,'prominent':len(replaced)*5>=len(items) if items else False}
+
+
+def replaced(row):
+    """A row that enters the file with a replacement date instead of the date of the form."""
+    return bool(row.get('export_row')) and (row.get('evidence') or {}).get('date_origin','form')!='form'
+
+
+# Filters of the list «Alle Rückblicke einzeln»: the states, the waiting reasons and the replacement dates.
+def filters(plan):
+    result=[]
+    for key,label in LABELS.items():
+        if key=='waiting':
+            for group in plan['waiting_groups']:
+                result.append((group['key'],WAITING_REASONS[group['key'][len('waiting_'):]][0],group['count']))
+            continue
+        result.append((key,label,plan['counts'][key]))
+        if key=='ready' and plan['replacements']['count']:
+            result.append(('replaced','Kommt in die Datei, mit Ersatzdatum',plan['replacements']['count']))
+    return result
+
+
+def matches(row,key):
+    if not key:return True
+    if key=='replaced':return replaced(row)
+    if key.startswith('waiting_'):return row['state']=='waiting' and row.get('waiting_reason')==key[len('waiting_'):]
+    return row['state']==key
+
+
 def export_plan(db,cycle_id):
     cycle=db.execute('SELECT * FROM cycles WHERE id=?',(cycle_id,)).fetchone()
     if not cycle:raise LookupError('Durchlauf nicht gefunden.')
@@ -63,6 +157,7 @@ def export_plan(db,cycle_id):
             row['part']=parts.resolve(db,row['case_id'],'review')
             row['manager_pn']=row['part']['manager_pn'];row['manager_name']=row['part']['manager_name']
         except ValueError:row['manager_name']='Keine Rückblickzuständigkeit'
+    waiting_reasons(db,rows)
     error=''
     if not ready:
         error='; '.join(r['first_name']+' '+r['last_name']+': '+r['reason'] for r in rows if r['state']=='attention')
@@ -72,6 +167,9 @@ def export_plan(db,cycle_id):
         if row['state']=='attention':groups.setdefault(row['hint'],[]).append(row)
     value={'cycle':dict(cycle),'rows':rows,'ready':ready,'error':error,
         'counts':{k:sum(r['state']==k for r in rows) for k in LABELS},
+        'waiting_groups':waiting_groups(rows),
+        'replacements':replacement_summary([{'date_origin':r['evidence'].get('date_origin'),'dialog_date':r['export_row']['dialog_date']}
+                                            for r in rows if r['state']=='ready']),
         'corrections':corrections(db,rows),
         'attention_groups':sorted(({'reason':k,'rows':v} for k,v in groups.items()),key=lambda g:(-len(g['rows']),g['reason']))}
     # Only the file content is confirmed; see sap_export.file_fingerprint.

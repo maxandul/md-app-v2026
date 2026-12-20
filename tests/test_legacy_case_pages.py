@@ -113,6 +113,7 @@ class LegacyCasePagesTest(unittest.TestCase):
         self.assertNotIn('Original öffnen', html)
 
     def test_open_part_names_the_deadline_and_says_when_it_is_overdue(self):
+        file_fixtures.send_everything(self.db, self.cycle_id)  # dispatched: the part waits for the manager
         def due(value):
             self.db.execute("UPDATE document_obligations SET due_date=? WHERE document_kind='review'", (value,))
             self.db.commit()

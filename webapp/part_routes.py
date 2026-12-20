@@ -6,9 +6,10 @@ import hashlib
 from itsdangerous import URLSafeTimedSerializer,BadSignature
 from urllib.parse import urlsplit
 from flask import Blueprint,abort,current_app,flash,redirect,render_template,request,session,url_for
+from markupsafe import Markup
 from .db import get_db
 from .goal_routes import protect,actor
-from .services import part_responsibilities as parts,part_queries,reminders,part_actions,part_changes,part_change_links
+from .services import part_responsibilities as parts,part_queries,reminders,part_actions,part_changes,part_change_links,part_standing
 
 bp=Blueprint('parts',__name__,url_prefix='/arbeit/dialogteile')
 bp.before_request(protect)
@@ -121,6 +122,19 @@ def action_preview(key):
         included=page_rows(False),excluded=page_rows(True))
 
 
+def saved_message(db,case_id,kind):
+    """The message after a saved assignment: what comes next for the part, with a link to it."""
+    part=parts.resolve(db,case_id,kind)
+    state=part_standing.dispatch_state(db,part)
+    if state is None:
+        return 'Gespeichert. Die bisherige Zuständigkeit dafür ist abgelöst; frühere Dateien und Versandnachweise bleiben erhalten. Für diesen Teil steht kein Versand an.'
+    receiver=part['manager_name'] or 'die zuständige Führungskraft'
+    step=('Sie sind für den Versand angehalten: '+state['held']+'.') if state['held'] else \
+        ('Die Unterlagen für '+receiver+' gehen mit dem nächsten '+('Nachversand' if state['after_first'] else 'Versand')+' mit.')
+    if state['held']:step='Die Unterlagen für '+receiver+' gehen noch nicht hinaus. '+step
+    return Markup('Gespeichert. {} <a href="{}">Zum Versand</a>').format(step,url_for('dispatch_stages.index',cycle_id=part['cycle_id']))
+
+
 def change_signer():return URLSafeTimedSerializer(current_app.secret_key,salt='md-part-change')
 
 
@@ -159,7 +173,7 @@ def detail(case_id,kind):
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den konkret beschriebenen Ersatz dieser Teilzuständigkeit prüfen und bestätigen.')
                     event_id=parts.assign(db,case_id,kind=kind,expected_revision=proof['revision'],user_id=actor(),
                         expected_change_context=proof['fingerprint'],change_request=hashlib.sha256(request.form['change_token'].encode()).hexdigest(),**values)
-                    flash('Zuordnung dieses Teils gespeichert. Die bisherige Zuständigkeit dafür ist abgelöst; die anderen Teile, frühere Dateien und Versandnachweise bleiben erhalten.','success')
+                    flash(saved_message(db,case_id,kind),'success')
                     return redirect(url_for('parts.detail',case_id=case_id,kind=kind,back=back_link(),changed=event_id))
             elif action=='preview':
                 values={k:request.form.get(k,'') for k in values}
@@ -181,7 +195,7 @@ def detail(case_id,kind):
     requirement=case_requirements.override(db,part['obligation_id'])
     probation_option=db.execute('SELECT case_id,decision FROM hr_probation_outlook_options WHERE case_id=?',(case_id,)).fetchone() if case_requirements.available(db) else None
     from .services import part_documents
-    return render('parts/detail.html',today=date.today().isoformat(),documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
+    return render('parts/detail.html',today=date.today().isoformat(),dispatch=part_standing.dispatch_state(db,part),documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
         history=history,pending_reminders=pending,changed_event=changed_event,
         additions=[json.loads(r[0]) for r in db.execute("SELECT details_json FROM hr_goal_events WHERE action='additional_conversation_created' AND case_id=? ORDER BY id DESC",(case_id,))])
 

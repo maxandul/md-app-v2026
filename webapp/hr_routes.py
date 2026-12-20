@@ -124,7 +124,7 @@ def managers():
 @bp.get('/mitarbeitende/<pn>')
 def person(pn):
     """The file of a person: reviews and outlooks, the team if responsible for any, returns and, on request, the history."""
-    from .services import intake_views, person_display, person_history
+    from .services import intake_views, part_standing, person_display, person_history
     db=get_db()
     subject=(db.execute('SELECT person_number,first_name,last_name FROM persons WHERE person_number=?',(pn,)).fetchone()
              or db.execute('SELECT pn AS person_number,first_name,last_name FROM employees WHERE pn=?',(pn,)).fetchone())
@@ -135,9 +135,11 @@ def person(pn):
         anchor=values.pop('_anchor',None)
         return url_for('hr.person',pn=pn,_anchor=anchor,**{k:v for k,v in values.items() if v not in (None,'')})
     size=request.args.get('page_size',25,type=int)
-    state=request.args.get('state','all');state=state if state in ('open','all') else 'all'
+    # Views: '' (default) open parts with the done ones folded, 'all' every part in one table, 'open' open parts only.
+    state=request.args.get('state','');state=state if state in ('open','all') else ''
     own_filters=dict(year=request.args.get('year',type=int),state=state)
-    own=views.parts(db,person=pn,page_number=request.args.get('page',1,type=int),page_size=size,newest=True,**own_filters)
+    own=views.parts(db,person=pn,page_number=request.args.get('page',1,type=int),page_size=size,newest=True,
+                    year=own_filters['year'],state=state or 'all')
     team=views.team(db,pn)
     team_rows=views.parts(db,manager=pn,state='all',page_number=request.args.get('team_page',1,type=int),page_size=size) if team['total'] else None
     assignments=db.execute('SELECT * FROM employment_assignments WHERE person_number=? ORDER BY assignment_number',(pn,)).fetchall()
@@ -155,7 +157,7 @@ def person(pn):
         with_documents=part_documents.present(db,[row['case_id'] for row in own['rows']]),
         assignments=assignments,contexts=contexts,newest=open_parts[0] if open_parts else None,
         outlook=next((r for r in open_parts if r['document_kind']=='outlook'),None),
-        returns=returns,
+        returns=returns,standing=part_standing.cycle_parts(db,pn),
         history=person_history.entries(db,pn,page=history) if history else None,
         event_labels=EVENT_TYPE_LABELS,here=here,back=back_link(url_for('hr.people')))
 
@@ -228,7 +230,7 @@ def cycle_plan():
     closure=db.execute('SELECT * FROM workflow_cycle_closures WHERE cycle_id=?',(cycle['id'],)).fetchone() if cycle and cycle['status']==CLOSED else None
     return render_template('hr/cycle_plan.html',active_nav='cycle',cycle=cycle,cycles=cycles,latest_import=imports,
         phases=phase_labels(db,cycles),phase=cycle_phase(db,cycle) if cycle else None,closure=closure,
-        counts=planning_views.cycle_progress(db,cycle['id']) if cycle else None,master_data=state['facts']['master_data'],
+        counts=planning_views.cycle_progress(db,cycle['id'],state['facts']) if cycle else None,master_data=state['facts']['master_data'],
         dispatch=dispatch,additions=additions,returns=returns,sap=sap,
         ready_text=dispatch_summary.ready_text,held_text=dispatch_summary.held_text,
         now_year=request.args.get('year',date.today().year,type=int))

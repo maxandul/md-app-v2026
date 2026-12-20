@@ -267,8 +267,10 @@ class DispatchLinesTest(RunFixture):
 
     def assert_counts_like_the_plan(self):
         plan = self.plan()
+        reasons = [part['reason'] for part in plan['held']]
         self.assertEqual(runs.counts(self.db, self.cycle_id),
-                         {'managers': plan['messages'], 'documents': plan['documents'], 'held': len(plan['held'])})
+                         {'managers': plan['messages'], 'documents': plan['documents'], 'held': len(plan['held']),
+                          'held_conflict': reasons.count('conflict'), 'held_no_email': reasons.count('no_email')})
 
     def cycle_page(self):
         return self.client.get(f'/durchlauf?cycle_id={self.cycle_id}').get_data(as_text=True)
@@ -309,9 +311,12 @@ class DispatchLinesTest(RunFixture):
         shown = lines(self.db)
         self.assertEqual((shown['dispatch_ready']['count'], shown['dispatch_ready']['text']),
                          (2, 'Führungskräfte, 10 Unterlagen bereit'))
-        held = shown['dispatch_held']
+        # A missing address is settled only in SAP: no decision in the app, a note with the reason instead.
+        self.assertNotIn('dispatch_held', shown)
+        held = shown['dispatch_held:no_email']
         self.assertEqual((held['prefix'], held['count'], held['text'], self.href(held)),
-                         ('Versand:', 5, 'Unterlagen angehalten', self.url))
+                         ('Im SAP nachtragen:', 5, 'Unterlagen angehalten, Mailadresse der Führungskraft fehlt',
+                          self.url + '#angehalten-no_email'))
         self.begin('send')
         with self.db:
             self.db.execute("UPDATE employees SET email='person-111117@example.invalid' WHERE pn='111117'")

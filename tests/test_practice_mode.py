@@ -453,7 +453,13 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
 
         b.step = '3 Posteingang'
         b.click('Eingänge')
-        b.click('Postfach 0 offen')
+        # The tab never claims «0 offen» before the mailbox is read; it says when it was read last.
+        with self.app.app_context():
+            from webapp.services import intake_views
+            from webapp.services.mail_schedule import schedule_state
+            mail_tab = intake_views.tabs(get_db(), intake_views.counts(get_db()), schedule_state(get_db()))[2][2]
+        b.expect(mail_tab.startswith('gelesen '), f'the mailbox tab tells when it was read: {mail_tab}')
+        b.click('Postfach ' + mail_tab)
         b.submit('Postfach jetzt lesen')
         b.expect(any('Postfach gelesen: 10 Mails.' in message for message in b.page.messages),
                  'all ten mails are read')

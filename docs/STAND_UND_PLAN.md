@@ -228,9 +228,8 @@ Durchlauf jetzt eintreffen.
 - [x] **Trockenlauf bauen:** `MD-Trockenlauf.bat` wertet die bereits eingegangenen
       Dokumente nach den neuen Regeln aus, ohne etwas zu ändern. Die Regeln stehen in
       `webapp/services/return_rules.py` und werden für die Automatik wiederverwendet.
-- [ ] **Trockenlauf am Arbeitsplatz ausführen** und die Zusammenfassung auswerten.
-      Das zeigt die tatsächliche Automatikquote und entscheidet die offenen
-      Regelfragen unten.
+- [x] **Trockenlauf am Arbeitsplatz ausgeführt** und die Zusammenfassung ausgewertet
+      (mehrere Läufe im Dezember 2026; Ergebnisse und Entscheide weiter unten).
 - [x] **Kern ohne Oberfläche:** Der Einlesevorgang berechnet je PDF den Entscheid nach
       den neuen Regeln (`webapp/services/return_decisions.py`), speichert ihn
       (`hr_return_rule_outcomes`, Migration 015) und übernimmt «Angenommen» ohne
@@ -328,10 +327,12 @@ Durchlauf jetzt eintreffen.
       Einlesevorgang zuerst ein lesbarer Scan, wird er das Dokument und das PDF danach
       erledigt (Ablage richtig: nur der Scan; Inhalte des PDF fehlen). Scans ohne lesbare
       Person bilden kein Paar.
-- [ ] Automatik standardmässig an, sobald die Oberfläche steht.
-- [ ] Ergebnistabelle je Einlesevorgang mit Korrekturmöglichkeit je Zeile.
-- [ ] Ausnahmen als kurze Karten statt als Grossformular. Das bisherige Formular bleibt
-      als «Alle Angaben anzeigen» erreichbar.
+- [ ] Automatik standardmässig an: Die Oberfläche steht; die Vorgabe bleibt «Aus», bis die
+      Abnahme mit echten Daten am Arbeitsplatz vorliegt (Entscheid des Auftraggebers).
+- [x] Ergebnis je Einlesevorgang mit Korrekturmöglichkeit je Zeile: umgesetzt als «Ergebnis
+      der Auswertung» mit Prüfliste unter «Eingänge».
+- [x] Ausnahmen als kurze Zeilen mit Grund und Entscheid statt als Grossformular. Das
+      bisherige Formular bleibt als «Alle Angaben» erreichbar.
 - [x] Nachforderungsliste mit einer Sammelmail je Führungskraft.
 - [x] Bei D/E «Scan erforderlich» vermerken statt Unterschriften prüfen; das PDF wird
       trotzdem abgelegt. PDF und Scan eines Dokuments sind zwei getrennte Übergaben, jede
@@ -402,13 +403,13 @@ Feedback).**
 - Gewählter Weg: lokale Texterkennung mit der in Windows eingebauten OCR
   (`webapp/adapters/windows_ocr.py`, Pakete in `requirements-ocr.txt`). Sie läuft
   offline. Die App braucht die Pakete nicht, solange die Texterkennung nur gemessen wird.
-- [ ] **OCR-Messung am Arbeitsplatz:** `MD-Trockenlauf-OCR.bat` liest die Scans ohne
+- [x] **OCR-Messung am Arbeitsplatz** (ausgeführt, Ergebnis unten): `MD-Trockenlauf-OCR.bat` liest die Scans ohne
       verwertbaren Text mit Windows-OCR, wendet dieselben Regeln an und berichtet in
       Abschnitt 11 der Zusammenfassung nur Zahlen. Der Code ist unter Windows noch nie
       gelaufen; ein eingebauter Selbsttest zeigt, ob die Erkennung überhaupt arbeitet.
-- [ ] Nach der Messung entscheiden: Texterkennung in den Einlesevorgang einbauen, oder
-      ergänzend einen maschinenlesbaren Code je Person und Gesprächsteil auf das
-      Formular drucken. Handschriftliche Angaben liest keine der beiden Lösungen.
+- [x] Nach der Messung entschieden: Die Texterkennung ist im Einlesevorgang eingebaut
+      (Scans ohne lesbaren Text werden einmal gelesen). Ein maschinenlesbarer Code auf dem
+      Formular wurde nicht umgesetzt. Handschriftliche Angaben liest die Texterkennung nicht.
 
 **Ergebnis der OCR-Messung (13. Dezember 2026).** Die Windows-Texterkennung arbeitet am
 Arbeitsplatz ohne Abbruch und liest jeden Scan (0,6 Sekunden je Seite). Angenommen werden
@@ -739,6 +740,51 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
     statt «Abgeschlossen». Der Begriffswächter kennt «SAP-Abgleich», «Stapel» und «Postfachscan».
   - Bewusst geblieben: «Personaldossier-Ausgang» heisst der Ordner, in den die App Kopien legt;
     «Ablage im Personaldossier» heisst der Vorgang. Die Hilfe erklärt den Unterschied.
+- [x] Unabhängige Durchsicht vor dem Bedientest: Zwei getrennte Agenten ohne Kenntnis dieses Plans
+  und der Seitenregeln haben den Übungsmodus durchgespielt (einer als HR-Person mit Zielprüfung, einer
+  nach den Heuristiken von Nielsen und den Grundlagen der Zugänglichkeit). Urteil beider: Ziel
+  teilweise erreicht. Eindeutiges läuft durch und die Sammelschritte kosten zwei bis vier Handgriffe;
+  aber mehrere Seiten sagten etwas Falsches über den Stand. Die Befunde sind in vier Pakete geordnet.
+- [x] Paket 1 «Der gezeigte Stand stimmt» (nur Anzeige, Texte, Zähler; keine Fachregel geändert).
+  Regel dazu: [SEITENREGELN.md](SEITENREGELN.md), Abschnitt 6a.
+  - Gesprächsteil und Akte: Hat die heute zuständige Führungskraft die Unterlagen noch nicht, steht
+    «Unterlagen noch nicht versandt» mit «Zum Versand» statt «Nichts zu tun» (z. B. nach einem
+    Führungswechsel). Entschieden wird das von der Versandplanung selbst (`part_standing.py`).
+    Ist der Versand nur im SAP lösbar angehalten, steht ein Hinweis «Im SAP nachtragen».
+  - Akte: oben je Gespräch des laufenden Durchlaufs eine Zeile in Klartext («Rückblick 2026:
+    eingegangen am …, abgeschlossen · Ausblick 2027: offen bei …, Frist …»). Die Ansicht «Alle» zeigt
+    alle Zeilen; die Vorgabe heisst «Offene, Erledigte eingeklappt».
+  - Eingänge: Die Meldung nach «Postfach jetzt lesen» nennt, was aus dem Durchgang wurde und was HR
+    braucht, mit Link. Die Reiter zählen nur, was HR tun muss («N offen»); Nachgefordertes und
+    fehlende Scans heissen «nachgefordert» und «wartet auf Scan». Das Postfach zeigt den Lesestand
+    statt «0 offen». Der Hinweis zum Übernehmen nennt den Knopf erst, wenn es ihn gibt.
+  - «Heute»: Unter «Zu entscheiden» steht nur, was HR in der App lösen kann. Was nur im SAP lösbar
+    ist, steht darunter als «Im SAP nachtragen»; eine unvollständige Feedbacksammlung wartet.
+    «Heute» und «Durchlauf» nennen dieselbe Zahl; die offenen Teile sind aufgeschlüsselt.
+  - Stammdaten-Abgleich: Ein Widerspruch zeigt die widersprüchlichen Werte mit der Zeile der Datei
+    (in `issues_json`, kein Schemawechsel).
+  - SAP-Datei: «Bleibt vorerst draussen» ist nach Gründen aufgeteilt (nachgefordert, eingegangen,
+    ausgetreten, noch nicht zurück); Personen mit nur einem Ausblick zählen nicht mehr mit. Über dem
+    Knopf steht, wie viele Rückblicke ein Ersatzdatum tragen. Die Datumsregel selbst ist unverändert.
+  - Abschluss: Sind Punkte offen, stehen sie zuerst; abgeschlossen wird dann mit dem Nebenknopf
+    «Trotzdem abschliessen». Der Link «Anderes Rückblickjahr» heisst «Neuen Durchlauf eröffnen».
+  - Hilfe: kein Aufruf mehr, jeden Eingang einzeln zu öffnen. Kontrast: Rahmen von Feldern und
+    Nebenknöpfen sowie der Fokusring liegen über 3:1; kleinste Schrift in Arbeitstabellen 13 px.
+  - Übungsbestand: Die erfundenen Formulare tragen ein plausibles Gesprächsdatum; genau eines trägt
+    bewusst ein falsches, damit der Hinweis zum Ersatzdatum zu sehen ist.
+  - Bekannte Grenzen: Die Seite «Durchlauf abschliessen» zählt weiter alles Unfertige, auch
+    Nachgefordertes («Ungeprüfte PDFs») und fehlende Scans («Offene Ablagen»). Die Akte fragt neu die
+    Versandplanung ab (gemessen bei 1'000 Personen und 2'000 Unterlagen: rund 0,15 Sekunden).
+- [ ] Paket 2 «Weniger Handgriffe» (Verhalten ändert, Entscheid des Auftraggebers offen): Zuordnen
+  mit einem Klick statt drei; Austritt in einem Entscheid; Führungskraft über ein Suchfeld wählen;
+  eindeutige neue Personen automatisch in den laufenden Durchlauf; «Neu auswerten» aus der
+  Hauptansicht; Postfach-Automatik als Vorgabe.
+- [ ] Paket 3 «Fachliche Regeln» (Entscheid des Auftraggebers offen): eigene Frist beim Nachversand
+  nach abgelaufener Frist; ob ein Outlook-Entwurf als Erinnerung zählt; ob ein unplausibles
+  Gesprächsdatum in der SAP-Datei anhalten soll, statt ersetzt zu werden.
+- [ ] Paket 4 «Einheitlichkeit» (nach dem Bedientest): ein Wort je Sache, ein Ort für Meldungen, eine
+  Form der Bestätigung vor Massenmails, Auswahl in der Gesprächsübersicht, deutsche Platzhalter in
+  der Nachrichtenvorlage, Entwickler-Dokumente aus der Hilfe.
 - [ ] Zwei bis drei HR-Personen ohne Vorwissen lösen acht Aufgaben ohne Hilfe.
 - [ ] Die häufigsten Hürden beheben, Test wiederholen.
 

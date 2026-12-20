@@ -109,7 +109,7 @@ class MailFoldingTest(unittest.TestCase):
     def test_scan_without_anything_to_decide_says_so_in_one_line(self):
         self.scan([self.message('one', body='Im Anhang der Rückblick.'), self.message('two', body='')])
         page = self.client.get('/ruecklaeufe?tab=mail').text
-        self.assertIn('2 Mails verarbeitet, nichts zu entscheiden.', page)
+        self.assertIn('<strong>Nichts zu entscheiden.</strong> <span>2 Mails gelesen: 1 Dokument übernommen.</span>', page)
         self.assertIn('2 verarbeitete Mails anzeigen', page)
         self.assertNotIn('data-read-through=', page)
         # The list of e-mail requests says that nothing is open instead of «no mails read».

@@ -264,14 +264,24 @@ def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clari
         'settle': settle,
         'unevaluated': ('1 Eingang noch nicht ausgewertet.' if unevaluated == 1
                         else f'{number(unevaluated)} Eingänge noch nicht ausgewertet.'),
-        'apply_clarified': 'Den geklärten Rücklauf übernehmen' if clarified == 1
-                           else f'{number(clarified)} geklärte übernehmen',
+        'apply_clarified': apply_clarified_text(clarified),
         'confirm_clarified': ('1 geklärter Rücklauf wird' if clarified == 1
                               else f'{number(clarified)} geklärte Rückläufe werden')
                              + ' mit den vorgemerkten Angaben von HR übernommen.'
                              + ' Vorher wird eine Datensicherung erstellt.',
         'show_clarified': '1 geklärten anzeigen' if clarified == 1 else f'{number(clarified)} geklärte anzeigen',
     }
+
+
+def apply_clarified_text(clarified: int) -> str:
+    """Label of the button that takes the clarified intakes over."""
+    return 'Den geklärten Rücklauf übernehmen' if clarified == 1 else f'{number(clarified)} geklärte übernehmen'
+
+
+def clarified_button(db) -> str:
+    """The label of that button as the intake page shows it now; '' when there is none."""
+    clarified = sum(1 for entry in decisions.resolved_decisions(db) if group_of(entry) == CLARIFIED)
+    return apply_clarified_text(clarified) if clarified else ''
 
 
 def _request_texts(documents: int, managers: int) -> dict:

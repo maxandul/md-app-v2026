@@ -7,10 +7,9 @@
 {% set decide_count = decide.lines|rejectattr('sub')|list|length if decide else 0 %}
 <section class="page-top">
   <div class="page-title"><h1>Heute</h1>{{ state_tag(decide_count ~ (' Punkt' if decide_count==1 else ' Punkte') ~ ' zu entscheiden','warning') if decide_count else state_tag('Nichts zu entscheiden','done') }}</div>
-  <p>Links: was du entscheidest. Mitte: worauf du wartest. Rechts: was mit einem Sammelschritt erledigt ist.</p>
 </section>
 <div class="task-groups today-blocks">
-{% for block in blocks %}
+{% for block in blocks if block.key!='outside' %}
   <section class="task-group{% if block.key=='decide' and block.lines %} task-group--todo{% endif %}" data-today="{{ block.key }}"><h2>{{ block.title }}</h2>
   {% if block.lines %}<ul class="today-lines">
   {% for item in block.lines %}<li{% if item.sub %} class="today-sub"{% endif %}><a href="{{ url_for(item.endpoint, **item.args) }}">{% if item.prefix %}{{ item.prefix }} {% endif %}<strong>{{ item.count_text }}</strong> {{ item.text }}</a>{% if item.note %}<br><span class="muted">{{ item.note }}</span>{% endif %}</li>
@@ -19,6 +18,11 @@
   </section>
 {% endfor %}
 </div>
+{# Neither a decision in the app nor a wait for a manager: a quiet note what to change in SAP, linked to the reason. #}
+{% set outside = blocks|selectattr('key','equalto','outside')|first %}
+{% if outside and outside.lines %}<section class="block" data-today="outside" aria-label="{{ outside.title }}">
+{% for item in outside.lines %}<p><strong>{{ item.prefix }}</strong> <a href="{{ url_for(item.endpoint, **item.args) }}">{{ item.count_text }} {{ item.text }}</a></p>
+{% endfor %}<p class="detail-text">In der App ist dazu nichts zu entscheiden. Nach der Korrektur im SAP und dem nächsten Stammdaten-Abgleich gehen die Unterlagen beim nächsten Versand mit.</p></section>{% endif %}
 {# The same open tasks as the lines above, one row per task: folded, so nothing is shown twice. #}
 {% call fold('Einzelne Aufgaben', 'aufgaben', ('Dieselben offenen Aufgaben wie oben, je Vorgang eine Zeile' ~ (' · ' ~ total if total else ''))) %}
 <p class="detail-text">Über alle Jahre, bis zu {{ page_size }} angezeigt. <a href="{{ url_for('hr.work', state='open') }}">Alle {{ total }} anzeigen</a></p>

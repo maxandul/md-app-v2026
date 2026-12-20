@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, more_info, fold, action, action_link %}
+{% from '_bausteine.html' import page_path, state_tag, key_facts, todo, nothing_to_do, important, more_info, fold, action, action_link %}
 {% set name = (subject.first_name ~ ' ' ~ subject.last_name)|trim or 'Name nicht hinterlegt' %}
 {% set states = {'open':'Offen','received':'Eingegangen','review':'Prüfung offen','scan_pending':'Scan erforderlich','complete':'Abgeschlossen','waived':'Entfällt','rejected':'Zu entscheiden'} %}
 {% macro part_label(row) %}{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }}{% if row.event_type=='probation_review' or row.event_type=='probation_outlook' %} Probezeit{% elif row.event_type and row.event_type!='annual' %} · {{ event_labels.get(row.event_type,'Weiteres Gespräch') }}{% endif %}{% endmacro %}
@@ -7,11 +7,14 @@
 {% macro is_open(row) %}{{ 'yes' if row.required and row.active and row.event_status!='cancelled' and row.status not in ['complete','waived'] else '' }}{% endmacro %}
 {% macro state(row) %}{% if row.word_only and row.required %}Nur Word eingegangen{% elif not row.active or row.event_status=='cancelled' %}Nicht mehr vorgesehen{% elif not row.required %}Entfällt{% else %}{{ states.get(row.status,'Unbekannt') }}{% endif %}{% if is_open(row) and row.due_date %}{% if row.due_date < today %} · <strong>überfällig seit {{ date_label(row.due_date) }}</strong>{% else %} · Frist {{ date_label(row.due_date) }}{% endif %}{% endif %}{% endmacro %}
 {% macro period(row) %}{% if row.part %}{{ date_label(row.part.period_start) }} – {{ date_label(row.part.period_end) }}{% endif %}{% endmacro %}
+{# One part in plain words for the line on top: «Rückblick 2026: eingegangen am 18.12.2026, abgeschlossen». #}
+{% macro manager_of(row) %}{{ (row.part.manager_name if row.part else row.responsible_name) or 'der Führungskraft' }}{% endmacro %}
+{% macro standing_text(row) %}{{ part_label(row) }} {{ year(row) }}: {% if not row.active or row.event_status=='cancelled' %}nicht mehr vorgesehen{% elif not row.required %}entfällt{% elif row.word_only %}nur Word eingegangen, PDF ausstehend{% elif row.status=='open' %}offen bei {{ manager_of(row) }}{% if row.due_date %}{% if row.due_date < today %}, überfällig seit {{ date_label(row.due_date) }}{% else %}, Frist {{ date_label(row.due_date) }}{% endif %}{% endif %}{% if row.dispatch %}, Unterlagen noch nicht versandt{% endif %}{% elif row.received_at %}eingegangen am {{ date_label(row.received_at) }}{% if row.status!='received' %}, {{ states.get(row.status,'Unbekannt')|lower }}{% endif %}{% else %}{{ states.get(row.status,'Unbekannt')|lower }}{% endif %}{% endmacro %}
 {% macro open_link(row, anchor=none) %}{% if row.case_id %}<a href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(_anchor=anchor)) }}">Öffnen</a>{% else %}<a href="{{ url_for('main.dialogs',unassigned='yes') }}">Durchlauf zuordnen</a>{% endif %}{% endmacro %}
 {% macro pager(data, key, anchor, label) %}{% if data.pages>1 %}<nav aria-label="{{ label }}"><p class="detail-text">Seite {{ data.page }} von {{ data.pages }}{% if data.page>1 %} · <a href="{{ here(**{key:data.page-1,'_anchor':anchor}) }}">Zurück</a>{% endif %}{% if data.page<data.pages %} · <a href="{{ here(**{key:data.page+1,'_anchor':anchor}) }}">Weiter</a>{% endif %}</p></nav>{% endif %}{% endmacro %}
-{% macro own_rows(rows) %}
+{% macro own_rows(rows, muted_done=false) %}
 <div class="table-wrap"><table><thead><tr><th>Rückblick oder Ausblick</th><th>Zuständig</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
-{% for row in rows %}<tr><td><strong>{{ part_label(row) }} {{ year(row) }}</strong>{% if row.part %}<br><span class="detail-text">{{ period(row) }}</span>{% endif %}</td>
+{% for row in rows %}<tr{% if muted_done and not is_open(row) %} class="row--done"{% endif %}><td><strong>{{ part_label(row) }} {{ year(row) }}</strong>{% if row.part %}<br><span class="detail-text">{{ period(row) }}</span>{% endif %}</td>
 <td>{% set manager = row.part.manager_pn if row.part else row.manager_pn %}{% if manager %}<a href="{{ url_for('hr.person',pn=manager) }}">{{ row.part.manager_name if row.part else row.responsible_name }}</a>{% endif %}</td>
 <td>{{ state(row) }}</td>
 <td>{{ open_link(row) }}{% if (row.case_id,row.document_kind) in with_documents %} · <a href="{{ url_for('parts.detail',case_id=row.case_id,kind=row.document_kind,back=here(),_anchor='dokumente') }}">Dokumente</a>{% endif %}</td></tr>{% endfor %}
@@ -46,21 +49,32 @@
   {% endif %}</div>
   {% set manager_value %}{% if main and contexts.get(main.id) %}{{ managers(main) }}{% endif %}{% endset %}
   {{ key_facts([('Personalnummer', pn), ('OE', main.org_unit or 'OE offen' if main else ''), ('Funktion', main.position if main else ''), ('Vorgesetzt', manager_value)]) }}
+  {% if standing %}<div class="standing" aria-label="Stand im Durchlauf {{ standing.label }}">{% for rows in standing.conversations %}<p><strong>Durchlauf {{ standing.label }}:</strong> {% for row in rows %}{% if not loop.first %} · {% endif %}{{ standing_text(row) }}{% endfor %}</p>{% endfor %}</div>{% endif %}
   {% for a in others if a.active %}<p class="detail-text">Weitere Anstellung: {{ a.org_unit or 'OE offen' }}{% if a.position %} · {{ a.position }}{% endif %}{% if contexts.get(a.id) %} · vorgesetzt: {{ managers(a) }}{% endif %}</p>{% endfor %}
 </section>
 
 {# «Zu tun»: only what HR has to do for this person. Waiting for a manager is no task. #}
 {% set open_returns = returns|rejectattr('complete')|rejectattr('waiting')|list %}
 {% set checks = own_open|selectattr('status','in',['review','rejected'])|list + own_open|selectattr('word_only')|rejectattr('status','in',['review','rejected'])|list %}
-{% if open_returns or checks %}
+{% set pending_dispatch = (standing.conversations|sum(start=[]) if standing else [])|selectattr('dispatch')|list %}
+{% set unsent = pending_dispatch|rejectattr('dispatch.outside')|list %}
+{# Held back for a reason only SAP resolves: no task in the app, but not «Nichts zu tun» either. #}
+{% set sap_notes %}{% for row in pending_dispatch|selectattr('dispatch.outside') %}{% call important('Im SAP korrigieren' if row.dispatch.reason=='conflict' else 'Im SAP nachtragen') %}{{ part_label(row) }} {{ year(row) }}: {{ manager_of(row) }} hat die Unterlagen noch nicht erhalten. Der Versand ist angehalten: {{ row.dispatch.held }}. Nach der Korrektur im SAP gehen sie mit der nächsten Datei im Stammdaten-Abgleich von selbst mit. <a href="{{ url_for('dispatch_stages.index',cycle_id=row.cycle_id) }}">Zum Versand</a>{% endcall %}{% endfor %}{% endset %}
+{% if open_returns or checks or unsent %}
+{{ sap_notes }}
 {% call todo() %}
+  {% for row in unsent %}<div class="todo__item"><h3>{{ part_label(row) }} {{ year(row) }}: Unterlagen noch nicht versandt</h3>
+    <p>{{ manager_of(row) }} hat die Unterlagen noch nicht erhalten. {% if row.dispatch.held %}Der Versand ist angehalten: {{ row.dispatch.held }}.{% else %}Sie gehen mit dem nächsten {{ 'Nachversand' if row.dispatch.after_first else 'Versand' }} mit.{% endif %} <a href="{{ url_for('dispatch_stages.index',cycle_id=row.cycle_id) }}">Zum Versand</a></p></div>{% endfor %}
   {% for row in open_returns %}<div class="todo__item"><h3>{{ 'Rückblick' if row.document_kind=='review' else 'Ausblick' }} vom {{ date_label(row.received_at) }} bearbeiten</h3>
     <p>{{ row.next_action }} <a href="{{ url_for('return_work.detail',document_id=row.id,back=here()) }}">Eingang öffnen</a></p></div>{% endfor %}
   {% for row in checks %}<div class="todo__item"><h3>{{ part_label(row) }} {{ year(row) }}: {{ 'nur Word eingegangen' if row.word_only and row.status not in ['review','rejected'] else states.get(row.status) }}</h3>
     <p>{{ 'Fordere das PDF nach.' if row.word_only and row.status not in ['review','rejected'] else 'Prüfe das eingegangene Dokument.' }} {{ open_link(row) }}</p></div>{% endfor %}
 {% endcall %}
+{% elif sap_notes|trim %}
+{{ sap_notes }}
 {% elif own_open %}
-{{ nothing_to_do('Gewartet wird auf ' ~ (own_open|length) ~ (' offenen Rückblick oder Ausblick' if own_open|length==1 else ' offene Rückblicke und Ausblicke') ~ ' der Führungskraft.') }}
+{% set waiting_for = (standing.conversations|sum(start=[]) if standing else [])|selectattr('required')|selectattr('active')|selectattr('status','equalto','open')|rejectattr('word_only')|map(attribute='part')|select|map(attribute='manager_name')|select|unique|list %}
+{{ nothing_to_do(('Gewartet wird auf ' ~ waiting_for|join(' und ') ~ '.') if waiting_for and standing else ('Gewartet wird auf ' ~ (own_open|length) ~ (' offenen Rückblick oder Ausblick' if own_open|length==1 else ' offene Rückblicke und Ausblicke') ~ ' der Führungskraft.')) }}
 {% else %}
 {{ nothing_to_do('Für diese Person ist nichts offen.') }}
 {% endif %}
@@ -69,10 +83,13 @@
 {% if own.total or own_filters.year or own_filters.state=='open' %}<form method="get" class="compact-filter" aria-label="Rückblicke und Ausblicke filtern">
 {% if request.args.get('back') and back != url_for('hr.people') %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
 <div><label for="f-year">Jahr</label><input id="f-year" name="year" type="number" min="1900" max="2200" value="{{ own_filters.year or '' }}" placeholder="Alle"></div>
-<div><label for="f-state">Ansicht</label><select id="f-state" name="state">{% for value,label in [('all','Alle'),('open','Offene')] %}<option value="{{ value }}"{% if own_filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="f-state">Ansicht</label><select id="f-state" name="state">{% for value,label in [('','Offene, Erledigte eingeklappt'),('all','Alle'),('open','Nur offene')] %}<option value="{{ value }}"{% if own_filters.state==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
 <button class="button button--small">Anzeigen</button></form>{% endif %}
+{% if own_filters.state=='all' and own.rows %}{{ own_rows(own.rows, muted_done=true) }}
+{% else %}
 {% if own_open %}{{ own_rows(own_open) }}{% else %}<p>{{ 'Keine offenen Rückblicke und Ausblicke.' if own_done else 'Keine Rückblicke und Ausblicke.' }}</p>{% endif %}
 {% if own_done %}<details class="more-info" id="erledigte"><summary>{{ own_done|length }} {{ 'erledigten' if own_done|length==1 else 'erledigte' }} anzeigen</summary>{{ own_rows(own_done) }}</details>{% endif %}
+{% endif %}
 {{ pager(own,'page','rueckblicke','Seiten der Rückblicke und Ausblicke') }}
 </section>
 

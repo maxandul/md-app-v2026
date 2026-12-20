@@ -32,6 +32,7 @@ class PersonFilePageTest(unittest.TestCase):
     publish = return_fixtures.ReturnReviewTest.publish
 
     def test_waiting_for_the_manager_is_nothing_to_do_and_finished_parts_are_folded(self):
+        file_fixtures.send_everything(self.db, self.cycle_id)  # the manager has both parts: nothing left to dispatch
         pn = self.person()
         html = self.page(f'/mitarbeitende/{pn}')
         self.assertEqual(todo(html), '')
@@ -45,7 +46,9 @@ class PersonFilePageTest(unittest.TestCase):
         self.assertNotIn('<strong>Rückblick 2025</strong>', shown)
         self.assertIn('<summary>1 erledigten anzeigen</summary>', folded)
         self.assertIn('<strong>Rückblick 2025</strong>', folded)
-        self.assertIn('Gewartet wird auf 1 offenen Rückblick oder Ausblick', self.page(f'/mitarbeitende/{pn}'))
+        html = self.page(f'/mitarbeitende/{pn}')
+        self.assertIn('Rückblick 2025: abgeschlossen · Ausblick 2026: offen bei Rufname6 Nachname6', html)
+        self.assertIn('<strong>Nichts zu tun.</strong> <span>Gewartet wird auf Rufname6 Nachname6.</span>', html)
 
     def test_open_return_is_the_task_of_the_file(self):
         pn = self.person()

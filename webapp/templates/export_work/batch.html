@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_bausteine.html' import page_path, state_tag, key_facts, todo, more_info, fold, action_link %}
+{% from 'export_work/_replacements.html' import replacement_hint %}
 {% block title %}Gespeicherte SAP-Datei{% endblock %}
 {% block content %}
 {{ page_path([area_crumb(active_nav), ('SAP-Datei erstellen', url_for('export_work.export',cycle_id=batch.cycle_id)), ('Erstellte SAP-Datei', '')]) }}
@@ -10,12 +11,14 @@
 {% call todo() %}<div class="todo__item"><h3>Herunterladen und in SAP hochladen</h3>
 <p>Lade die Datei herunter und verarbeite sie im Massenupload in SAP. Ob der Upload dort geklappt hat, hält diese App nicht fest.</p>
 <form method="post" action="{{ url_for('main.download_existing_sap_export',batch_id=batch.id) }}" data-busy="off"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button button--primary">Diese SAP-Datei herunterladen</button></form>
-<p class="detail-text">Ein erneuter Download liefert dieselbe gespeicherte Datei und erstellt keine neue SAP-Datei.</p></div>{% endcall %}
+<p class="detail-text">Ein erneuter Download liefert dieselbe gespeicherte Datei und erstellt keine neue SAP-Datei.</p>
+{{ replacement_hint(replacements, ('steht in dieser Datei','stehen in dieser Datei'), url_for('export_work.batch',batch_id=batch.id,datum='ersatz',_anchor='datensaetze')) }}</div>{% endcall %}
 
-<section class="block"><h2>In der SAP-Datei gespeicherte Datensätze</h2>
+<section class="block" id="datensaetze"><h2>In der SAP-Datei gespeicherte Datensätze</h2>
+{% if only_replaced %}<p>Gezeigt: nur Datensätze mit Ersatzdatum. <a href="{{ url_for('export_work.batch',batch_id=batch.id,_anchor='datensaetze') }}">Alle Datensätze anzeigen</a></p>{% endif %}
 <p class="detail-text">Namen gemäss heutigen Stammdaten; Werte aus der gespeicherten SAP-Datei. Seite {{ page }} von {{ pages }}.</p>
 <div class="table-wrap"><table data-server-paginated><thead><tr><th>Name</th><th>Gespräch</th><th>Zeitraum</th><th>Gesamtbeurteilung</th></tr></thead><tbody>{% for r in rows %}<tr><td><strong>{{ r.first_name }} {{ r.last_name }}</strong><br><span class="detail-text">PN {{ r.employee_pn }} · Anstellung {{ r.employment_assignment }}</span></td><td>{{ date_label(r.dialog_date) }}{% if r.evidence %}{% with evidence=r.evidence %}{% include 'export_work/_evidence.html' %}{% endwith %}{% endif %}</td><td>{{ date_label(r.assessment_period_start) }} bis {{ date_label(r.assessment_period_end) }}</td><td>{{ r.overall_rating }}{% if r.correction_of %}<br><span class="detail-text">Korrektur einer Zeile aus einer früheren SAP-Datei (Nr. {{ r.correction_of }})</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
-{% if page>1 %}<a href="{{ url_for('export_work.batch',batch_id=batch.id,page=page-1) }}">Vorherige Seite</a>{% endif %} {% if page<pages %}<a href="{{ url_for('export_work.batch',batch_id=batch.id,page=page+1) }}">Nächste Seite</a>{% endif %}
+{% set datum_filter = 'ersatz' if only_replaced else none %}{% if page>1 %}<a href="{{ url_for('export_work.batch',batch_id=batch.id,page=page-1,datum=datum_filter) }}">Vorherige Seite</a>{% endif %} {% if page<pages %}<a href="{{ url_for('export_work.batch',batch_id=batch.id,page=page+1,datum=datum_filter) }}">Nächste Seite</a>{% endif %}
 {% call more_info() %}<p>Spätere Korrekturen erscheinen beim Erstellen der nächsten SAP-Datei namentlich mit bisherigem und neuem Wert.</p>{% endcall %}
 </section>
 

@@ -459,8 +459,15 @@ def returns_overview():
         if tab=='documents':
             from .return_rule_routes import page_state
             data.update(page_state(get_db()))
-        return render_template('intake/index.html',active_nav='returns',tab=tab,counts=intake_views.counts(get_db()),
-            pdf_states=intake_views.PDF_STATES,mail_schedule=schedule_state(get_db()),**data)
+        counts=intake_views.counts(get_db())
+        schedule=schedule_state(get_db())
+        if tab=='mail':
+            from .services import mail_scans
+            data['scan_documents']=mail_scans.documents(get_db(),data['scan']['id']) if data.get('scan') else None
+            data['scan_documents_text']=mail_scans.documents_text(data['scan_documents'])
+        return render_template('intake/index.html',active_nav='returns',tab=tab,counts=counts,
+            intake_tabs=intake_views.tabs(get_db(),counts,schedule),
+            pdf_states=intake_views.PDF_STATES,mail_schedule=schedule,**data)
     connection = get_db()
     cockpit = cockpit_overview(
         connection, selected_cycle_id=request.args.get("cycle_id", type=int)
@@ -883,8 +890,11 @@ def reconcile_mail_forward(message_id):
     return redirect(_mail_return_url())
 
 
-def _scan_summary(result):
-    """What a scan did, in short sentences; parts without anything to report are left out."""
+def _scan_summary(result, documents=''):
+    """What a scan did, in short sentences; parts without anything to report are left out.
+
+    ``documents``: what became of the PDF documents of the pass (``mail_scans.documents_text``).
+    """
     def count(number, one, many):
         return f"{number} {one if number == 1 else many}"
     lines = [f"Postfach gelesen: {count(result['read'], 'Mail', 'Mails')}."]
@@ -896,6 +906,8 @@ def _scan_summary(result):
         lines.append(f"{count(result['ignored'], 'Mail', 'Mails')} ohne MD-Bezug im Posteingang gelassen.")
     if result['duplicates']:
         lines.append(f"{count(result['duplicates'], 'Mail war', 'Mails waren')} schon bekannt.")
+    if documents:
+        lines.append(f'Aus den Anhängen: {documents}.')
     if result['feedback_bundles']:
         lines.append(f"{count(result['feedback_bundles'], 'Feedback-Sammlung', 'Feedback-Sammlungen')} erstellt.")
     if result['failed']:
@@ -912,7 +924,10 @@ def scan_mail_inbox():
     except Exception as exc:
         flash(str(exc), "error")
     else:
-        flash(_scan_summary(result),
+        from .services import mail_scans
+        scan_id = mail_scans.latest_id(get_db())
+        documents = mail_scans.documents_text(mail_scans.documents(get_db(), scan_id)) if scan_id else ''
+        flash(_scan_summary(result, documents),
             "warning" if result["errors"] else "success",
         )
         if result["errors"]:

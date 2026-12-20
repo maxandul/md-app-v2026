@@ -18,22 +18,30 @@
   <p>Der Abschluss schliesst den Durchlauf ab. Offene Rückblicke und Ausblicke bleiben bearbeitbar; der Abschluss bestätigt keine Ablage im Personaldossier und keine Verarbeitung in SAP.</p>
 </section>
 
-{% if not closed %}
-{% call todo() %}
-<div class="todo__item"><h3>Abschluss dokumentieren</h3>
-{% if remaining %}<p>Es {{ 'ist' if remaining==1 else 'sind' }} noch {{ remaining }} {{ 'Punkt' if remaining==1 else 'Punkte' }} offen. Du kannst trotzdem abschliessen; halte dann fest, weshalb und wer die Restfälle weiterbearbeitet. <a href="#noch-offen">Was offen ist</a></p>{% else %}<p>Es ist nichts mehr offen. Prüfe die Ablage im Personaldossier und die Verarbeitung in SAP ausserhalb dieser App und schliesse dann ab.</p>{% endif %}
-<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="review_token" value="{{ review_token }}">
+{% macro open_table() %}<div class="table-wrap"><table><thead><tr><th>Prüfpunkt</th><th>Offen</th><th>Nächster Schritt</th></tr></thead><tbody>{% for label,count in open_items %}<tr><td>{{ label }}</td><td>{{ count }}</td><td>{{ next_step(label) }}</td></tr>{% endfor %}</tbody></table></div>{% endmacro %}
+{% macro closure_form(primary) %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="review_token" value="{{ review_token }}">
 <label>Begründung für verbleibende Aufgaben {{ mark(remaining>0) }}<textarea name="closure_reason" rows="2" {% if remaining %}required{% endif %}>{{ reason }}</textarea></label>
 <label>Verantwortliche Person für Restfälle {{ mark(remaining>0) }}<input name="closure_owner" value="{{ owner }}" {% if remaining %}required{% endif %}></label>
 <label><input type="checkbox" name="external_checked" value="yes" required> Ich habe die tatsächliche Ablage im Personaldossier und die Verarbeitung in SAP ausserhalb dieser App geprüft.</label>
-<div class="button-row"><button class="button button--primary">Durchlauf abschliessen</button><button class="button button--quiet" name="action" value="refresh" formnovalidate>Prüfstand aktualisieren</button></div></form></div>
+<div class="button-row">{% if primary %}<button class="button button--primary">Durchlauf abschliessen</button>{% else %}<button class="button button--quiet">Trotzdem abschliessen</button>{% endif %}<button class="button button--quiet" name="action" value="refresh" formnovalidate>Prüfstand aktualisieren</button></div></form>{% endmacro %}
+{% if not closed %}
+{% call todo() %}
+{% if remaining %}<div class="todo__item" id="noch-offen"><h3>Offene Punkte erledigen</h3>
+<p>Es {{ 'ist' if remaining==1 else 'sind' }} noch {{ remaining }} {{ 'Punkt' if remaining==1 else 'Punkte' }} offen. Erledige {{ 'ihn' if remaining==1 else 'sie' }} über den Link in der Zeile; danach schliesst du den Durchlauf ab.</p>
+{{ open_table() }}</div>
+<div class="todo__item"><h3>Abschluss dokumentieren</h3>
+<p>Musst du trotz offener Punkte abschliessen, halte fest, weshalb und wer die Restfälle weiterbearbeitet.</p>
+{{ closure_form(false) }}</div>
+{% else %}<div class="todo__item"><h3>Abschluss dokumentieren</h3>
+<p>Es ist nichts mehr offen. Prüfe die Ablage im Personaldossier und die Verarbeitung in SAP ausserhalb dieser App und schliesse dann ab.</p>
+{{ closure_form(true) }}</div>{% endif %}
 {% endcall %}
 {% else %}
 {{ nothing_to_do('Der Durchlauf ist abgeschlossen. ' ~ ('Die ' ~ remaining ~ ' offenen Punkte unten bleiben bearbeitbar.' if remaining else 'Es ist nichts mehr offen.')) }}
 {% endif %}
 
-<section class="block" aria-labelledby="noch-offen"><h2 id="noch-offen">Aktuell zu prüfen</h2>
-{% if open_items %}<div class="table-wrap"><table><thead><tr><th>Prüfpunkt</th><th>Offen</th><th>Nächster Schritt</th></tr></thead><tbody>{% for label,count in open_items %}<tr><td>{{ label }}</td><td>{{ count }}</td><td>{{ next_step(label) }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p>In keinem Prüfpunkt ist etwas offen.</p>{% endif %}
+<section class="block" aria-labelledby="pruefpunkte"><h2 id="pruefpunkte">{{ 'Aktuell zu prüfen' if closed or not remaining else 'Weitere Prüfpunkte' }}</h2>
+{% if closed and open_items %}{{ open_table() }}{% elif not open_items %}<p>In keinem Prüfpunkt ist etwas offen.</p>{% endif %}
 {% if clear_items %}<details class="more-info"><summary>{{ clear_items|length }} {{ 'Prüfpunkt' if clear_items|length==1 else 'Prüfpunkte' }} ohne Offenes anzeigen</summary><ul>{% for label,count in clear_items %}<li>{{ label }}: 0 · {{ next_step(label) }}</li>{% endfor %}</ul></details>{% endif %}
 {% call more_info() %}<p>Die Zahlen zeigen den jetzigen Stand. Übergreifende Eingänge und Ereignisse ohne Durchlauf sind ausdrücklich als solche ausgewiesen; ihre Zahlen werden nicht zu einer Zahl eindeutiger Personen addiert.</p>{% endcall %}
 </section>

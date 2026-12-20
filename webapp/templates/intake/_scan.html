@@ -5,10 +5,18 @@
     {% if not scan.finished_at %}<p class="message message--warning">Dieser Durchgang ist nicht abgeschlossen (läuft noch oder wurde unterbrochen). Bereits gesicherte Eingänge stehen unten.</p>{% endif %}
     {% if scan.error_message %}<p class="message message--error">{{ scan.error_message }}</p>{% endif %}
     {% if scan.result %}{% for error in scan.result.get('errors',[]) %}<p class="message message--error">{{ error }}</p>{% endfor %}{% endif %}
-    {% if not scan_total %}<p class="todo todo--none"><strong>Nichts zu lesen.</strong> <span>In diesem Durchgang kamen keine neuen MD-Mails dazu.</span></p>
-    {% elif not scan_open_total %}<p class="todo todo--none"><strong>Nichts zu lesen.</strong> <span>{{ scan_processed_total }} {{ 'Mail' if scan_processed_total==1 else 'Mails' }} verarbeitet, nichts zu entscheiden.</span></p>
-    {% else %}<p><strong>{{ scan_open_total }} {{ 'Mail' if scan_open_total==1 else 'Mails' }} zum Lesen oder Entscheiden</strong>{% if scan_processed_total %} · {{ scan_processed_total }} verarbeitet, nichts zu entscheiden{% endif %}.{% if scan_pages>1 %} Seite {{ scan_page }} von {{ scan_pages }}.{% endif %}</p>
-    <p class="detail-text">Offen stehen nur Mails mit einer Bitte, einer Frage oder einem offenen Schritt. Über Antworten oder Friständerungen entscheidest du selbst.</p>{% endif %}
+    {# Green only when nothing is left: no mail to read here and no document to check under «Dokumente prüfen». #}
+    {% set check_url = url_for('main.returns_overview',tab='documents',cycle_id='',_anchor='ausnahmen') %}
+    {% set documents_text = scan_documents_text|default('') %}
+    {% set own_need = scan_documents.need_total if scan_documents else 0 %}
+    {% set other_need = counts.pdf - own_need if counts.pdf > own_need else 0 %}
+    {% if not scan_total and not counts.pdf %}<p class="todo todo--none"><strong>Nichts zu lesen.</strong> <span>In diesem Durchgang kamen keine neuen MD-Mails dazu.</span></p>
+    {% elif not scan_total %}<p>In diesem Durchgang kamen keine neuen MD-Mails dazu.</p>
+    {% elif not scan_open_total and not counts.pdf %}<p class="todo todo--none"><strong>Nichts zu entscheiden.</strong> <span>{{ scan_total }} {{ 'Mail' if scan_total==1 else 'Mails' }} gelesen{% if documents_text %}: {{ documents_text }}{% endif %}.</span></p>
+    {% else %}<p><strong>{{ scan_total }} {{ 'Mail' if scan_total==1 else 'Mails' }} gelesen{% if documents_text %}:</strong> {{ documents_text }}.{% else %}.</strong>{% endif %}{% if own_need %} <a href="{{ check_url }}">Jetzt prüfen</a>{% endif %}</p>
+    {% if scan_open_total %}<p><strong>{{ scan_open_total }} {{ 'Mail' if scan_open_total==1 else 'Mails' }} zum Lesen oder Entscheiden</strong>{% if scan_processed_total %} · {{ scan_processed_total }} verarbeitet, nichts zu entscheiden{% endif %}.{% if scan_pages>1 %} Seite {{ scan_page }} von {{ scan_pages }}.{% endif %}</p>
+    <p class="detail-text">Offen stehen nur Mails mit einer Bitte, einer Frage oder einem offenen Schritt. Über Antworten oder Friständerungen entscheidest du selbst.</p>{% endif %}{% endif %}
+    {% if other_need %}<p>Aus anderen Eingängen {{ 'wartet' if other_need==1 else 'warten' }} unter «Dokumente prüfen» noch {{ other_need }} {{ 'Dokument' if other_need==1 else 'Dokumente' }} auf dich. <a href="{{ check_url }}">Jetzt prüfen</a></p>{% endif %}
     {% set processed = scan_messages|rejectattr('needs_reading')|list %}
     {% for message in scan_messages if message.needs_reading %}
       <article class="mail-read" id="mail-text-{{ message.id }}">

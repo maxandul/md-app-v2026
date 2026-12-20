@@ -18,6 +18,8 @@
   <div class="page-title"><h1>{{ kind_label }} {{ year }} · {{ name }}</h1>
   {% if not active %}{{ state_tag('Nicht mehr vorgesehen','muted') }}
   {% elif not part.required %}{{ state_tag('Entfällt','muted') }}
+  {% elif dispatch and dispatch.held %}{{ state_tag('Offen · Versand angehalten','warning') }}
+  {% elif dispatch %}{{ state_tag('Offen · Versand ausstehend','open') }}
   {% elif part.obligation_status=='open' and part.due_date and part.due_date < today %}{{ state_tag('Überfällig seit ' ~ date_label(part.due_date),'warning') }}
   {% elif part.obligation_status=='open' %}{{ state_tag('Offen' ~ (' · Frist ' ~ date_label(part.due_date) if part.due_date else ''),'open') }}
   {% else %}{{ state_tag(states.get(part.obligation_status, part.obligation_status),'done' if part.obligation_status in ['received','complete'] else 'warning') }}{% endif %}</div>
@@ -31,8 +33,16 @@
 {% set word_todo = part.word_returns and part.required and part.word_only %}
 {% set probation_todo = probation_option and not probation_option.decision %}
 {% set review_todo = active and part.required and part.obligation_status=='review' and documents %}
-{% if hints or pending_reminders or word_todo or early_exit or probation_todo or review_todo %}
+{% set receiver = part.manager_name or 'Die zuständige Führungskraft' %}
+{# Held back for a reason only SAP resolves: no task in the app, but not «Nichts zu tun» either. #}
+{% set sap_note %}{% if dispatch and dispatch.outside %}{% call important('Im SAP korrigieren' if dispatch.reason=='conflict' else 'Im SAP nachtragen') %}{{ receiver }} hat die Unterlagen noch nicht erhalten. Der Versand ist angehalten: {{ dispatch.held }}. Nach der Korrektur im SAP gehen sie mit der nächsten Datei im Stammdaten-Abgleich von selbst mit. <a href="{{ url_for('dispatch_stages.index',cycle_id=part.cycle_id) }}">Zum Versand</a>{% endcall %}{% endif %}{% endset %}
+{% set dispatch_todo = dispatch and not dispatch.outside %}
+{% if hints or pending_reminders or word_todo or early_exit or probation_todo or review_todo or dispatch_todo %}
+{{ sap_note }}
 {% call todo() %}
+  {% if dispatch_todo %}{% set receiver = part.manager_name or 'Die zuständige Führungskraft' %}<div class="todo__item" id="versand-ausstehend"><h3>Unterlagen noch nicht versandt</h3>
+    <p>{{ receiver }} hat die Unterlagen noch nicht erhalten. {% if dispatch.held %}Der Versand ist angehalten: {{ dispatch.held }}.{% else %}Sie gehen mit dem nächsten {{ 'Nachversand' if dispatch.after_first else 'Versand' }} mit.{% endif %}</p>
+    <p><a class="button button--primary" href="{{ url_for('dispatch_stages.index',cycle_id=part.cycle_id) }}">Zum Versand</a></p></div>{% endif %}
   {% if hints %}<div class="todo__item"><h3>{{ 'Eingang oder Rücklauf zuerst klären' }}</h3>
     <p>Ungeprüfte Eingänge sind noch kein belegter Rücklauf dieser Person. Prüfe {{ 'den Hinweis' if hints|length==1 else 'die ' ~ hints|length ~ ' Hinweise' }}, bevor du hier etwas änderst.</p>
     <ul>{% for e in hints[:50] %}<li>{% if e.href %}<a href="{{ e.href }}" target="_blank" rel="noopener">{{ e.label }}</a> <span class="detail-text">(öffnet einen neuen Tab)</span>{% else %}Bereits erfasste Gesprächsangaben prüfen: <a href="#dokumente">Dokumente ansehen</a>{% endif %}</li>{% endfor %}</ul>
@@ -62,10 +72,9 @@
   else 'Das eingereichte Dokument wurde nicht übernommen. Gewartet wird auf die aktuelle Version.' if part.obligation_status=='rejected'
   else 'Das Dokument ist eingegangen.' if part.obligation_status in ['received','review']
   else 'Dieser Teil ist abgeschlossen.' %}
-{{ nothing_to_do(waiting) }}
+{% if sap_note|trim %}{{ sap_note }}{% else %}{{ nothing_to_do(waiting) }}{% endif %}
 {% endif %}
 
-{% if changed_event %}<section class="block"><h2>Zuordnungsänderung dokumentiert</h2><p>{{ date_label(changed_event.created_at,True) }}{% if changed_event.details.reason %} · {{ changed_event.details.reason }}{% endif %}</p><p>Die gezeigte Zuordnung ist der aktuelle Gesprächsstand. Neue Unterlagen erstellst du bei Bedarf in der <a href="{{ url_for('hr.person',pn=part.employee_pn,_anchor='rueckblicke') }}">Akte</a>.</p><p class="detail-text">Frühere Dateien wurden nicht ersetzt und es wurde keine Nachricht versandt.</p></section>{% endif %}
 {% for addition in additions %}<section class="block"><h2>{{ 'Durch neuen Auftrag ersetzt' if addition.proposal.disposition=='replace' else 'Zusätzlicher Auftrag angelegt' }}</h2>{% if addition.proposal.reason %}<p>{{ addition.proposal.reason }}</p>{% endif %}<a href="{{ url_for('parts.additional_result',case_id=part.case_id,new_case_id=addition.new_case_id,back=back) }}">Entscheidung und neuen Auftrag öffnen</a></section>{% endfor %}
 
 {# What was sent to whom and what came back, each with its link. #}
@@ -76,7 +85,7 @@
 {% for f in impact.files[:50] %}<tr><td>{{ date_label(f.created_at,True) }}</td><td>{{ {'regular':'Reguläre Unterlagen','person':'Unterlagen für eine Person','goals':'Vorjahresziele'}[f.kind] }}{% if f.redelivery %} · Wiederzustellung{% endif %}</td><td>{{ f.manager_name }}<br><span class="muted">{{ f.recipient_email or 'Noch keine Übergabe an Outlook' }}</span></td><td>{{ {'prepared':'Dateien bereit – noch kein Entwurf','processing':'Outlook-Ausgang unklar','draft_created':'Entwurf erstellt – Versand unbestätigt','failed':'Outlook-Ausgang klären','sent_confirmed':'Tatsächlicher Versand bestätigt','cancelled':'Vorgang verworfen'}.get(f.status,f.status) }}</td><td><a href="{{ f.href }}" target="_blank" rel="noopener">{{ 'Outlook-Stand zuerst klären' if f.status in ['processing','draft_created','failed'] else 'Unterlagen und Nachweis ansehen' }}</a> <span class="muted">(neuer Tab)</span></td></tr>{% endfor %}
 </tbody></table></div>
 {% if impact.files|length > 50 %}<p class="detail-text">Angezeigt werden die ersten 50 Vorgänge.</p>{% endif %}
-{% call more_info() %}<p>Frühere Dateien und Nachweise bleiben erhalten. Nach einer Zuordnungsänderung sind gespeicherte Vorlagen für diesen Teil zu prüfen; sie werden nicht automatisch ersetzt.</p>{% endcall %}
+{% call more_info() %}<p>Frühere Dateien und Nachweise bleiben erhalten und werden nicht ersetzt. Nach einer Zuordnungsänderung gehen die Unterlagen mit dem nächsten Nachversand an die neue Führungskraft, solange sie sie noch nicht erhalten hat.</p>{% endcall %}
 {% endif %}
 {% if documents %}<h3>Eingegangen</h3>
 <div class="table-wrap"><table><thead><tr><th>Dokument</th><th>Eingang</th><th>Stand</th><th>Aktion</th></tr></thead><tbody>
@@ -114,7 +123,7 @@
      url_for('case_work.requirement',case_id=part.case_id,kind=part.kind,back=request.full_path)) }}
   {% if probation_option and probation_option.decision %}{{ action_link('Ausblick fürs Restjahr nach Probezeit entscheiden / Verlauf','Der Entscheid ist gefallen; hier siehst du ihn und kannst ihn ändern.',url_for('case_work.probation',case_id=part.case_id,back=request.full_path)) }}{% endif %}
   {% if changeable %}
-  {{ action_link('Neue Unterlagen erstellen','Unterlagen erstellst du bei Bedarf in der Akte der Person neu.',url_for('hr.person',pn=part.employee_pn,_anchor='rueckblicke')) }}
+  {{ action_link('Neue Unterlagen erstellen','Für eine Korrektur, in der Akte der Person. Nach einem Führungswechsel nicht nötig: Die Unterlagen gehen mit dem Nachversand.',url_for('hr.person',pn=part.employee_pn,_anchor='rueckblicke')) }}
   {% call action('Zusätzliches Gespräch erfassen','Es braucht ein zusätzliches oder unterjähriges Gespräch.','zusaetzlich') %}<p>Prüfe Anlass, Zeitraum und Verantwortung ausdrücklich.</p><a class="button button--quiet" href="{{ url_for('parts.additional',case_id=part.case_id,back=request.full_path) }}">Zusätzliches / unterjähriges Gespräch erfassen</a>{% endcall %}
   {% if part.kind=='outlook' %}{{ action_link('Rückblick Probezeit ergänzen','Legt zusätzlich einen Rückblick über die Probezeit an.',url_for('parts.additional',case_id=part.case_id,type='probation_review',back=request.full_path)) }}{% endif %}
   {% endif %}
@@ -122,6 +131,7 @@
 {% endcall %}
 
 {% call fold('Verlauf und Details','verlauf','Zuständigkeit, Zuordnung, Prüfsummen') %}
+  {% if changed_event %}<h3>Zuordnungsänderung dokumentiert</h3><p>{{ date_label(changed_event.created_at,True) }}{% if changed_event.details.reason %} · {{ changed_event.details.reason }}{% endif %}</p><p class="detail-text">Frühere Dateien und Versandnachweise bleiben erhalten; sie wurden nicht ersetzt. Beim Speichern wurde nichts versandt.</p>{% endif %}
   <h3>Verlauf der Zuständigkeit</h3>
   {% for entry in history %}<p><strong>{{ date_label(entry.created_at,True) }}</strong>{% if entry.details.reason %} · {{ entry.details.reason }}{% endif %}<br>Vorher: {{ entry.details.old_label }} · {{ date_label(entry.details.before.period_start) }} bis {{ date_label(entry.details.before.period_end) }} · {{ entry.details.before.form_org_unit }}<br>Neu: {{ entry.details.new_label }} · {{ date_label(entry.details.period_start) }} bis {{ date_label(entry.details.period_end) }} · {{ entry.details.org_unit }}</p>{% else %}<p>Bestehende Zuordnung; noch keine separate Entscheidung für diesen Teil.</p>{% endfor %}
   <h3>Zuordnung der Person</h3>

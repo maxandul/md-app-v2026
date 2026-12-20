@@ -118,6 +118,8 @@ def page(db, batch_id=None, *, q='', kind='', state=ALL, page=1) -> dict:
         if row['category'] == 'missing':
             row['exit_dates'] = [date_label(e['exit_date']) if e.get('exit_date') else 'nicht bekannt'
                                  for e in row['before'].get('employments', [])]
+        elif row['category'] == 'conflict':
+            row['conflict'] = sap_overview.conflict_sentence(json.loads(row['issues_json'] or '[]'))
     return {'rows': rows, 'total': total, 'page': page, 'pages': pages,
             'filters': {'q': q, 'kind': kind, 'state': state}}
 

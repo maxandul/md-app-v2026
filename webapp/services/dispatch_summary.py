@@ -48,10 +48,26 @@ def ready_text(facts: dict) -> str:
             f"{'Unterlage' if documents == 1 else 'Unterlagen'} bereit")
 
 
-def held_text(facts: dict) -> str:
-    """«2 Unterlagen angehalten»."""
+def held_text(facts: dict, count: int | None = None) -> str:
+    """«2 Unterlagen angehalten»; ``count``: another number than all held back ones."""
     from .return_overview import number
-    return f"{number(facts['held'])} {'Unterlage' if facts['held'] == 1 else 'Unterlagen'} angehalten"
+    count = facts['held'] if count is None else count
+    return f"{number(count)} {'Unterlage' if count == 1 else 'Unterlagen'} angehalten"
+
+
+def held_outside(facts: dict) -> dict:
+    """Held back parts only the SAP data can release, per reason (``dispatch_runs.OUTSIDE``)."""
+    return {reason: facts.get('held_' + reason, 0) for reason in dispatch_runs.OUTSIDE}
+
+
+def held_in_app(facts: dict) -> int:
+    """Held back parts HR can release in the app (all held back ones but ``held_outside``)."""
+    return facts['held'] - sum(held_outside(facts).values())
+
+
+def held_in_app_text(facts: dict) -> str:
+    """«2 Unterlagen angehalten», counting only what HR can release in the app."""
+    return held_text(facts, held_in_app(facts))
 
 
 def people_text(facts: dict) -> str:

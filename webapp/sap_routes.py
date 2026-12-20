@@ -176,8 +176,11 @@ def detail(change_id):
     decisions=db.execute('SELECT * FROM hr_sap_decisions WHERE change_id=? ORDER BY id DESC',(change_id,)).fetchall()
     _,stand=sap_history.stand(row,group,(decisions[0]['action'],decisions[0]['created_at']) if decisions else None)
     column_summary=json.loads(db.execute('SELECT summary_json FROM hr_sap_batches WHERE id=?',(row['batch_id'],)).fetchone()[0])
+    issues=[{**issue,'shown':sap_views.issue_text(issue)} for issue in json.loads(row['issues_json'])]
     return render('sap/detail.html',row=row,group=group,stand=stand,comparison=sap_views.comparison(row['before'],row['after']),
-        missing_columns=column_summary.get('missing_columns',[]),issues=json.loads(row['issues_json']),history=decisions,action_texts=sap_history.ACTION_TEXTS)
+        conflicts=sap_views.conflict_fields(issues,row['before']) if row['category']=='conflict' else [],
+        conflict_note=sap_overview.CONFLICT_NOTE,
+        missing_columns=column_summary.get('missing_columns',[]),issues=issues,history=decisions,action_texts=sap_history.ACTION_TEXTS)
 
 
 @bp.get('/<int:batch_id>/original')

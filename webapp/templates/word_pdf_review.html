@@ -36,7 +36,7 @@
   {% if rules_row %}<div class="todo__item"><h3>Angehalten: {{ rules_row.reason }}</h3>
     {% if rules_row.hint %}<p class="detail-text">{{ rules_row.hint }}</p>{% endif %}
     {{ clarify_controls(rules_row, 'exceptions', 1, goal_csrf_token) }}
-    {% if rules_row.options.question %}<p class="detail-text">Deine Angabe wird vorgemerkt. Übernommen wird gesammelt in der Liste mit «geklärte übernehmen»; danach geht es dort weiter.</p>{% endif %}
+    {% if rules_row.options.question %}<p class="detail-text">Deine Antwort wird vorgemerkt. Übernommen wird danach gesammelt in der Liste unter «Eingänge»; dort geht es weiter.</p>{% endif %}
     {% if not rules_row.options.kind and not rules_row.requested and not rules_row.unclear_message %}
       {% if rules_row.group=='request' %}<p>Die Unterlage wird bei der Führungskraft nachgefordert. Das bereitest du gesammelt für alle Nachforderungen vor.</p><p><a class="button button--primary" href="{{ url_for('main.returns_overview',tab='documents',nachfordern=1,cycle_id='',_anchor='nachfordern') }}">Nachforderung vorbereiten</a></p>
       {% else %}<p>Prüfe die Angaben am Original und übernimm sie unten unter «Zuordnung prüfen und übernehmen».</p>{% endif %}

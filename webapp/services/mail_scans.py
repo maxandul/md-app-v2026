@@ -118,3 +118,68 @@ def overview(db, *, scan_id=None, page=1, per_page=25, before=None):
         messages.append(item)
     return dict(scans=scans, scan=scan, scan_messages=messages, scan_page=page, scan_pages=pages, scan_total=total,
                 scan_open_total=open_total, scan_processed_total=total - open_total)
+
+
+def latest_id(db):
+    """The newest pass through the mailbox, or None."""
+    if not available(db):
+        return None
+    return db.execute('SELECT MAX(id) FROM hr_mail_scans').fetchone()[0]
+
+
+def documents(db, scan_id) -> dict:
+    """What became of the PDF documents of the mails of one pass, as they stand now.
+
+    ``taken``: taken over; ``settled``: closed without a takeover (duplicate, no MD form,
+    goals of the year before, handed to the HR mailbox, put aside); ``requested``: asked
+    for again, waiting for the manager; ``need``: what HR does in the app now, as
+    ``[(word, count)]`` by the group of the intake list (``hr_views.intake_groups``).
+    Display only; the numbers add up to ``total``.
+    """
+    from . import hr_views
+    from . import return_overview as overview
+    rows = db.execute('''SELECT DISTINCT w.id,w.status,COALESCE(s.dismissed,0) AS dismissed,
+            EXISTS(SELECT 1 FROM hr_goal_origins o WHERE o.pdf_import_id=w.id) AS goals
+        FROM hr_mail_scan_messages m JOIN inbound_mail_attachments a ON a.mail_message_id=m.message_id
+        JOIN word_pdf_imports w ON w.sha256=a.sha256 LEFT JOIN workflow_pdf_state s ON s.import_id=w.id
+        WHERE m.scan_id=?''', (scan_id,)).fetchall() if available(db) else []
+    pending = [row['id'] for row in rows if row['status'] == 'pending' and not row['dismissed'] and not row['goals']]
+    intakes = hr_views.intake_groups(db) if pending else None
+    groups = intakes['groups'] if intakes else {}
+    need: dict[str, int] = {}
+    requested = 0
+    for import_id in pending:
+        group = groups.get(import_id, 'unevaluated' if intakes else 'check')
+        if group == overview.REQUESTED:
+            requested += 1
+        else:
+            need[group] = need.get(group, 0) + 1
+    words = {key: (singular, plural) for key, (_tab, singular, plural) in overview.GROUPS.items()}
+    words.update(unevaluated=('noch nicht ausgewertet', 'noch nicht ausgewertet'),
+                 check=('am Original prüfen', 'am Original prüfen'))
+    order = list(words)
+    taken = sum(1 for row in rows if row['status'] == 'imported' and not row['dismissed'])
+    return {'total': len(rows), 'taken': taken, 'settled': len(rows) - taken - len(pending),
+            'requested': requested, 'need_total': sum(need.values()),
+            'need': [(words[key][0 if need[key] == 1 else 1], need[key]) for key in sorted(need, key=order.index)]}
+
+
+def documents_text(value: dict | None) -> str:
+    """«8 Dokumente übernommen, 2 brauchen dich (1 nachfordern, 1 zuordnen)»; '' without documents."""
+    if not value or not value['total']:
+        return ''
+    parts = []
+    if value['taken']:
+        parts.append(f"{value['taken']} übernommen")
+    if value['settled']:
+        parts.append(f"{value['settled']} ohne Übernahme erledigt")
+    if value['need_total']:
+        details = ', '.join(f'{count} {word}' for word, count in value['need'])
+        parts.append(f"{value['need_total']} {'braucht' if value['need_total'] == 1 else 'brauchen'} dich ({details})")
+    if value['requested']:
+        parts.append(f"{value['requested']} nachgefordert, "
+                     f"{'wartet' if value['requested'] == 1 else 'warten'} auf die Führungskraft")
+    first = parts[0].split(' ', 1)
+    noun = 'Dokument' if first[0] == '1' else 'Dokumente'
+    parts[0] = f'{first[0]} {noun} {first[1]}'
+    return ', '.join(parts)

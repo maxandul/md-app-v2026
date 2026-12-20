@@ -1,0 +1,8 @@
+{% from '_bausteine.html' import important %}
+{# How many reviews carry a replacement date instead of the conversation date of the form, and which.
+   ``placed``: «kommt/kommen in die Datei» or «steht/stehen in dieser Datei». Nothing without replacements. #}
+{% macro replacement_hint(summary, placed, link) %}{% if summary.count %}{% set n = summary.count %}
+{% set body %}<p><strong>{{ n }} der {{ summary.total }} Rückblicke {{ placed[0] if n==1 else placed[1] }} mit einem Ersatzdatum statt des Gesprächsdatums:</strong> {% for origin in summary.origins %}{{ origin.count }} {{ origin.label }}{% if origin.dates %} ({{ origin.dates|map('datum')|join(', ') }}){% endif %}{{ ', ' if not loop.last else '.' }}{% endfor %}</p>
+<p>Im Formular fehlt ein plausibles Gesprächsdatum; das Ersatzdatum belegt keinen Gesprächstermin. <a href="{{ link }}">{{ 'Diesen Rückblick anzeigen' if n==1 else 'Diese ' ~ n ~ ' Rückblicke anzeigen' }}</a></p>{% endset %}
+{% if summary.prominent %}{% call important('Ersatzdatum') %}{{ body }}{% endcall %}{% else %}<div>{{ body }}</div>{% endif %}
+{% endif %}{% endmacro %}

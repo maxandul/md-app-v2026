@@ -4,7 +4,8 @@ from . import goal_queries, part_responsibilities, person_display
 
 STATES = {'open':'Zu bearbeiten','waiting':'Warten auf Rückmeldung','done':'Verlauf','all':'Alle'}
 # A return that only lacks the signed scan: nothing is due for HR, the manager has to send it.
-RETURN_WAITING = "(s.scan_missing AND s.due_file='' AND NOT s.handoff_unclear AND NOT s.external_open)"
+RETURN_WAITING_ON = "({0}.scan_missing AND {0}.due_file='' AND NOT {0}.handoff_unclear AND NOT {0}.external_open)"
+RETURN_WAITING = RETURN_WAITING_ON.format('s')
 KINDS = ('Ziele','Rücklauf','PDF-Prüfung','Postfach','Gesprächsteil','Versand','Feedback','Stammdaten','Zuordnung','Durchlauf','SAP-Datei')
 PART_LABELS = {'review':'Rückblick','outlook':'Ausblick','no_md':'Kein MD'}
 
@@ -69,6 +70,37 @@ def delivered_function(db, facts):
     db.create_function('hr_part_delivered',4,lambda case_id,kind,manager,status:
         int(part_delivery.delivered(outputs.get((case_id,kind),()),manager,status)),deterministic=True)
 
+# A part not returned yet: no current document of its case and kind.
+PART_NOT_RETURNED = ("o.case_id IS NOT NULL AND o.document_kind IN ('review','outlook') AND NOT EXISTS(SELECT 1 FROM "
+                     "official_documents d WHERE d.case_id=o.case_id AND d.document_kind=o.document_kind AND d.is_current=1)")
+
+def part_delivered(db):
+    """SQL of «the part reached the manager responsible today» (``delivered_function`` must be set).
+
+    A Word file that came back proves the receipt as well, as for the reminders.
+    """
+    from . import word_returns
+    word_back=' OR EXISTS(SELECT 1 FROM hr_word_returns w WHERE w.obligation_id=o.id)' if word_returns.available(db) else ''
+    return '(hr_part_delivered(o.case_id,o.document_kind,o.manager_pn,o.status)'+word_back+')'
+
+def feedback_function(db, facts):
+    """SQL ``hr_feedback_state(cycle_id,manager_pn)``: 'open' when bundling the new feedbacks is due, else 'waiting'.
+
+    Due as the page «Feedbacks» offers it: the collection of the manager is complete (the main
+    button bundles only those), or the collection of the cycle is closed (later ones are filed
+    one by one). An incomplete collection waits for more feedbacks; the bundling rules stay as
+    they are. The collections are read once per cycle and request (``facts['feedback']``).
+    """
+    from . import feedback_workflow
+    cache=facts.setdefault('feedback',{})
+    closures=bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hr_feedback_closures'").fetchone())
+    def state(cycle_id,manager_pn):
+        if cycle_id not in cache:
+            closed=closures and db.execute('SELECT 1 FROM hr_feedback_closures WHERE cycle_id=?',(cycle_id,)).fetchone() is not None
+            cache[cycle_id]={g['manager_pn']:closed or g['complete'] for g in feedback_workflow.collections(db,cycle_id)}
+        return 'open' if cache[cycle_id].get(manager_pn,True) else 'waiting'
+    db.create_function('hr_feedback_state',2,state)
+
 def dispatch_tasks(facts):
     """At most three tasks of the current cycle (``dispatch_summary``): ready, held back, new people.
 
@@ -77,8 +109,9 @@ def dispatch_tasks(facts):
     from . import dispatch_summary as summary
     if not facts:return []
     cycle=str(int(facts['cycle_id']));subject=quoted('Durchlauf '+facts['label'])
+    # Parts held back for a reason only the SAP data settles are no task in the app.
     rows=(('Versand','dispatch_ready',facts['documents'],summary.ready_text),
-          ('Versand','dispatch_held',facts['held'],summary.held_text),
+          ('Versand','dispatch_held',summary.held_in_app(facts),summary.held_in_app_text),
           ('Durchlauf','cycle_additions',facts['new_people'],summary.people_text))
     # The review year keeps the rows under the year filter of the task list.
     return [task_select(kind,target,cycle,text(facts),subject,'(SELECT 1)',cycle_id=cycle,year=str(int(facts['review_year'])))
@@ -86,7 +119,8 @@ def dispatch_tasks(facts):
 
 def dispatch_task_count(facts):
     """How many of the tasks of ``dispatch_tasks`` are of the kind «Versand»."""
-    return bool(facts and facts['documents'])+bool(facts and facts['held'])
+    from . import dispatch_summary as summary
+    return bool(facts and facts['documents'])+bool(facts and summary.held_in_app(facts))
 
 def master_data_tasks(counts):
     """Tasks of the SAP comparison page: one per group with rows to decide, one for a file awaiting confirmation.
@@ -113,8 +147,7 @@ def task_query(db, template_paths=None, facts=None):
     intakes=facts['intakes']
     db.create_function('hr_intake_state',1,lambda import_id:intake_state(intakes,import_id))
     delivered_function(db,facts)
-    from . import word_returns
-    word_back=' OR EXISTS(SELECT 1 FROM hr_word_returns w WHERE w.obligation_id=o.id)' if word_returns.available(db) else ''
+    feedback_function(db,facts)
     # Only what needs clarifying is a task; a cycle whose reviews are all ready waits for the export page.
     sap_cycles = [str(cycle_id) for cycle_id,rows in facts['sap'].items() if any(r['state']=='attention' for r in rows)]
     sap_where = 'c.id IN ('+','.join(sap_cycles)+')' if sap_cycles else '0=1'
@@ -144,9 +177,7 @@ def task_query(db, template_paths=None, facts=None):
         task_select('Gesprächsteil','part','o.id','Warten auf die Führungskraft',"o.first_name||' '||o.last_name",
             'hr_resolved_obligations o LEFT JOIN cycles c ON c.id=o.cycle_id',
             # We wait only for what reached the manager responsible today; the rest belongs to «Versand».
-            "o.required=1 AND o.active=1 AND o.event_status<>'cancelled' AND o.status NOT IN ('complete','waived') AND o.case_id IS NOT NULL AND o.document_kind IN ('review','outlook') AND NOT EXISTS(SELECT 1 FROM official_documents d WHERE d.case_id=o.case_id AND d.document_kind=o.document_kind AND d.is_current=1)"
-            # A Word file that came back proves the receipt as well, as for the reminders.
-            " AND (hr_part_delivered(o.case_id,o.document_kind,o.manager_pn,o.status)"+word_back+")",
+            OPEN_PART+' AND '+PART_NOT_RETURNED+' AND '+part_delivered(db),
             context="CASE o.document_kind WHEN 'review' THEN 'Rückblick fehlt' ELSE 'Ausblick fehlt' END",state="'waiting'",
             stamp='o.created_at',due_date='o.due_date',cycle_id='o.cycle_id',manager_pn='o.manager_pn',person_number='o.employee_pn',org_unit='o.form_org_unit',
             year="COALESCE(CAST(substr(o.assigned_period_end,1,4) AS INTEGER),CASE o.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END)"),
@@ -159,7 +190,8 @@ def task_query(db, template_paths=None, facts=None):
             context="COALESCE(d.status,'prepared')",stamp='p.created_at',cycle_id='p.cycle_id',manager_pn='p.manager_pn',year='c.review_year'),
         task_select('Feedback','feedback','s.cycle_id','Feedback bündeln / Nachtrag prüfen',"e.first_name||' '||e.last_name",
             '(SELECT cycle_id,manager_pn,COUNT(*) AS n FROM word_feedback_submissions WHERE bundle_id IS NULL GROUP BY cycle_id,manager_pn) s JOIN employees e ON e.pn=s.manager_pn JOIN cycles c ON c.id=s.cycle_id',
-            context="s.n||' geprüfte Eingänge'",cycle_id='s.cycle_id',manager_pn='s.manager_pn',year='c.review_year'),
+            context="s.n||' geprüfte Eingänge'",cycle_id='s.cycle_id',manager_pn='s.manager_pn',year='c.review_year',
+            state='hr_feedback_state(s.cycle_id,s.manager_pn)'),
         *master_data_tasks(facts['master_data']),
         *dispatch_tasks(facts.get('dispatch')),
         task_select('Zuordnung','unassigned','d.id','Ereignis einem Durchlauf zuordnen',"p.first_name||' '||p.last_name",
@@ -297,24 +329,30 @@ def handoffs(db, *, q='', state='open', year=None, page_number=1, page_size=25):
         e.first_name||' '||e.last_name AS subject,d.received_at AS stamp,d.handoff_filename AS filename,
         CASE WHEN r.document_id IS NOT NULL THEN 'return' ELSE 'case' END AS target,
         CASE WHEN r.document_id IS NOT NULL THEN r.complete ELSE d.handoff_status='staged' END AS complete,
+        COALESCE("""+RETURN_WAITING_ON.format('r')+""",0) AS waiting,
         CASE WHEN r.external_open THEN 'Externe Ablage klären' WHEN r.handoff_unclear THEN 'Unklare Ablage klären'
             WHEN r.due_file<>'' THEN 'Ablage offen'
-            WHEN r.scan_missing THEN 'Scan erforderlich'
+            WHEN r.scan_missing THEN 'Wartet auf Scan («Scan erforderlich»)'
             WHEN r.locally_staged OR d.handoff_status='staged' THEN 'Im Personaldossier-Ausgang abgelegt' ELSE 'Ablage offen' END AS label,
         CASE d.document_kind WHEN 'outlook' THEN c.outlook_year ELSE c.review_year END AS year
         FROM official_documents d JOIN employees e ON e.pn=d.employee_pn JOIN cycles c ON c.id=d.cycle_id
         LEFT JOIN hr_return_status r ON r.document_id=d.id
         WHERE d.is_current=1 AND NOT EXISTS(SELECT 1 FROM hr_return_evidence x WHERE x.legacy_document_id=d.id)
         UNION ALL SELECT b.id,'feedback',b.cycle_id,'',b.manager_pn,e.first_name||' '||e.last_name,b.created_at,b.filename,
-            'feedback_bundle',COALESCE(fh.status,'staged')='staged',CASE WHEN COALESCE(fh.status,'staged')='staged' THEN 'Im Personaldossier-Ausgang abgelegt' ELSE 'Ablage der Feedbacks offen' END,c.review_year FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs fh ON fh.bundle_id=b.id
+            'feedback_bundle',COALESCE(fh.status,'staged')='staged',0,CASE WHEN COALESCE(fh.status,'staged')='staged' THEN 'Im Personaldossier-Ausgang abgelegt' ELSE 'Ablage der Feedbacks offen' END,c.review_year FROM feedback_bundles b LEFT JOIN hr_feedback_handoffs fh ON fh.bundle_id=b.id
             JOIN employees e ON e.pn=b.manager_pn JOIN cycles c ON c.id=b.cycle_id
     ) SELECT * FROM rows WHERE 1=1"""
     params=[]
-    if state=='open':sql+=' AND NOT complete'
-    elif state=='done':sql+=' AND complete'
     if q:sql+=" AND subject||' '||pn||' '||filename LIKE ?";params.append('%'+q+'%')
     if year:sql+=' AND year=?';params.append(year)
-    return page(db,sql,params,number=page_number,size=page_size,order='complete,stamp DESC,kind,id')
+    # A return that only lacks the scan waits for the manager; it is not open for HR (``RETURN_WAITING``).
+    waiting=db.execute('SELECT COUNT(*) FROM ('+sql+') WHERE NOT complete AND waiting',params).fetchone()[0]
+    if state=='open':sql+=' AND NOT complete AND NOT waiting'
+    elif state=='waiting':sql+=' AND NOT complete AND waiting'
+    elif state=='done':sql+=' AND complete'
+    result=page(db,sql,params,number=page_number,size=page_size,order='complete,stamp DESC,kind,id')
+    result['waiting']=waiting
+    return result
 
 def operational_counts(db, *, cycle_id=None, org_unit='', event_type=''):
     where=["o.required=1","o.active=1","o.event_status<>'cancelled'","o.document_kind IN ('review','outlook')"];params=[]

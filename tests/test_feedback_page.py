@@ -108,7 +108,8 @@ class FeedbackPageTest(unittest.TestCase):
         cycle_page = self.client.get(f'/durchlauf?cycle_id={self.cycle_id}').text
         for href in (f'/arbeit/jahresabschluss/{self.cycle_id}"', f'{self.page(self.cycle_id)}"', f'/abschluss-export/{self.cycle_id}/abschluss"'):
             self.assertIn('href="' + href, cycle_page)
-        task = self.client.get('/arbeit?kind=Feedback').text
+        # An incomplete collection waits for more feedbacks; its task stays under «Warten auf Rückmeldung».
+        task = self.client.get('/arbeit?kind=Feedback&state=waiting').text
         self.assertIn(f'href="{self.page(self.cycle_id)}?mode=individual&amp;manager_pn=111116"', task)
 
 

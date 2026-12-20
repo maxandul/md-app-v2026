@@ -71,11 +71,61 @@ def preserve_missing(before, after, missing):
     return after
 
 
+def period_issue(employment, lines=()):
+    """Exit before entry, with both dates; ``lines`` are the Excel rows of that employment."""
+    return {'blocking':True,'text':'Austritt liegt vor Eintritt.','rows':[],'kind':'period',
+            'assignment':employment['assignment_number'],'entry':employment['entry_date'],
+            'exit':employment['exit_date'],'lines':list(lines)}
+
+
 def check_periods(value, issues):
     for e in value.get('employments',[]):
         if e['entry_date'] and e['exit_date'] and e['entry_date']>e['exit_date']:
             if not any(i['text']=='Austritt liegt vor Eintritt.' for i in issues):
-                issues.append({'blocking':True,'text':'Austritt liegt vor Eintritt.','rows':[]})
+                issues.append(period_issue(e))
+
+
+# --- Values behind a contradiction ---------------------------------------------------------------
+# The contradicting values are kept with the issue (in ``issues_json`` of the change), so HR sees
+# them without opening the file. They stay in the local database and on the page; never log them.
+
+FIELD_OF_COLUMN={**PERSON_COLUMNS,**EMPLOYMENT_COLUMNS,'Ende Probezeit':'probation_end'}
+
+
+def excel_lines(frame):
+    """Row number HR sees in Excel for each index label; None if the frame was re-indexed.
+
+    ``read_excel`` reads the header from row 1 and keeps empty rows, so index 0 is Excel row 2.
+    """
+    index=frame.index
+    if not isinstance(index,legacy.pd.RangeIndex) or index.start!=0 or index.step!=1:return None
+    return lambda label:int(label)+2
+
+
+def shown_value(value):
+    if isinstance(value,datetime):return value.strftime('%d.%m.%Y')
+    return legacy.clean(value)
+
+
+def value_list(rows, column, line_of, *, only=None):
+    """Distinct values of ``column`` in ``rows`` with their Excel rows, in file order."""
+    found={}
+    for label,value in rows[column].items():
+        text=shown_value(value)
+        if only is not None and not only(value):continue
+        found.setdefault(text,[]).append(line_of(label) if line_of else None)
+    return [{'value':text,'lines':[n for n in lines if n is not None]} for text,lines in found.items()]
+
+
+def values_issue(text, key, assignment, values, *, several, invalid=False):
+    return {'blocking':True,'text':text,'rows':[],'kind':'values','key':key,'assignment':assignment,
+            'several':several,'invalid':invalid,'values':values}
+
+
+def common_assignment(rows, column):
+    if not column:return ''
+    numbers={legacy.clean(v) or '1' for v in rows[column]}
+    return numbers.pop() if len(numbers)==1 else ''
 
 
 def available(db):
@@ -122,26 +172,49 @@ def parse(path, frame=None):
         # The old parser tolerates malformed dates and multiple managers. The
         # preview must make these ambiguities explicit before any live update.
         assignment=legacy._column(frame,'Ans.','Ans','Anstellung')
+        line_of=excel_lines(frame)
+        manager_column='Dir. Vorgesetzter (PN)' if 'Dir. Vorgesetzter (PN)' in frame else None
         for pn,rows in frame.groupby('ID_NO_ZERO',sort=False):
             pn=legacy.clean(pn)
             if pn not in people:continue
             errors=[]
+            several=bool(assignment) and len({legacy.clean(v) or '1' for v in rows[assignment]})>1
             for col in ('Rufname','Nachname','lange ID/Nummer'):
                 if col not in frame:continue
-                if len({legacy.clean(v) for v in rows[col]})>1:errors.append('Widersprüchliche Personenangabe: '+col)
-            if not assignment or any(not legacy.clean(v) for v in rows[assignment]):errors.append('Anstellungsnummer fehlt; bitte in SAP klären.')
+                if len({legacy.clean(v) for v in rows[col]})>1:
+                    errors.append(values_issue('Widersprüchliche Personenangabe: '+col,FIELD_OF_COLUMN[col],'',
+                                               value_list(rows,col,line_of),several=several))
+            if not assignment or any(not legacy.clean(v) for v in rows[assignment]):
+                errors.append({'blocking':True,'text':'Anstellungsnummer fehlt; bitte in SAP klären.','rows':[]})
             for col in ('Eintritt','Austritt','Ende Probezeit'):
                 # Unformatted Excel serial numbers are ambiguous. Timestamp
                 # treats numbers as epoch offsets, not Excel calendar dates.
-                if col in rows and any(legacy.clean(v) and (isinstance(v,Number) or not legacy.iso_date(v) or not '1900'<=legacy.iso_date(v)[:4]<='2100') for v in rows[col]):errors.append('Ungültiges Datum: '+col)
+                invalid=lambda v:bool(legacy.clean(v)) and (isinstance(v,Number) or not legacy.iso_date(v) or not '1900'<=legacy.iso_date(v)[:4]<='2100')
+                if col in rows and any(invalid(v) for v in rows[col]):
+                    bad=rows[rows[col].map(invalid)]
+                    errors.append(values_issue('Ungültiges Datum: '+col,FIELD_OF_COLUMN[col],common_assignment(bad,assignment),
+                                               value_list(bad,col,line_of),several=several,invalid=True))
             if assignment:
-                for _,same_assignment in rows.groupby(assignment,dropna=False):
+                for number,same_assignment in rows.groupby(assignment,dropna=False):
                     for col in ('OE Bez.','Plans. Bez.'):
-                        if col in same_assignment and len({legacy.clean(v) for v in same_assignment[col]})>1:errors.append('Widersprüchliche Anstellungsangabe: '+col)
+                        if col in same_assignment and len({legacy.clean(v) for v in same_assignment[col]})>1:
+                            errors.append(values_issue('Widersprüchliche Anstellungsangabe: '+col,FIELD_OF_COLUMN[col],
+                                legacy.clean(number) or '1',value_list(same_assignment,col,line_of),several=several))
             for employment in people[pn]['employments']:
-                if len(employment['managers'])>1:errors.append('Mehrere direkte Führungskräfte für dieselbe Anstellung.')
-                if employment['entry_date'] and employment['exit_date'] and employment['entry_date']>employment['exit_date']:errors.append('Austritt liegt vor Eintritt.')
-            issues.setdefault(pn,[]).extend({'blocking':True,'text':e,'rows':[]} for e in errors)
+                mine=rows[rows[assignment].map(lambda v:(legacy.clean(v) or '1')==employment['assignment_number'])] if assignment else rows
+                if len(employment['managers'])>1:
+                    values=[]
+                    for manager in employment['managers']:
+                        who=people.get(manager,{}).get('person',{})
+                        name=f"{who.get('first_name','')} {who.get('last_name','')}".strip()
+                        lines=[line_of(label) for label,value in mine[manager_column].items()
+                               if legacy.clean(value)==manager] if manager_column and line_of else []
+                        values.append({'value':f'{name} (PN {manager})' if name else f'PN {manager}','lines':lines})
+                    errors.append(values_issue('Mehrere direkte Führungskräfte für dieselbe Anstellung.','managers',
+                                               employment['assignment_number'],values,several=several))
+                if employment['entry_date'] and employment['exit_date'] and employment['entry_date']>employment['exit_date']:
+                    errors.append(period_issue(employment,[line_of(label) for label in mine.index] if line_of else []))
+            issues.setdefault(pn,[]).extend(errors)
         return people,issues,{'rows':result.row_count,'people':result.employee_count,'lines':result.reporting_line_count,
             'warnings':result.warnings,'bg_zero':result.ignored_bg_zero_count,'duplicates':result.exact_duplicate_count,
             'missing_columns':missing,'column_policy':2}

@@ -28,7 +28,7 @@ import json
 from . import part_delivery, sap_rules
 from .intake_views import date_label
 from .sap_staging import OPEN_PART
-from .sap_views import number
+from .sap_views import issue_text, number
 
 CONFLICT = 'conflict'
 MISSING = 'missing'
@@ -75,6 +75,9 @@ TITLES = {
     EARLIER: 'Frühere Gesprächsfolgen',
     NO_MANAGER: 'Ohne zuständige Führungskraft',
 }
+# Who does what: SAP is corrected there; until then the stored values stay (the suggested decision).
+CONFLICT_NOTE = ('Bis zur Korrektur im SAP bleibt der bisherige Stand; das hältst du mit «Bisherigen Stand behalten» fest. '
+                 'Korrigiere die Angabe im SAP; mit der nächsten Datei erledigt sich der Eintrag von selbst.')
 ROW_LIMIT = 200
 OPEN_DETAILS_LIMIT = 10  # a group with at most this many rows is shown open
 
@@ -193,7 +196,8 @@ def change_sentence(before: dict, after: dict, codes=()) -> str:
 
 
 def conflict_sentence(issues) -> str:
-    texts = list(dict.fromkeys(i['text'] for i in issues if i.get('blocking')))
+    """The contradictions with their values and Excel rows; stored issues without values keep their text."""
+    texts = list(dict.fromkeys(issue_text(i) for i in issues if i.get('blocking')))
     return '; '.join(texts) + '.' if texts else 'Widersprüchliche Angaben in der Datei.'
 
 
@@ -560,7 +564,7 @@ def overview(db) -> dict:
     missing = missing_rows(db, split[MISSING][:ROW_LIMIT], counts)
     groups = [
         group(CONFLICT, conflict_rows(split[CONFLICT][:ROW_LIMIT]), total=len(split[CONFLICT]),
-              note='Bitte im SAP korrigieren; mit der nächsten Datei erledigt sich der Eintrag von selbst.'),
+              note=CONFLICT_NOTE),
         group(MISSING, missing, total=len(split[MISSING]),
               note='Die Datei war ein Teilauszug; deshalb ist «Aktiv lassen» vorgeschlagen.'
               if any(r['partial'] for r in missing) else ''),

@@ -65,6 +65,17 @@ def _received(db, row) -> str:
     return found[0] if found else ''
 
 
+def _all_parts(db, pn) -> list:
+    """Every part of a person, newest first: ``hr_views.parts`` reads in pages, so all of them are read."""
+    rows, number = [], 1
+    while True:
+        result = hr_views.parts(db, person=pn, state='all', page_size=100, page_number=number, newest=True)
+        rows.extend(result['rows'])
+        if number >= result['pages']:
+            return rows
+        number += 1
+
+
 def cycle_parts(db, pn) -> dict | None:
     """The parts of a person in the running cycle, per conversation; None without any.
 
@@ -74,8 +85,7 @@ def cycle_parts(db, pn) -> dict | None:
     ``hr_views.parts`` reads it plus ``received_at`` and ``dispatch`` (``dispatch_states``).
     Reviews come before outlooks.
     """
-    rows = [row for row in hr_views.parts(db, person=pn, state='all', page_size=200, newest=True)['rows']
-            if row['case_id'] and row['cycle_id']]
+    rows = [row for row in _all_parts(db, pn) if row['case_id'] and row['cycle_id']]
     if not rows:
         return None
     current = dispatch_summary.current_cycle(db)

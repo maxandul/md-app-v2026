@@ -4,6 +4,7 @@ Contradictions in a SAP master data file name their values and Excel rows; the S
 what stays out by reason and names replacement dates; the closure leads with what is open.
 Only synthetic people and person numbers; nothing resembles real data.
 """
+import dataclasses
 import io
 import json
 import logging
@@ -19,7 +20,7 @@ from tests.test_practice_mode import PracticeFixture
 from tests.test_sap_rules import EMPLOYEES, TakeoverFixture, sap_row, stock_rows
 from uebung import bestand
 from webapp.services import export_closure_views as views, sap_export, sap_overview as overview, sap_staging as staging
-from webapp.services import sap_views
+from webapp.services import return_decisions, return_rules, sap_views
 
 
 def workbook_with_gaps(rows, blank_after=()):
@@ -160,12 +161,25 @@ class SapFileShownStateTest(unittest.TestCase):
     def waiting_cases(self):
         return [r['case_id'] for r in sap_export.inspect_sap_upload(self.db, self.cycle_id) if r['state'] == 'waiting']
 
-    def intake(self, case_id, number):
+    def intake(self, case_id, number, reason='rating_missing'):
+        """An open intake with its stored decision, as the reading leaves it (same file, so the decision counts)."""
+        sha = f'{number:064d}'
         with self.db:
             self.db.execute('''INSERT INTO word_pdf_imports(id,original_filename,stored_path,sha256,parsed_json,created_at)
-                VALUES (?,?,?,?,'{}','2026-12-10T10:00:00+00:00')''', (number, 'synthetisch.pdf', 'nicht-vorhanden.pdf', f'{number:064d}'))
-            self.db.execute('''INSERT INTO hr_return_rule_outcomes(import_id,outcome,reason,case_id,part_kind,rules_version,evaluated_at)
-                VALUES (?,'request','rating_missing',?,'review','test','2026-12-10T10:00:00+00:00')''', (number, case_id))
+                VALUES (?,?,?,?,'{}','2026-12-10T10:00:00+00:00')''', (number, 'synthetisch.pdf', 'nicht-vorhanden.pdf', sha))
+            self.db.execute('''INSERT INTO hr_return_rule_outcomes(import_id,outcome,reason,case_id,part_kind,sha256,rules_version,evaluated_at)
+                VALUES (?,?,?,?,?,?,?,'2026-12-10T10:00:00+00:00')''',
+                (number, return_rules.REASONS[reason][0], reason, case_id, 'review' if case_id else '', sha, return_decisions.RULES_VERSION))
+        return sha
+
+    def clarify(self, number, sha, case_id):
+        """HR said in the line which conversation the intake belongs to."""
+        decision = return_rules.Decision(outcome=return_rules.REASONS['accepted_rating'][0], reason='accepted_rating',
+                                         document_type='review', case_id=case_id, part_kind='review', rating='B', sha256=sha)
+        with self.db:
+            self.db.execute('''INSERT INTO hr_return_rule_clarifications(import_id,case_id,decision_json,sha256,rules_version,created_at,updated_at)
+                VALUES (?,?,?,?,?,'2026-12-11T10:00:00+00:00','2026-12-11T10:00:00+00:00')''',
+                (number, case_id, json.dumps(dataclasses.asdict(decision), sort_keys=True), sha, return_decisions.RULES_VERSION))
 
     def test_what_stays_out_is_split_by_reason_and_adds_up(self):
         self.document()
@@ -205,6 +219,18 @@ class SapFileShownStateTest(unittest.TestCase):
         self.assertIn('Zurück, aber nachgefordert (1)', only)
         self.assertIn(f'Keine Beurteilung für SAP ({plan["counts"]["excluded"]})', only)
         self.assertIn(outlook_only, [r['case_id'] for r in plan['rows'] if r['state'] == 'excluded'])
+
+    def test_an_intake_hr_assigned_in_a_clarification_counts_as_received(self):
+        self.document()
+        case_id = self.waiting_cases()[0]
+        sha = self.intake('', 9003, reason='person_unknown')
+
+        def reason():
+            plan = views.export_plan(self.db, self.cycle_id)
+            return next(r['waiting_reason'] for r in plan['rows'] if r['case_id'] == case_id)
+        self.assertEqual(reason(), 'outstanding')  # nobody knows yet whose document it is
+        self.clarify(9003, sha, case_id)
+        self.assertEqual(reason(), 'received')
 
     def test_replacement_dates_are_named_above_the_button_and_on_the_file(self):
         self.document(dialog_date='')

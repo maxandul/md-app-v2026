@@ -10,11 +10,12 @@ import json
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tests import test_part_changes as change_fixtures
 from tests import test_person_file as file_fixtures
 from tests.test_reminder_batches import send_everything
-from webapp.services import dispatch_runs, help_content, part_responsibilities as parts, part_standing
+from webapp.services import dispatch_runs, help_content, hr_views, part_responsibilities as parts, part_standing
 
 
 def sent_to(db, cycle_id, manager, documents):
@@ -162,6 +163,18 @@ class FileStandingTest(unittest.TestCase):
         html = self.page(f'/mitarbeitende/{self.person()}')
         day = f'{received[8:10]}.{received[5:7]}.{received[:4]}'
         self.assertIn(f'Rückblick 2025: eingegangen am {day}, abgeschlossen · Ausblick 2026: offen bei', html)
+
+    def test_parts_beyond_the_first_page_of_the_list_are_read(self):
+        sizes = []
+
+        def paged(db, **options):
+            sizes.append(options['page_size'])
+            return {'rows': [{'page': options['page_number']}], 'pages': 3}
+        with patch.object(hr_views, 'parts', paged):
+            rows = part_standing._all_parts(self.db, self.person())
+        self.assertEqual([row['page'] for row in rows], [1, 2, 3])
+        # A size the list does not know falls back to 25 rows without a word.
+        self.assertTrue(all(size in (25, 50, 100) for size in sizes), sizes)
 
     def test_a_part_not_yet_sent_is_a_task_of_the_file(self):
         html = self.page(f'/mitarbeitende/{self.person()}')

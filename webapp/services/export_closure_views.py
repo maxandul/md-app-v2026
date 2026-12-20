@@ -60,10 +60,6 @@ def corrections(db,rows):
     return result
 
 
-def table(db,name):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(name,)).fetchone() is not None
-
-
 def waiting_reasons(db,rows):
     """Name, for each review still waiting for its PDF, why: requested again, received but not
     taken over, the person left, or simply not back. Cases with the outlook only leave the count.
@@ -72,20 +68,21 @@ def waiting_reasons(db,rows):
     """
     waiting=[r for r in rows if r['state']=='waiting']
     if not waiting:return
-    from . import return_requests
+    from . import return_decisions,return_requests
     events=[r['event_db_id'] for r in waiting if r['event_db_id']]
     marks=','.join('?' for _ in events)
     outlook_only={r[0] for r in db.execute(f"SELECT id FROM dialog_events WHERE id IN ({marks}) AND required_scope='outlook_only'",events)} if events else set()
     people=sorted({r['employee_pn'] for r in waiting})
     marks=','.join('?' for _ in people)
     left={r[0] for r in db.execute(f'SELECT pn FROM employees WHERE pn IN ({marks}) AND active=0',people)}
-    received,requested={},set()
-    if table(db,'hr_return_rule_outcomes'):
-        # Open intakes of a review whose part is known; an intake without a case is counted where it is decided.
-        for intake in db.execute("""SELECT o.import_id,o.case_id FROM hr_return_rule_outcomes o JOIN word_pdf_imports w ON w.id=o.import_id
-                WHERE w.status='pending' AND o.part_kind='review' AND o.case_id<>''"""):
-            received.setdefault(intake['case_id'],set()).add(intake['import_id'])
-        requested=return_requests.requested_ids(db)
+    # Open intakes of a review whose part is known, with the facts HR gave in a clarification;
+    # an intake still without a case is counted where it is decided.
+    received={}
+    for entry in return_decisions.resolved_decisions(db):
+        decision=entry.decision
+        if decision.case_id and decision.part_kind=='review':
+            received.setdefault(decision.case_id,set()).add(entry.import_id)
+    requested=return_requests.requested_ids(db) if received else set()
     for row in waiting:
         if row['event_db_id'] in outlook_only:
             row.update(state='excluded',reason=NO_REVIEW);continue

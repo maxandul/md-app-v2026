@@ -404,6 +404,8 @@ p.detail-text + p.detail-text { margin-top: 2px; }
 .action-item__text { grid-column: 2; color: var(--zh-black-60); font-size: 14px; }
 .action-item__body { padding: 0 0 18px 22px; }
 .action-item__body > p:first-child { margin-top: 0; }
+/* A result below the form of an action (the hits of a search): set off from the button above. */
+.action-item__body > form + h3 { margin-top: 26px; }
 /* Labels: required or optional. */
 .field-mark { margin-left: 4px; color: var(--zh-black-60); font-size: max(13px, .92em); font-weight: 400; }
 /* A quiet side button: lighter than .button, for secondary actions. */
@@ -471,6 +473,11 @@ p.detail-text + p.detail-text { margin-top: 2px; }
 /* One step in the block «Ergebnis der Auswertung»: a sentence and its button. */
 .rules-step { margin: 12px 0 0; }
 .rules-step > p { margin: 0 0 4px; }
+/* After an answer cleared an intake: what was clarified, the count to the takeover, take over or take back. */
+.takeover-notice { margin: 12px 0 16px; padding: 14px 18px; border: 1px solid #a9d3ab; border-left: 6px solid var(--zh-green); background: #eaf6ea; }
+.takeover-notice p { margin: 0 0 6px; }
+.takeover-notice .button-row { margin-top: 8px; }
+.takeover-notice .button-row form { margin: 0; }
 /* The search below the list «Zu prüfen»: quiet, under the folded upload. */
 .intake-search { margin: 22px 0; }
 /* A mail to read in «Mails dieses Durchgangs». */

@@ -222,6 +222,7 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
         'ready_text': number(ready),
         'clarified': clarified,
         'clarifications': clarifications.available(db),
+        'takeover_seconds': TAKEOVER_DELAY_SECONDS,
         'refresh_pending': decisions.refresh_pending(db),
         'settleable': settleable,
         'settleable_text': number(settleable),
@@ -265,10 +266,6 @@ def _texts(ready: int, settleable: int, duplicates: int, unevaluated: int, clari
         'unevaluated': ('1 Eingang noch nicht ausgewertet.' if unevaluated == 1
                         else f'{number(unevaluated)} Eingänge noch nicht ausgewertet.'),
         'apply_clarified': apply_clarified_text(clarified),
-        'confirm_clarified': ('1 geklärter Rücklauf wird' if clarified == 1
-                              else f'{number(clarified)} geklärte Rückläufe werden')
-                             + ' mit den vorgemerkten Angaben von HR übernommen.'
-                             + ' Vorher wird eine Datensicherung erstellt.',
         'show_clarified': '1 geklärten anzeigen' if clarified == 1 else f'{number(clarified)} geklärte anzeigen',
     }
 
@@ -282,6 +279,52 @@ def clarified_button(db) -> str:
     """The label of that button as the intake page shows it now; '' when there is none."""
     clarified = sum(1 for entry in decisions.resolved_decisions(db) if group_of(entry) == CLARIFIED)
     return apply_clarified_text(clarified) if clarified else ''
+
+
+# Seconds the intake page waits after an answer that cleared an intake before it sends the
+# takeover of the clarified ones itself; the time HR has to take the answer back.
+TAKEOVER_DELAY_SECONDS = 8
+
+
+def _part_year(db, decision) -> str:
+    """Year of the conversation part the decision names ('' when there is none)."""
+    if not decision.case_id or decision.document_type not in ('review', 'outlook'):
+        return ''
+    row = db.execute('''SELECT c.review_year,c.outlook_year FROM dialog_cases d JOIN cycles c ON c.id=d.cycle_id
+        WHERE d.case_id=?''', (decision.case_id,)).fetchone()
+    if not row:
+        return ''
+    return str(row['outlook_year'] if decision.document_type == 'outlook' else row['review_year'])
+
+
+def clarified_subject(db, entry: decisions.ResolvedEntry) -> str:
+    """«Rückblick 2026 von Alex Huber», as far as the stored decision knows document, year and person."""
+    kind = entry.decision.document_type
+    document = ' '.join(filter(None, (rules.DOCUMENT_TYPES.get(kind, '') if kind != 'unknown' else 'Rücklauf',
+                                      _part_year(db, entry.decision))))
+    name = clarifications.person_name(db, entry.person_number) if entry.person_number else ''
+    return f'{document} von {name}' if name else document
+
+
+def takeover_notice(db, import_id: int) -> dict | None:
+    """The notice after HR's answer cleared ``import_id``; None when it is not a clarified intake ready for a takeover.
+
+    ``title`` names what was clarified (the live sentence of the notice). ``countdown``
+    is the sentence while the page counts down (``{sekunden}`` stands for «8 Sekunden»);
+    ``waiting`` the sentence when nothing counts (without JavaScript, or stopped).
+    """
+    clarified = [entry for entry in decisions.resolved_decisions(db) if group_of(entry) == CLARIFIED]
+    entry = next((value for value in clarified if value.import_id == import_id), None)
+    if entry is None:
+        return None
+    count = len(clarified)
+    if count == 1:
+        countdown, waiting = 'Wird in {sekunden} übernommen.', 'Übernommen wird mit «Jetzt übernehmen».'
+    else:
+        subject = f'Die {number(count)} geklärten Rückläufe werden'
+        countdown, waiting = f'{subject} in {{sekunden}} übernommen.', f'{subject} mit «Jetzt übernehmen» übernommen.'
+    return {'import_id': import_id, 'clarified': count, 'seconds': TAKEOVER_DELAY_SECONDS,
+            'title': f'Geklärt: {clarified_subject(db, entry)}.', 'countdown': countdown, 'waiting': waiting}
 
 
 def _request_texts(documents: int, managers: int) -> dict:

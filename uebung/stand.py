@@ -68,11 +68,16 @@ def tasks(db, outlook, facts: dict, template_paths: dict) -> list[Task]:
     taken = bool(batch) and (json.loads(batch['summary_json']).get('auto') or {}).get('outcome') == 'applied'
     open_decisions = shown.get('sap_decisions', 0) + shown.get('sap_waiting', 0)
     additions = cycle_additions.count(db, cycle_id)
-    result.append(Task(1, 'Neue Personaldaten', taken and not open_decisions and not additions,
-                       'Die Datei ist übernommen, und im Stammdaten-Abgleich sowie bei neuen Personen für den '
-                       'Durchlauf ist nichts mehr zu entscheiden.',
+    # Nina Neu kommt mit der Datei und wird von der App in den Durchlauf aufgenommen.
+    nina = bool(_part(db, bestand.NINA.pn, 'outlook', cycle_id) or _part(db, bestand.NINA.pn, 'review', cycle_id))
+    by_app = {item['person_number'] for item in cycle_additions.by_app(db, cycle_id)}
+    result.append(Task(1, 'Neue Personaldaten', taken and not open_decisions and not additions and nina,
+                       'Die Datei ist übernommen, im Stammdaten-Abgleich ist nichts mehr zu entscheiden, und Nina Neu '
+                       'ist im Durchlauf (die App nimmt sie beim Hochladen von selbst auf).',
                        [f'Datei übernommen: {"ja" if taken else "nein"}',
                         f'Offene Entscheide im Stammdaten-Abgleich: {open_decisions}',
+                        f'Nina Neu im Durchlauf: {"ja" if nina else "nein"}'
+                        + (' (von der App aufgenommen)' if bestand.NINA.pn in by_app else ''),
                         f'Neue Personen für den Durchlauf, noch nicht entschieden: {additions}']))
 
     # 2. Unterlagen versenden

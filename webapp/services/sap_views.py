@@ -168,6 +168,12 @@ def stop_sentences(codes,numbers):
     return [texts[code](numbers) for code in codes if code in texts]
 
 
+def added_lines(items):
+    """Per cycle with people taken up by the app: its id and the sentence (``cycle_additions.added_sentence``)."""
+    from .cycle_additions import added_sentence
+    return [dict(cycle_id=item['cycle_id'],text=added_sentence(item['people'])) for item in items or () if item.get('people')]
+
+
 def takeover_view(result):
     """Short lines for the stored result of the last automatic takeover; None without one."""
     if not result:return None
@@ -184,6 +190,6 @@ def takeover_view(result):
     from .cycle_follow import sentences,settled_sentence
     follow=sentences(result.get('follow'))+[settled_sentence(result.get('settled') or 0)]
     return dict(outcome=result['outcome'],headline=headline,exited=exited_text(exited) if exited else '',
-        follow=[line for line in follow if line],
+        follow=[line for line in follow if line],added=added_lines(result.get('added')),
         notices=[NOTICE_TEXTS[code](count) for code,count in (result.get('notices') or {}).items() if code in NOTICE_TEXTS and count],
         stop=stop_sentences(result.get('stop') or (),result.get('stop_numbers') or {}) if result['outcome']=='stopped' else [])

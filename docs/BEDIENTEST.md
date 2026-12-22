@@ -89,16 +89,16 @@ Testperson daran hängen, ist auch das ein Befund:
 
 ## Lösungswege (nur für die Moderation)
 
-1. Durchlauf → Stammdaten-Abgleich → Stammdaten-Datei aus SAP hochladen → die drei Entscheide übernehmen → im
-   Durchlauf die neue Person aufnehmen.
+1. Durchlauf → Stammdaten-Abgleich → Stammdaten-Datei aus SAP hochladen → die zwei Entscheide übernehmen. Die
+   neue Person nimmt die App selbst in den Durchlauf auf.
 2. Durchlauf → Versand → «Jetzt senden».
-3. Eingänge → Postfach → «Postfach jetzt lesen» → Dokumente prüfen → «Ja, ist Alex Huber»
-   → «Den geklärten Rücklauf übernehmen».
+3. Eingänge → Postfach → «Postfach jetzt lesen» → Dokumente prüfen → «Ja, ist Alex Huber». Nach
+   acht Sekunden übernimmt die App den geklärten Rücklauf selbst («Jetzt übernehmen» geht schneller).
 4. Eingänge → «1 Nachforderung an 1 Führungskraft vorbereiten» → «Jetzt senden».
 5. Durchlauf → «Führungskräfte erinnern» → «Jetzt senden».
 6. Suche in der Kopfzeile → Akte von Mira Steiner.
-7. Akte von Jonas Weber → Ausblick «Öffnen» → Nora Frei wählen → prüfen und speichern → Versand →
-   «Jetzt senden».
+7. Akte von Jonas Weber → Ausblick «Öffnen» → «Zuständige Führungskraft ändern» → «Frei» suchen →
+   «Nora Frei als zuständig speichern» → Versand → «Jetzt senden».
 8. Auswertung und Export → «SAP-Datei erstellen» (oder Durchlauf → SAP-Datei) → erstellen.
 
 Andere Wege, die zum selben Ergebnis führen, gelten auch.

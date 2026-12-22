@@ -15,8 +15,8 @@ Pfad → Titel mit Stand-Etikett → Kopfangaben (3–5) → «Zu tun» → Inha
 {% call todo() %}<div class="todo__item"><h3>Eingang zuerst klären</h3><p>…</p></div>{% endcall %}
 {{ nothing_to_do('Gewartet wird auf das PDF von Eva Sommer bis 31.01.2027.') }}  {# wenn nichts zu tun ist #}
 <section class="block"><h2>Unterlagen und Dokumente</h2>…</section>
-{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Zuständigkeit ändern, …') %}
-  {% call action('Zuständigkeit ändern', 'Andere Führungskraft oder anderer Zeitraum.', 'aendern') %}<form>…</form>{% endcall %}
+{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Zuständige Führungskraft ändern, …') %}
+  {% call action('Zuständige Führungskraft ändern', 'Name oder Personalnummer suchen.', 'aendern') %}<form>…</form>{% endcall %}
   {{ action_link('Teil entfallen lassen', 'Nimmt nur diesen Teil aus den offenen Pflichten.', url) }}
 {% endcall %}
 {% call fold('Verlauf und Details', 'verlauf') %}…{% endcall %}
@@ -62,6 +62,12 @@ Listen zeigen Offenes. Erledigtes eingeklappt mit Anzahl:
 ## 6. Rückmeldung
 - Nach jedem Klick eine Meldung (`flash(text, 'success'|'error'|'info')`); `base.html` zeigt sie oben mit
   «Erledigt», «Fehler» oder «Hinweis». Liegt die Meldung ausserhalb des sichtbaren Bereichs, bleibt sie unten rechts stehen.
+- Ausnahme: Folgt auf den Klick sofort ein Hinweis mit eigener Handlung an der Stelle, an der HR weiterarbeitet
+  (Bedenkzeit vor der Übernahme unter «Eingänge»: «Geklärt: …», «Jetzt übernehmen», «Zurücknehmen»), ersetzt er
+  die Meldung. Sein erster Satz ist `role="status"`; zwei Meldungen für denselben Klick gibt es nicht.
+- Eine Bestätigung vor dem Speichern nur dort, wo sie etwas zeigt, das HR vorher nicht sah (Vorschau mit Folgen).
+  Ein Häkchen «geprüft» zusätzlich zur Vorschau gibt es nicht; wo sich ein Klick nicht zurücknehmen lässt,
+  gibt eine kurze Bedenkzeit mit «Zurücknehmen» die Möglichkeit dazu.
 - Beim Absenden sperrt `busy.js` den geklickten Knopf («Bitte warten …»). Lange Vorgänge erhalten einen Text:
   `<form method="post" data-busy="Das Postfach wird gelesen. Das kann eine Minute dauern.">`.
 - Formulare, deren Antwort eine Datei ist (Download), erhalten `data-busy="off"`.

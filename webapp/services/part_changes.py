@@ -15,6 +15,9 @@ OUTLOOK_OPEN='outlook_open'
 REMINDER_OPEN='reminder_open'
 REMINDER_MAIL='reminder_mail'
 REMINDER_MAIL_OPEN='Eine Erinnerung für diesen Teil ist in Arbeit oder ihr Ausgang ist unklar. Zuerst auf der Seite «Erinnern» klären.'
+# As many hits as the manager lookup of the other forms offers.
+MANAGER_HITS=25
+SEARCH_EMPTY='Bitte einen Namen oder eine Personalnummer eingeben.'
 
 
 def digest(value):
@@ -102,6 +105,41 @@ def plan(db,case_id,*,kind,manager_pn,form_org_source,period_start,period_end,ex
     value.update(proposal=proposed,changed_fields=changed,blockers=blockers,blocker_codes=codes)
     value['fingerprint']=digest(value)
     return value
+
+
+def manager_search(db,query,current_pn,*,limit=MANAGER_HITS):
+    """Active people whose name or personnel number contains ``query``: the choices for a new manager of a part.
+
+    The current manager is never a hit; ``current_only`` says that only they matched.
+    ``more``: there are more than ``limit`` hits. An empty query raises ``SEARCH_EMPTY``.
+    """
+    text=' '.join((query or '').split())
+    if not text:raise ValueError(SEARCH_EMPTY)
+    pattern='%'+text.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+    match=("(first_name||' '||last_name LIKE :q ESCAPE '\\' OR last_name||' '||first_name LIKE :q ESCAPE '\\' "
+           "OR pn LIKE :q ESCAPE '\\')")
+    rows=[dict(r) for r in db.execute("SELECT pn,first_name||' '||last_name AS name,org_unit FROM employees "
+        "WHERE active=1 AND pn<>:current AND "+match+" ORDER BY last_name,first_name,pn LIMIT :limit",
+        {'q':pattern,'current':current_pn,'limit':limit+1})]
+    current_only=not rows and db.execute('SELECT 1 FROM employees WHERE pn=:current AND '+match,
+        {'q':pattern,'current':current_pn}).fetchone() is not None
+    return {'query':text,'rows':rows[:limit],'more':len(rows)>limit,'current_only':current_only}
+
+
+def followup(db,preview):
+    """What saving the previewed change means for the dispatch of the part.
+
+    ``received``: the manager responsible after the change already received the part
+    (``part_delivery.delivered``), so nothing goes out again; otherwise the part goes with
+    the next dispatch («Nachversand» once something of the cycle was dispatched, as
+    ``part_standing``). ``no_email``: that manager has no mail address, so «Versand» holds it.
+    """
+    from . import cycle_follow,part_delivery
+    part,proposal=preview['part'],preview['proposal']
+    held=part_delivery.outputs(db,case_ids=[part['case_id']]).get((part['case_id'],part['kind']),[])
+    return {'received':part_delivery.delivered(held,proposal['manager_pn'],part['obligation_status']),
+            'after_first':not cycle_follow.follows(db,part['cycle_id']),
+            'no_email':not (proposal['recipient_email'] or '').strip()}
 
 
 def history(db,case_id,kind):

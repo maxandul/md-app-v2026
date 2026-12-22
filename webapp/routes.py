@@ -843,7 +843,8 @@ def configure_mail_schedule():
         get_db().execute('UPDATE mail_scan_schedule SET enabled=? WHERE id=1', (int(enabled),))
         get_db().commit()
         audit('mail_scan_schedule_changed', 'mail_scan_schedule', '1', enabled=enabled)
-        flash('Automatik eingeschaltet: Das Postfach wird werktags stündlich von 07:30 bis 17:30 gelesen.' if enabled else 'Automatik ausgeschaltet: Das Postfach wird nur noch gelesen, wenn du es startest.', 'success')
+        flash('Automatik eingeschaltet: Das Postfach wird werktags stündlich von 07:30 bis 17:30 gelesen.' if enabled else 'Automatik ausgeschaltet: Das Postfach wird nur noch gelesen, wenn du «Postfach jetzt lesen» wählst. '
+              'Neue Rückläufe kommen erst dann in die App.', 'success')
     return redirect(_mail_return_url())
 
 

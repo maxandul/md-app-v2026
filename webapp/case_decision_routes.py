@@ -7,7 +7,7 @@ from flask import Blueprint, current_app, request, session, render_template, red
 from .db import get_db
 from .goal_routes import protect, actor
 from .part_routes import back_link
-from .services import case_requirements as service, part_change_links
+from .services import case_requirements as service, part_change_links, return_decisions
 
 bp=Blueprint('case_work',__name__,url_prefix='/arbeit/fallentscheide')
 bp.before_request(protect)
@@ -57,6 +57,7 @@ def requirement(case_id,kind):
                 if request.form['phase']=='apply':
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den Fallentscheid und seine Auswirkungen bestätigen.')
                     service.apply(db,case_id,kind,**proposal,expected=saved['fingerprint'],request_key=hashlib.sha256(request.form['decision_token'].encode()).hexdigest(),user_id=actor())
+                    return_decisions.after_change_in_app(db)
                     flash('Fallentscheid gespeichert. Es wurde keine Nachricht versandt. Frühere Unterlagen und Zustellungen bleiben erhalten.','success')
                     return redirect(url_for('case_work.requirement',case_id=case_id,kind=kind,back=back_link()))
             else:

@@ -25,6 +25,9 @@ FILE_SESSION_KEY = 'return_rules_file'
 REQUEST_SESSION_KEY = 'return_requests_batch'
 # Text HR edited for a batch that was refused, shown again in the confirmation once.
 REQUEST_TEXT_SESSION_KEY = 'return_requests_text'
+# Set once by an answer that cleared an intake: the next view of the list counts down to the takeover.
+TAKEOVER_SESSION_KEY = 'return_rules_takeover'
+TAKEOVER_ANCHOR = 'uebernahme'
 
 
 @bp.before_request
@@ -56,14 +59,14 @@ def _overview(**values):
     return redirect(url_for('main.returns_overview', tab='documents', cycle_id='', _anchor='ergebnis', **values))
 
 
-def _back_to_line(import_id: int, **values):
-    """Back to the same place of the list (selection, page), at the line of the intake."""
+def _back_to_line(import_id: int, anchor: str = '', **values):
+    """Back to the same place of the list (selection, page), at the line of the intake (or at ``anchor``)."""
     group = request.form.get('ausgang', overview_service.EXCEPTIONS)
     if group != overview_service.EXCEPTIONS and group not in overview_service.GROUPS:
         group = overview_service.EXCEPTIONS
     page = request.form.get('rpage', 1, type=int) or 1
     return redirect(url_for('main.returns_overview', tab='documents', cycle_id='', ausgang=group, rpage=page,
-                            _anchor=f'eingang-{import_id}', **values))
+                            _anchor=anchor or f'eingang-{import_id}', **values))
 
 
 def _exclusive(stack: ExitStack) -> bool:
@@ -223,15 +226,20 @@ def clarify(import_id):
     except ValueError as exc:
         flash(str(exc), 'error')
         return _back_to_line(import_id)
-    button = overview_service.clarified_button(db) if decision.outcome == 'accepted' else ''
-    if button:
-        flash('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». '
-              f'Übernommen wird er mit «{button}» oben auf der Seite.', 'success')
-    elif decision.outcome == 'accepted':
-        flash('Vorgemerkt. Der Eingang ist jetzt geklärt.', 'success')
-    else:
+    if decision.outcome != 'accepted':
         flash('Vorgemerkt. Bitte die nächste Frage in derselben Zeile beantworten.', 'success')
-    return _back_to_line(import_id)
+        return _back_to_line(import_id)
+    if overview_service.takeover_notice(db, import_id) is None:
+        # Accepted, but an earlier attempt stopped it: it stays in the list with its reason.
+        flash('Vorgemerkt. Der Eingang ist jetzt geklärt.', 'success')
+        return _back_to_line(import_id)
+    if runs.active(db):
+        flash('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». Eine Übernahme läuft gerade; '
+              f'danach übernimmst du ihn mit «{overview_service.clarified_button(db)}» oben auf der Seite.', 'success')
+        return _back_to_line(import_id)
+    # No message: the notice beside the list says what was clarified and counts down to the takeover.
+    session[TAKEOVER_SESSION_KEY] = import_id
+    return _back_to_line(import_id, anchor=TAKEOVER_ANCHOR)
 
 
 @bp.post('/klaeren/<int:import_id>/zuruecknehmen')
@@ -244,7 +252,8 @@ def clarify_undo(import_id):
     except ValueError as exc:
         flash(str(exc), 'error')
         return _back_to_line(import_id)
-    flash('Angaben zurückgenommen.' if removed else 'Es waren keine Angaben vorgemerkt.', 'success')
+    flash('Angaben zurückgenommen. Die Frage steht wieder in der Zeile des Eingangs.' if removed
+          else 'Es waren keine Angaben vorgemerkt.', 'success')
     return _back_to_line(import_id)
 
 
@@ -423,7 +432,8 @@ def page_state(db) -> dict:
                                          search=search if search['import_id'] else None)
     except ValueError as exc:
         abort(400, str(exc))
-    state = {'rules': data, 'rules_confirm': False, 'rules_confirm_clarified': False, 'rules_continue': '',
+    takeover = session.pop(TAKEOVER_SESSION_KEY, None)
+    state = {'rules': data, 'rules_confirm': False, 'rules_continue': '', 'rules_takeover': None,
              'rules_result': None,
              'rules_settle_result': None, 'rules_list': False, 'rules_request_confirm': None,
              'rules_request_result': None, 'rules_unfiled': None}
@@ -439,7 +449,8 @@ def page_state(db) -> dict:
     # another state still shows the table with the history.
     state['rules_list'] = request.args.get('pdf_status', 'pending') == 'pending' and not request.args.get('pdf_q')
     state['rules_confirm'] = request.args.get('bestaetigen') == '1' and bool(data['ready'])
-    state['rules_confirm_clarified'] = request.args.get('bestaetigen') == 'geklaert' and bool(data['clarified'])
+    if takeover and not data['run']:
+        state['rules_takeover'] = overview_service.takeover_notice(db, takeover)
     weiter = request.args.get('weiter', '')
     if (weiter == 'auswerten' and data['unevaluated']) or (weiter == 'erledigen' and data['settleable']) or \
             (weiter == 'neu-auswerten' and data['refresh_pending']) or (weiter == 'ablegen' and data['unfiled']):

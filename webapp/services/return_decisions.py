@@ -631,6 +631,15 @@ def after_master_data_change(db, *, time_budget=3) -> None:
         logger.error('Neue Auswertung nach dem Stammdaten-Import fehlgeschlagen (%s)', type(error).__name__)
 
 
+def after_change_in_app(db) -> None:
+    """Called after HR changed in the app what decisions of open intakes rest on. Never raises.
+
+    The manager of a part, a part that is no longer expected, a conversation added to the
+    cycle: an intake held for such a reason is decided again without «Neu auswerten».
+    """
+    after_master_data_change(db)
+
+
 # --- Rules between the intakes ---------------------------------------------------------------
 
 

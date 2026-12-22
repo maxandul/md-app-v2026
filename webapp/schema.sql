@@ -648,7 +648,7 @@ CREATE TABLE IF NOT EXISTS word_feedback_bundle_archives (
 
 CREATE TABLE IF NOT EXISTS mail_scan_schedule (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    enabled INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
     last_slot TEXT NOT NULL DEFAULT '',
     last_started TEXT NOT NULL DEFAULT '',
     last_finished TEXT NOT NULL DEFAULT '',

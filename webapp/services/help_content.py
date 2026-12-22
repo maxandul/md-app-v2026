@@ -11,7 +11,7 @@ SECTIONS = [
 ('10. Nichtdurchführung und Korrekturen', 'Im PDF bestätigte Nichtdurchführung mit Begründung übernehmen. Sie schliesst nur den betroffenen Rückblick oder Ausblick, ohne Beurteilung oder Unterschrift zu erfinden. Korrigierte PDFs erneut unter Rückläufe einlesen, dasselbe Gespräch wählen und Ersetzungsgrund angeben. Bereits im Personaldossier-Ausgang abgelegte Dokumente sind geschützt: weitere Korrekturen mit der Dossier- und gegebenenfalls SAP-verantwortlichen Stelle abstimmen.'),
 ('11. SAP-Datei, Abschluss und Folgejahr', 'SAP-Dateien enthalten vollständige, führende und noch nicht exportierte Gespräche. Derzeit muss gegebenenfalls auch der Ausblick abgeschlossen sein; diese fachliche Regel bleibt bestehen. Eine erzeugte SAP-Datei ist noch kein SAP-Import. Unter Durchlauf → «Durchlauf abschliessen» die Abschlussprüfung öffnen, externe Verarbeitung prüfen und Restfälle gegebenenfalls mit Grund und verantwortlicher Person dokumentieren. Der Abschluss ist in jeder Phase möglich; «Wieder öffnen» steht danach im selben Schritt. Danach kannst du das Folgejahr vorbereiten: aktuellen SAP-Stand importieren, Jahreszahlen, Fristen, Vorlagen und Vorjahresziele prüfen.'),
 ('12. Fehlermeldungen und Hilfe durch die zuständige Stelle', 'Bei Verbindungsabbruch nicht blind nochmals versenden. Statusansicht und Outlook prüfen. Bei Speicher-/Netzwerkfehlern Systemadministration beiziehen. Bei fehlender Anstellung oder widersprüchlicher Führungslinie die SAP-verantwortliche Stelle einbeziehen. Bei bereits abgelegten Belegen Dossier-/SAP-Verarbeitung abstimmen. Zeitpunkt, Arbeitsschritt und die angezeigte Fehlerreferenz festhalten; vertrauliche PDFs nur über den vorgesehenen internen Weg weitergeben.'),
-('13. Automatischer Postfachscan und gemischte Mails', 'Unter Rückläufe die Automatik für die Hochphase einschalten: Montag bis Freitag 07:30 bis 17:30 stündlich nach Ortszeit des Server-PCs. PC und App müssen laufen; der Browser darf geschlossen sein. Manuelles Prüfen bleibt möglich. Jede Mail zeigt je Anhang Projektablage, Ablage im Personaldossier und nächsten Schritt. Fremdanlagen in Outlook separat bearbeiten. Erst nach Klärung aller Anhänge die Mailprüfung mit Ergebnisnotiz abschliessen; dabei wird nichts verschoben. Unterbrochene Verarbeitungen können erneut gestartet werden; gespeicherte Anhänge bleiben erhalten.'),
+('13. Automatischer Postfachscan und gemischte Mails', 'Die Automatik ist von Anfang an eingeschaltet: Montag bis Freitag 07:30 bis 17:30 stündlich nach Ortszeit des Server-PCs; ausschalten kannst du sie unter Rückläufe. PC und App müssen laufen; der Browser darf geschlossen sein. Manuelles Prüfen bleibt möglich. Jede Mail zeigt je Anhang Projektablage, Ablage im Personaldossier und nächsten Schritt. Fremdanlagen in Outlook separat bearbeiten. Erst nach Klärung aller Anhänge die Mailprüfung mit Ergebnisnotiz abschliessen; dabei wird nichts verschoben. Unterbrochene Verarbeitungen können erneut gestartet werden; gespeicherte Anhänge bleiben erhalten.'),
 ('14. Feedbacksammlungen', 'Feedbacks werden im Projekt gesichert und nach Prüfung der Führungskraft und dem Rückblickjahr zugeordnet; keine Unterschriftenprüfung. Pro Führungskraft zeigt der Zähler erwartete, ungeprüfte, geprüfte und bereits gebündelte Feedbacks. Erwartet entspricht unterschiedlichen Mitarbeitenden mit aktivem Rückblick. Die Sollzahl ist keine Vollständigkeitsgarantie: Originale auf Fehlzuordnungen und Dubletten prüfen. Zusammenführung immer manuell in der Sammlung auslösen. Originale und Sammel-PDF bleiben im Projekt; eine Kopie des Sammel-PDFs geht in den Personaldossier-Ausgang. Spätere Eingänge werden als Nachtrag gebündelt.'),
 ('15. HR-Klärungen', 'Unter Auswertung und Export → HR-Klärungen Laufbahnwünsche, gewünschte Gespräche mit der nächsthöheren Führungskraft und nicht aktuelle Bewilligungen bearbeiten. Kontaktstatus offen, kontaktiert oder abgeschlossen mit kurzer Notiz speichern; es wird keine Nachricht automatisch versendet. Organisationseinheit und Durchlauf filtern. Die Rücklaufsteuerung unterscheidet fehlende Dokumente, offene Prüfung oder Ablage und ausstehende Scans. Unzugeordnete PDFs werden separat angezeigt.'),
 ]
@@ -41,8 +41,10 @@ HR_SECTIONS = [
     'übernommen, bis du die Datei einmal bestätigst. Eine fehlende Person gilt nur als ausgetreten, wenn ihr '
     'Austrittsdatum vergangen ist und nichts mehr offen ist. Personen ohne Führungskraft erhalten kein Gespräch: '
     'die Führungskraft in SAP nachtragen lassen. Solange aus einem Durchlauf nichts versendet ist, folgt er dem neuen '
-    'Stand von selbst; danach nennt die Durchlaufseite neue Personen mit «Alle … in den Durchlauf aufnehmen» oder '
-    '«Nicht aufnehmen».'))),
+    'Stand von selbst; danach nimmt die App eindeutige neue Personen von selbst in den laufenden Durchlauf auf. Die '
+    'Durchlaufseite zeigt sie unter «Von der App aufgenommen»; mit «Doch nicht aufnehmen» nimmst du eine Person wieder '
+    'heraus, solange am Gespräch noch nichts geschehen ist. Fehlt eine Person mit offenen Unterlagen in der Datei, '
+    'wählst du in einem Entscheid, ob die Unterlagen bleiben oder entfallen.'))),
 ('Durchlauf eröffnen und Umfang prüfen', '\n'.join((
     'Ein Durchlauf umfasst die Rückblicke eines Jahres und die Ausblicke aufs Folgejahr.',
     '«Durchlauf» öffnen; für ein neues Jahr «Neuen Durchlauf eröffnen» wählen. Frühere Jahre öffnest du über '
@@ -78,7 +80,8 @@ HR_SECTIONS = [
     '«Automatik» übernimmt die App Eindeutiges selbst.',
     'Nur was unter «Zu prüfen» steht, braucht dich. Je Zeile steht der Grund und was zu tun ist; wo eine Frage steht, '
     'genügt die eine Angabe.',
-    'Geklärte übernimmst du gesammelt mit dem Knopf oben auf der Seite. Einen falschen Eingang stellst du mit '
+    'Ist ein Eingang mit deiner Antwort geklärt, übernimmt ihn die App nach wenigen Sekunden; bis dahin kannst du '
+    'die Antwort zurücknehmen. Einen falschen Eingang stellst du mit '
     'Begründung zurück; er bleibt auffindbar.',
     'Mehr dazu: «Original öffnen» und «Alle Angaben» brauchst du nur, wenn der Grund in der Zeile nicht reicht. Dort '
     'erlaubt «Prüfentwurf speichern» eine Pause, ohne etwas zu übernehmen. Ob die App Eindeutiges selbst übernimmt, '
@@ -89,7 +92,8 @@ HR_SECTIONS = [
     'Die App holt die Anhänge aus dem HR-Postfach in Outlook.',
     'Unter «Eingänge» → «Postfach» auf «Postfach jetzt lesen» klicken. Die Anhänge kommen in die Prüfung.',
     'Weitere Anliegen aus Mails unter «E-Mail-Anliegen bearbeiten» erledigen.',
-    'In der Hochphase «Automatik einschalten»: Montag bis Freitag von 07:30 bis 17:30 stündlich.',
+    'Die Automatik ist von Anfang an eingeschaltet und liest Montag bis Freitag von 07:30 bis 17:30 stündlich. Mit «Automatik '
+    'ausschalten» liest die App nur noch, wenn du «Postfach jetzt lesen» wählst.',
     'Mehr dazu: Für die Automatik müssen Server-PC und App laufen; der Browser darf geschlossen sein. Mails werden '
     'nicht von selbst verschoben. Eine unterbrochene Verarbeitung kannst du erneut starten; gespeicherte Anhänge '
     'bleiben erhalten.'))),
@@ -120,7 +124,7 @@ HR_SECTIONS = [
     'Ereignisse ohne Durchlauf einem offenen Durchlauf desselben Rückblickjahres zuordnen.',
     'Eine Fehlanlage ohne Dokumente kannst du aufheben.',
     'Wechselt die Führungskraft nur für einen Rückblick oder Ausblick, änderst du das auf seiner Seite unter '
-    '«Weitere Aktionen» → «Zuständigkeit oder Zeitraum ändern». Die Unterlagen gehen danach mit dem nächsten '
+    '«Weitere Aktionen» → «Zuständige Führungskraft ändern». Die Unterlagen gehen danach mit dem nächsten '
     'Nachversand an die neue Führungskraft; die Seite führt mit «Zum Versand» dorthin.',
     'Mehr dazu: Rückblick und Ausblick können verschiedene Führungskräfte haben. Einen Nachzügler darfst du einem '
     'inaktiven Gespräch zuordnen; es wird dadurch nicht wieder versendet.'))),

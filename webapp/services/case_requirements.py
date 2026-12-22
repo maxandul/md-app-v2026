@@ -67,22 +67,28 @@ def apply(db,case_id,kind,*,action,reason,effective_date,expected,request_key,us
     try:
         old=db.execute("SELECT id FROM hr_goal_events WHERE case_id=? AND action='part_requirement_changed' AND json_extract(details_json,'$.request_key')=?",(case_id,request_key)).fetchone()
         if old:db.rollback();return old['id']
-        value=plan(db,case_id,kind,action=action,reason=reason,effective_date=effective_date)
-        if value['fingerprint']!=expected:raise ValueError('Rücklauf, Stammdaten oder Versandstand haben sich geändert. Bitte die Vorschau neu prüfen.')
-        if value['blockers']:raise ValueError(' '.join(value['blockers']))
-        part=value['part'];now=parts.stamp();required=action=='restore'
-        revision=(value['requirement'] or {}).get('revision',0)+1
-        db.execute('''INSERT INTO hr_part_requirements(obligation_id,mode,revision,reason,effective_date,user_id,updated_at) VALUES (?,?,?,?,?,?,?)
-            ON CONFLICT(obligation_id) DO UPDATE SET mode=excluded.mode,revision=excluded.revision,
-            reason=excluded.reason,effective_date=excluded.effective_date,user_id=excluded.user_id,updated_at=excluded.updated_at''',
-            (part['obligation_id'],'required' if required else 'waived',revision,reason.strip(),effective_date,user_id,now))
-        db.execute('UPDATE document_obligations SET required=?,status=?,updated_at=? WHERE id=?',
-            (int(required),'open' if required else 'waived',now,part['obligation_id']))
-        event=db.execute("INSERT INTO hr_goal_events(case_id,action,details_json,user_id,created_at) VALUES (?,'part_requirement_changed',?,?,?)",(case_id,json.dumps({'kind':kind,'action':action,'reason':reason.strip(),'effective_date':effective_date,'request_key':request_key,'before':part},ensure_ascii=False),user_id,now)).lastrowid
-        from .documents import refresh_case_status
-        refresh_case_status(db,case_id)
+        event=write(db,case_id,kind,action=action,reason=reason,effective_date=effective_date,expected=expected,request_key=request_key,user_id=user_id)
         db.commit();return event
     except Exception:db.rollback();raise
+
+
+def write(db,case_id,kind,*,action,reason,effective_date,expected,request_key,user_id=None):
+    """The decision of ``apply`` in the open transaction of the caller, who holds the Outlook lock."""
+    value=plan(db,case_id,kind,action=action,reason=reason,effective_date=effective_date)
+    if value['fingerprint']!=expected:raise ValueError('Rücklauf, Stammdaten oder Versandstand haben sich geändert. Bitte die Vorschau neu prüfen.')
+    if value['blockers']:raise ValueError(' '.join(value['blockers']))
+    part=value['part'];now=parts.stamp();required=action=='restore'
+    revision=(value['requirement'] or {}).get('revision',0)+1
+    db.execute('''INSERT INTO hr_part_requirements(obligation_id,mode,revision,reason,effective_date,user_id,updated_at) VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT(obligation_id) DO UPDATE SET mode=excluded.mode,revision=excluded.revision,
+        reason=excluded.reason,effective_date=excluded.effective_date,user_id=excluded.user_id,updated_at=excluded.updated_at''',
+        (part['obligation_id'],'required' if required else 'waived',revision,reason.strip(),effective_date,user_id,now))
+    db.execute('UPDATE document_obligations SET required=?,status=?,updated_at=? WHERE id=?',
+        (int(required),'open' if required else 'waived',now,part['obligation_id']))
+    event=db.execute("INSERT INTO hr_goal_events(case_id,action,details_json,user_id,created_at) VALUES (?,'part_requirement_changed',?,?,?)",(case_id,json.dumps({'kind':kind,'action':action,'reason':reason.strip(),'effective_date':effective_date,'request_key':request_key,'before':part},ensure_ascii=False),user_id,now)).lastrowid
+    from .documents import refresh_case_status
+    refresh_case_status(db,case_id)
+    return event
 
 
 def probation_context(db,case_id):

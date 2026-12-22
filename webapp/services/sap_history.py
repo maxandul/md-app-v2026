@@ -34,6 +34,7 @@ DONE_TEXTS = {
     'missing_stay': 'Aktiv gelassen',
     'followup_manager': 'Führungswechsel entschieden',
     'followup_seen': 'Gespräche bleiben, wie sie sind',
+    'followup_waived': 'Austritt: offene Unterlagen entfallen',
     'followup_archived': 'Als geprüft abgelegt',
     'followup_done': 'Folgen geprüft',
     'auto_follow': 'Gespräche sind dem neuen Stand gefolgt',
@@ -42,7 +43,7 @@ DONE_TEXTS = {
 # The decisions of a row in a few words, where a decision carries no reason of its own.
 ACTION_TEXTS = {**DONE_TEXTS, 'apply': 'Stammdaten übernommen', 'recompare': 'Neu verglichen',
                 'deactivate_missing': 'Als nicht mehr im Bestand bestätigt', 'missing_left': 'Als ausgetreten vermerkt',
-                'followup_blocked': 'Führungswechsel: Teil gesperrt'}
+                'followup_blocked': 'Führungswechsel: Teil gesperrt', 'exit_blocked': 'Austritt: Teil gesperrt, nichts geändert'}
 
 
 def query(batch_id=None, *, q='', kind='', state=ALL):

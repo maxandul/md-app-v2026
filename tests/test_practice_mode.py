@@ -426,6 +426,8 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         data = (self.root / 'uebung' / bestand.NEW_SAP_FILE).read_bytes()
         b.submit('Hochladen und Eindeutiges übernehmen', files={'sap_file': [(bestand.NEW_SAP_FILE, data)]})
         b.expect('Übernommen: 22 unverändert, 1 geändert, 1 neu.' in b.text(), 'new person and change taken over')
+        b.expect('1 neue Person in den laufenden Durchlauf aufgenommen. Ihre Unterlagen stehen beim Versand bereit.'
+                 in b.text(), 'the app takes up the new person and says so')
         b.expect('Marco Schmid' in b.text() and 'Elena Wyss' in b.text(), 'two decisions are shown')
         decided = 0
         while any('Entscheid übernehmen' in (button.text or '') for form in b.page.forms for button in form.buttons):
@@ -438,8 +440,9 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
                          bestand.EVA.pn)
         self.assertIsNotNone(self.scalar('SELECT pn FROM employees WHERE pn=?', (bestand.NINA.pn,)))
         b.click('Durchlauf')
-        b.expect('Nina Neu' in b.text(), 'the new person is proposed for the cycle')
-        b.submit('in den Durchlauf aufnehmen')
+        b.expect('Von der App aufgenommen' in b.text() and 'Nina Neu' in b.text(),
+                 'the new person is listed as taken up by the app')
+        b.expect('Alle 1 in den Durchlauf aufnehmen' not in b.text(), 'nothing is left to take up by hand')
         self.assertEqual(self.stand()[1], 'erreicht')
 
         b.step = '2 Unterlagen versenden'
@@ -469,8 +472,9 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         # A mistyped number: the line proposes the one person with the name on the form.
         b.expect('Ist das Dokument von Alex Huber (Personalnummer 900005)?' in b.text(), 'the line proposes Alex Huber')
         b.submit('Ja, ist Alex Huber')
-        b.click('Den geklärten Rücklauf übernehmen')
-        b.submit('Ja, geklärte übernehmen')
+        # The page would take it over by itself after a few seconds; this browser has no JavaScript.
+        b.expect('Geklärt: Rückblick' in b.text() and 'Alex Huber' in b.text(), 'the notice names the return')
+        b.submit('Jetzt übernehmen')
         cases = [self.scalar("SELECT case_id FROM word_pdf_imports WHERE original_filename LIKE '%900055%'")['case_id']]
         b.expect(cases[0] and cases[0].endswith(bestand.ALEX.pn), f'the return lies with Alex Huber: {cases}')
         self.assertEqual(self.stand()[3], 'erreicht')
@@ -510,9 +514,11 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         b.open(f'/mitarbeitende/{bestand.JONAS.pn}')
         link = re.search(r'href="([^"]*/outlook[^"]*)"[^>]*>Öffnen', b.page.html).group(1)
         b.open(link.replace('&amp;', '&'))
-        # The manager search fills this list in the browser.
-        b.submit('Änderung zuerst prüfen', fill={'manager_pn': bestand.NORA.pn, 'form_org_source': 'manager'})
-        b.submit('Gezeigte Zuordnung für diesen Teil speichern', check=['checked'])
+        # One hit leads straight to the preview; saving needs no tick box.
+        b.submit('Führungskraft suchen', fill={'manager_query': 'Frei'})
+        b.expect('Ausblick 2027 von Jonas Weber: zuständig neu Nora Frei statt Luca Winter.' in b.text(),
+                 'the preview names the change in one sentence')
+        b.submit('Nora Frei als zuständig speichern')
         b.open('/durchlauf')
         b.click('Versand')
         b.expect('Nora Frei · ' in b.text(), 'Nora Frei is ready for the dispatch')

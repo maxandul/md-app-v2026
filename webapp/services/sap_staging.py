@@ -8,7 +8,7 @@ from numbers import Number
 from pathlib import Path
 import sqlite3
 
-from . import cycle_follow, sap_import as legacy, sap_rules
+from . import cycle_additions, cycle_follow, sap_import as legacy, sap_rules
 from .outlook_lock import serialized_goal_delivery
 
 logger=logging.getLogger(__name__)
@@ -455,9 +455,10 @@ class ClearResult:
     exited: int = 0
     follow: tuple = ()  # per changed cycle: id, label and numbers (``cycle_follow.follow``)
     settled: int = 0    # earlier open follow-ups closed because the cycles followed (``settle_followed``)
+    added: tuple = ()   # new people taken up by the app (``cycle_additions.take_up_by_app``)
 
     def to_dict(self):
-        value=asdict(self);value['stop']=list(self.stop);value['follow']=list(self.follow)
+        value=asdict(self);value['stop']=list(self.stop);value['follow']=list(self.follow);value['added']=list(self.added)
         return value
 
 
@@ -507,11 +508,21 @@ FOLLOWED_PEOPLE="""SELECT DISTINCT p.pn FROM (
 def follow_cycles(db,user_id=None):
     """The following cycles follow the stock (``cycle_follow``), then the follow-ups that settled close.
 
-    The one place for every path that writes master data, in its open transaction.
     Returns the changed cycles and the number of follow-ups closed.
     """
     followed=cycle_follow.follow(db,user_id=user_id)
     return followed,settle_followed(db,user_id)
+
+
+def after_master_data(db,user_id=None):
+    """What follows written master data: ``follow_cycles``, then the running cycle takes up the
+    new people it proposes (``cycle_additions.take_up_by_app``).
+
+    The one place for every path that writes master data, in its open transaction.
+    Returns the changed cycles, the number of follow-ups closed and the cycles with people taken up.
+    """
+    followed,settled=follow_cycles(db,user_id)
+    return followed,settled,cycle_additions.take_up_by_app(db)
 
 
 def settle_followed(db,user_id=None):
@@ -692,10 +703,10 @@ def apply_clear(db,batch_id,*,user_id=None,confirmed=False,today=''):
             decision(db,row,'auto_deactivate',AUTO_EXIT_REASON,user_id,{'before':before,'after':after,'batch_id':batch['id'],
                 'import_id':import_id,'reasons':list(plan.verdicts[row['id']].reasons),'exit_date_inferred':False})
         close_import(db,import_id)
-        followed,settled=follow_cycles(db,user_id)
+        followed,settled,added=after_master_data(db,user_id)
         result=ClearResult('applied',applied=applied,followups=followups,held=held,notices=notices,
             import_id=import_id,stop=stop.codes if stop else (),recompared=recompared,exited=len(plan.exits),
-            follow=tuple(followed),settled=settled)
+            follow=tuple(followed),settled=settled,added=tuple(added))
         store_result(db,batch,result)
         db.commit()
         logger.info('SAP takeover: import %s, %s rows applied, %s marked as left, %s held',import_id,len(plan.chosen),len(plan.exits),sum(held.values()))

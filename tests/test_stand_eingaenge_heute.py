@@ -53,20 +53,21 @@ class RequestedAndClarifiedTest(RequestFixture, unittest.TestCase):
     def test_hint_names_the_button_only_once_it_is_there(self):
         item = self.stage('named', pn='', manager='111118', filename='Rückblick_2025_Nachname7_111117.pdf')
         html = self.page()
-        self.assertIn('Wo eine Frage steht, genügt deine eine Antwort.</p>', html)
+        self.assertIn('Wo eine Frage steht, genügt deine eine Antwort. Ist der Eingang damit geklärt, wird er nach '
+                      '8 Sekunden übernommen; bis dahin kannst du die Antwort zurücknehmen.</p>', html)
         self.assertNotIn('geklärte übernehmen', html)
         self.assertNotIn('geklärten Rücklauf', html)
         html = self.post(f'/ruecklaeufe/regeln/klaeren/{item}', field='person_number', value='111117',
                          csrf_token=self.csrf).get_data(as_text=True)
-        self.assertIn('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». '
-                      'Übernommen wird er mit «Den geklärten Rücklauf übernehmen» oben auf der Seite.', flashes(html))
+        # No message on top: the notice beside the list says what was clarified (test_weniger_eingaenge).
+        self.assertEqual(flashes(html), [])
+        self.assertIn('Geklärt: Rückblick', html.split('id="ausnahmen"', 1)[1])
         html = self.page()
-        self.assertIn('übernommen wird gesammelt mit <a href="#ergebnis">«Den geklärten Rücklauf übernehmen»</a> oben auf der Seite.',
+        self.assertIn('Geklärte übernimmst du mit <a href="#ergebnis">«Den geklärten Rücklauf übernehmen»</a> oben auf der Seite.',
                       html.split('id="ausnahmen"', 1)[1])
         # The button the hint names stands once on the page, as the main button of «Ergebnis der Auswertung».
-        self.assertEqual(html.count('>Den geklärten Rücklauf übernehmen</a>'), 1)
-        self.assertIn('bestaetigen=geklaert', html.split('id="ergebnis"', 1)[1].split('id="ausnahmen"', 1)[0])
-        self.assertIn('Ja, geklärte übernehmen', self.page('/ruecklaeufe?tab=documents&bestaetigen=geklaert'))
+        self.assertEqual(html.count('>Den geklärten Rücklauf übernehmen</button>'), 1)
+        self.assertIn('name="auswahl" value="geklaert"', html.split('id="ergebnis"', 1)[1].split('id="ausnahmen"', 1)[0])
 
     def test_review_page_names_no_button(self):
         text = (ROOT / 'templates' / 'word_pdf_review.html').read_text(encoding='utf-8')

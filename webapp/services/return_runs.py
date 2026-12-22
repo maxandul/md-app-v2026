@@ -18,6 +18,11 @@ A run takes over one selection (``hr_return_rule_run_selections``,
 migration 017): the intakes accepted without facts of HR (``plain``, the
 default) or those HR clarified in the list (``clarified``).
 
+A run of clarified intakes follows each answer of HR by itself, so there are
+many small ones. Such a run shares the backup of the run before when that
+backup is younger than ``BACKUP_REUSE`` and still there, instead of packing
+the whole storage again for one document. A ``plain`` run always makes its own.
+
 Only codes and counts are stored. Nothing here raises to the caller for a
 failing intake; the codes of ``return_decisions`` say what happened.
 """
@@ -32,6 +37,8 @@ import time
 from . import return_decisions as decisions
 
 RUN_TIMEOUT = timedelta(minutes=30)
+# How old the backup of an earlier run may be for a run of clarified intakes to share it.
+BACKUP_REUSE = timedelta(minutes=15)
 # Results that are no attempt of their own: the intake is tried again later in the run.
 UNCOUNTED = ('others_unevaluated', 'decision_changed', 'scan_attach_deferred')
 
@@ -150,6 +157,24 @@ def start(db, *, user_id=None, selection: str = 'plain') -> int:
     return cursor.lastrowid
 
 
+def recent_backup(db, run_id: int, backup_root) -> str:
+    """Name of the newest backup an earlier run made, when its file is younger than ``BACKUP_REUSE``; else ''.
+
+    The age is the one of the file itself, so a backup shared several times never counts as newer than it is.
+    """
+    if backup_root is None:
+        return ''
+    row = db.execute("SELECT backup FROM hr_return_rule_runs WHERE id<>? AND backup<>'' ORDER BY id DESC LIMIT 1",
+                     (run_id,)).fetchone()
+    if not row:
+        return ''
+    try:
+        made = datetime.fromtimestamp((Path(backup_root) / row['backup']).stat().st_mtime).astimezone()
+    except OSError:
+        return ''
+    return row['backup'] if timedelta(0) <= _now() - made <= BACKUP_REUSE else ''
+
+
 def _merge(target: dict, counts: dict) -> dict:
     merged = dict(target)
     for code, count in counts.items():
@@ -187,9 +212,10 @@ def step(db, run_id: int, *, handoff_dir=None, user_id=None, ocr=None, backup=No
         # Counted on top of what the run did already (it may return here after a late intake).
         _update(db, run_id, phase='apply', total=run['processed'] + total)
         run = get(db, run_id)
-    if run['backup']:
-        name = run['backup']
-        if backup_root is not None and not (Path(backup_root) / name).is_file():
+    shared = '' if run['backup'] or run['selection'] != 'clarified' else recent_backup(db, run_id, backup_root)
+    if run['backup'] or shared:
+        name = run['backup'] or shared
+        if run['backup'] and backup_root is not None and not (Path(backup_root) / name).is_file():
             return stop('backup_missing')
 
         def batch_backup(_db):

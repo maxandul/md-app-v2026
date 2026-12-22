@@ -2,9 +2,15 @@
 <section class="block" id="ausnahmen" aria-labelledby="ausnahmen-title"><h2 id="ausnahmen-title">{{ rules.title }}</h2>
 <nav class="intake-tabs" aria-label="Ergebnis der Auswertung">{% for key,label,count in rules.tabs %}<a href="{{ url_for('main.returns_overview',tab='documents',ausgang=key,cycle_id='',_anchor='ausnahmen') }}"{% if rules.group==key %} aria-current="page"{% endif %}>{{ label }} <span>{{ count }}</span></a>{% endfor %}</nav>
 {% if rules.group=='exceptions' and (rules.ready or rules.clarified) %}<p>{% if rules.ready %}<a href="{{ url_for('main.returns_overview',tab='documents',ausgang='accepted',cycle_id='',_anchor='ausnahmen') }}">{{ rules.texts.show_ready }}</a>{% endif %}{% if rules.ready and rules.clarified %} · {% endif %}{% if rules.clarified %}<a href="{{ url_for('main.returns_overview',tab='documents',ausgang='clarified',cycle_id='',_anchor='ausnahmen') }}">{{ rules.texts.show_clarified }}</a>{% endif %}</p>{% endif %}
+{% if rules_takeover %}{% set t = rules_takeover %}<div class="takeover-notice" id="uebernahme" data-takeover-seconds="{{ t.seconds }}" data-takeover-countdown="{{ t.countdown }}" data-takeover-waiting="{{ t.waiting }}">
+<p class="takeover-notice__title" role="status"><strong>{{ t.title }}</strong></p>
+<p class="takeover-notice__time" data-takeover-time>{{ t.waiting }}</p>
+<div class="button-row"><form action="{{ url_for('return_rules.apply_start') }}" method="post" data-takeover-submit data-busy="Die geklärten Rückläufe werden übernommen."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="auswahl" value="geklaert"><button class="button button--primary">Jetzt übernehmen</button></form>
+<form action="{{ url_for('return_rules.clarify_undo',import_id=t.import_id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><input type="hidden" name="ausgang" value="{{ rules.group }}"><input type="hidden" name="rpage" value="{{ rules.page }}"><button class="button button--quiet">Zurücknehmen</button></form></div></div>
+{% endif %}
 {# The hint names only the button that is on the page now: the main button of «Ergebnis der Auswertung». #}
-{% if rules.group=='exceptions' and rules.clarifications and rules.clarified and not rules.run %}<p class="detail-text">Wo eine Frage steht, genügt deine eine Antwort. Sie wird vorgemerkt; übernommen wird gesammelt mit <a href="#ergebnis">«{{ rules.texts.apply_clarified }}»</a> oben auf der Seite.</p>
-{% elif rules.group=='exceptions' and rules.clarifications %}<p class="detail-text">Wo eine Frage steht, genügt deine eine Antwort.</p>{% endif %}
+{% if rules.group=='exceptions' and rules.clarifications and rules.clarified and not rules.run and not rules_takeover %}<p class="detail-text">Wo eine Frage steht, genügt deine eine Antwort. Geklärte übernimmst du mit <a href="#ergebnis">«{{ rules.texts.apply_clarified }}»</a> oben auf der Seite.</p>
+{% elif rules.group=='exceptions' and rules.clarifications and not rules_takeover %}<p class="detail-text">Wo eine Frage steht, genügt deine eine Antwort. Ist der Eingang damit geklärt, wird er nach {{ rules.takeover_seconds }} Sekunden übernommen; bis dahin kannst du die Antwort zurücknehmen.</p>{% endif %}
 <div class="table-wrap"><table data-server-paginated><thead><tr><th>Person</th><th>Dokument</th><th>Warum angehalten · was zu tun ist</th><th>Eingang</th></tr></thead><tbody>
 {% for row in rules.rows %}
 <tr id="eingang-{{ row.import_id }}">

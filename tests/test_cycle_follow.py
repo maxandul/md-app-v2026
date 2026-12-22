@@ -212,7 +212,8 @@ class CycleFollowTest(FollowFixture, unittest.TestCase):
         response = self.client.post('/stammdaten/abgleich/entscheide/missing', follow_redirects=True, data={
             'csrf_token': self.csrf, 'row': f"{self.change(pn)['id']}:{self.change(pn)['revision']}",
             f"choice_{self.change(pn)['id']}": 'left'})
-        self.assertIn('1 Entscheid übernommen. Durchlauf 2025/2026 angepasst: 1 entfallen.', response.text)
+        self.assertIn('1 Entscheid übernommen. 1 Person als ausgetreten vermerkt. Durchlauf 2025/2026 angepasst: 1 entfallen.',
+                      response.text)
         self.assertEqual(self.change(pn)['followup_status'], 'none')
         self.assertEqual(self.active_cases(pn), [])
 

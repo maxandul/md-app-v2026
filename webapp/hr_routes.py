@@ -221,6 +221,7 @@ def cycle_plan():
     current=state['facts']['dispatch']
     dispatch=current if cycle and current and current['cycle_id']==cycle['id'] else dispatch_summary.for_cycle(db,cycle)
     additions=proposals.proposal(db,cycle['id']) if dispatch and dispatch['after_first'] else []
+    by_app=proposals.by_app(db,cycle['id']) if cycle else []
     shown={item['key']:item['count'] for block in state['blocks'] for item in block['lines']}
     def count(*keys):return sum(shown.get(key,0) for key in keys)
     key=cycle['id'] if cycle else None
@@ -231,13 +232,14 @@ def cycle_plan():
     return render_template('hr/cycle_plan.html',active_nav='cycle',cycle=cycle,cycles=cycles,latest_import=imports,
         phases=phase_labels(db,cycles),phase=cycle_phase(db,cycle) if cycle else None,closure=closure,
         counts=planning_views.cycle_progress(db,cycle['id'],state['facts']) if cycle else None,master_data=state['facts']['master_data'],
-        dispatch=dispatch,additions=additions,returns=returns,sap=sap,
+        dispatch=dispatch,additions=additions,by_app=by_app,returns=returns,sap=sap,
         ready_text=dispatch_summary.ready_text,held_text=dispatch_summary.held_text,
         now_year=request.args.get('year',date.today().year,type=int))
 
 @bp.post('/durchlauf/<int:cycle_id>/neue-personen')
 def cycle_additions(cycle_id):
-    """New people after the first dispatch: all shown taken up, or all shown not taken up."""
+    """New people after the first dispatch: all shown taken up, or all shown not taken up;
+    or one person the app took up withdrawn («Doch nicht aufnehmen»)."""
     from .goal_routes import actor
     from .services import cycle_additions as service
     db=get_db()
@@ -251,6 +253,10 @@ def cycle_additions(cycle_id):
         elif action=='decline':
             count=service.decline(db,cycle_id,keys,user_id=actor())
             flash(f"{count} {'Person wird' if count==1 else 'Personen werden'} nicht aufgenommen und nicht mehr vorgeschlagen.",'success')
+        elif action=='withdraw' and len(keys)==1:
+            name=service.withdraw(db,cycle_id,keys[0],user_id=actor())
+            flash(f'{name} ist nicht mehr im Durchlauf. Die Unterlagen werden nicht versandt, und die App nimmt die Person nicht wieder auf. Es steht nichts weiter an.','success')
+            return redirect(url_for('hr.cycle_plan',cycle_id=cycle_id,_anchor='von-der-app'))
         else:abort(400)
     except ValueError as exc:
         flash(str(exc),'error')

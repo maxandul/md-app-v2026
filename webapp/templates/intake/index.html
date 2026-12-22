@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% from 'hr/_person.html' import person %}
-{% from '_bausteine.html' import state_tag, key_facts, important, more_info, fold, mark %}
+{% from '_bausteine.html' import state_tag, key_facts, important, more_info, fold, action, mark %}
 {% block title %}Eingänge · MD-Verwaltung{% endblock %}
 {% block content %}
 <section class="page-top"><div class="page-title"><h1>Was ist eingegangen?</h1></div>
@@ -25,6 +25,10 @@
 <p class="detail-text"><a href="{{ url_for('main.word_returns') }}">Word-Rückblicke · {{ counts.words }} Zuordnung(en) offen</a> · <a href="{{ url_for('goal_work.index',_anchor='upload') }}">Alte Ausblicke mit Zielen einlesen (Word oder PDF)</a> · <a href="{{ url_for('year_end.feedback') }}">Feedbacks bündeln</a></p>
 {% endcall %}
 {% if rules_list %}<div class="intake-search">{{ search_form() }}<p class="detail-text">Mit «Bearbeitungsstand» findest du auch übernommene, zurückgestellte und ausgeschlossene Eingänge.</p></div>{% endif %}
+{# The app decides the open intakes again after each master data import; an unfinished refresh is a step in «Ergebnis der Auswertung». #}
+{% if rules and rules.clarifications and not rules.run and not rules.refresh_pending and rules_continue!='neu-auswerten' %}{% call fold('Weitere Aktionen', 'weitere-aktionen', 'Offene Eingänge neu auswerten') %}
+{% call action('Neu auswerten', 'Nur nötig, wenn sich Stammdaten geändert haben und eine Zeile noch den alten Stand zeigt.', 'neu-auswerten') %}<p>Die App vergleicht die offenen Eingänge mit dem heutigen Stand der Personen und Gespräche. Nach einem Stammdaten-Abgleich macht sie das selbst.</p><form action="{{ url_for('return_rules.refresh') }}" method="post" data-busy="Die offenen Eingänge werden neu ausgewertet."><input type="hidden" name="csrf_token" value="{{ goal_csrf_token }}"><button class="button button--quiet">Neu auswerten</button></form>{% endcall %}
+{% endcall %}{% endif %}
 {% elif tab=='returns' %}
 <section class="block" aria-labelledby="nachweise-title"><h2 id="nachweise-title">Nachweise und Ablage</h2><p>Die Angaben dieser Rückläufe sind übernommen. Offen ist, was du klären musst, etwa die Ablage im Personaldossier. Fehlt nur der unterschriebene Scan («Scan erforderlich»), wartet der Rücklauf auf die Führungskraft.</p>
 <form method="get" class="compact-filter"><input type="hidden" name="tab" value="returns"><div><label for="ret-q">Name oder Dateiname</label><input id="ret-q" name="q" value="{{ request.args.get('q','') }}" type="search"></div><div><label for="ret-state">Bearbeitungsstand</label><select id="ret-state" name="state">{% for key,label in [('open','Offen'),('waiting','Wartet auf Scan'),('done','Abgeschlossen'),('all','Alle / Verlauf')] %}<option value="{{ key }}"{% if request.args.get('state','open')==key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><button class="button button--small">Anzeigen</button></form>
@@ -35,8 +39,9 @@
 {% set last_scan = scans[0].started_at if scans is defined and scans else '' %}
 {% set last_read = [last_scan or '', mail_schedule.last_started or '']|max %}
 <section class="block" id="postfach-stand" aria-labelledby="postfach-stand-title"><div class="page-title"><h2 id="postfach-stand-title">Postfach</h2>{{ state_tag('Automatik ein','done') if mail_schedule.enabled else state_tag('Automatik aus','muted') }}</div>
-{{ key_facts([('Zuletzt gelesen', (date_label(last_read,true) ~ (' · nicht abgeschlossen (läuft noch oder wurde unterbrochen)' if running else '')) if last_read else 'Noch nie'), ('Automatik', 'Werktags stündlich von 07:30 bis 17:30' if mail_schedule.enabled else 'Aus: Das Postfach wird nur gelesen, wenn du es startest')], 'Stand des Postfachs') }}
-{% if mail_schedule.last_error %}{% call important('Beim letzten Lesen') %}{{ mail_schedule.last_error }}{% endcall %}{% endif %}
+{{ key_facts([('Zuletzt gelesen', (date_label(last_read,true) ~ (' · nicht abgeschlossen (läuft noch oder wurde unterbrochen)' if running else '')) if last_read else 'Noch nie'), ('Automatik', 'Werktags stündlich von 07:30 bis 17:30' if mail_schedule.enabled else 'Aus: Das Postfach wird nur gelesen, wenn du «Postfach jetzt lesen» wählst')], 'Stand des Postfachs') }}
+{% if mail_schedule.read_failed %}{% call important('Postfach nicht gelesen') %}Das letzte Lesen ist fehlgeschlagen, meist weil Outlook nicht läuft. Starte das klassische Outlook unter demselben Windows-Benutzer wie die App und wähle dann «Postfach jetzt lesen».<br><span class="detail-text">Meldung: {{ mail_schedule.last_error }}</span>{% endcall %}
+{% elif mail_schedule.last_error %}{% call important('Beim letzten Lesen') %}{{ mail_schedule.last_error }}{% endcall %}{% endif %}
 <div class="button-row"><form action="{{ url_for('main.scan_mail_inbox') }}" method="post" data-busy="Das Postfach wird gelesen. Das kann eine Minute dauern."><input type="hidden" name="back" value="{{ request.full_path }}"><button class="button button--primary">Postfach jetzt lesen</button></form>
 <form action="{{ url_for('main.configure_mail_schedule') }}" method="post"><input type="hidden" name="back" value="{{ request.full_path }}"><input type="hidden" name="enabled" value="{{ '0' if mail_schedule.enabled else '1' }}"><button class="button button--quiet">Automatik {{ 'ausschalten' if mail_schedule.enabled else 'einschalten' }}</button></form></div>
 {% call more_info() %}<p>Gelesen werden Mails mit Rückblick, Ausblick, Feedback oder Probezeit im Anhangnamen. Eindeutige PDFs werden nach den geltenden Regeln verarbeitet; offene Zuordnungen stehen unter «Dokumente prüfen».</p>
@@ -49,4 +54,4 @@
 {% endif %}
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static',filename='intake.js') }}" defer></script><script src="{{ url_for('static',filename='mail_scan.js') }}" defer></script>{% if rules or rules_unfiled %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if rules_request_confirm %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='intake.js') }}" defer></script><script src="{{ url_for('static',filename='mail_scan.js') }}" defer></script>{% if rules or rules_unfiled %}<script src="{{ url_for('static',filename='return_rules.js') }}" defer></script>{% endif %}{% if rules_takeover %}<script src="{{ url_for('static',filename='takeover_timer.js') }}" defer></script>{% endif %}{% if rules_request_confirm %}<script src="{{ url_for('static',filename='dispatch.js') }}" defer></script>{% endif %}{% endblock %}

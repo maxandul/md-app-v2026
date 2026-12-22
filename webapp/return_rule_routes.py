@@ -239,14 +239,15 @@ def clarify(import_id):
         return _back_to_line(import_id)
     waiting = ('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». {} '
                f'Danach übernimmst du ihn mit «{overview_service.clarified_button(db)}» oben auf der Seite.')
-    if runs.active(db):
-        flash(waiting.format('Eine Übernahme läuft gerade.'), 'success')
-        return _back_to_line(import_id)
     with ExitStack() as stack:
         try:
             stack.enter_context(package_lock(Path(current_app.config['DATABASE']).with_suffix('.return-rules')))
         except ValueError:
             flash(waiting.format('In einem anderen Fenster läuft gerade eine Auswertung oder Übernahme.'), 'success')
+            return _back_to_line(import_id)
+        # Asked with the lock held: a new start would close a run another window began in between as replaced.
+        if runs.active(db):
+            flash(waiting.format('Eine Übernahme läuft gerade.'), 'success')
             return _back_to_line(import_id)
         run = _advance(db, runs.start(db, user_id=actor(), selection='clarified'))
     taken = overview_service.taken_over_text(run, subject) if run else ''

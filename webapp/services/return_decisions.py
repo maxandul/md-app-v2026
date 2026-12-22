@@ -1708,7 +1708,7 @@ def _app_backup(db) -> str:
     result = create_system_backup(db, database_path=Path(config['DATABASE']),
                                   storage_root=Path(config['STORAGE_ROOT']),
                                   dossier_root=Path(config['DOSSIER_HANDOFF_ROOT']),
-                                  backup_root=Path(config['BACKUP_ROOT']))
+                                  backup_root=Path(config['BACKUP_ROOT']), keep=config['BACKUP_KEEP'])
     return result['filename']
 
 

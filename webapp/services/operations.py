@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -18,6 +19,12 @@ from webapp.db import connect_database
 
 
 BACKUP_VERSION = 1
+# How many backups the app keeps. Each one is a full copy of the database and all files, and the app
+# makes one before every mass step, so older ones are removed when a new one was written.
+DEFAULT_BACKUP_KEEP = 30
+MIN_BACKUP_KEEP = 3
+BACKUP_PATTERN = "MD_Backup_*.zip"
+logger = logging.getLogger(__name__)
 REQUIRED_TABLES = {"app_users", "audit_log", "dialog_cases", "dialog_events", "official_documents"}
 
 
@@ -40,8 +47,9 @@ def _files(root: Path, *, excluded_roots: tuple[Path, ...] = ()):
 
 def create_system_backup(
     connection: sqlite3.Connection, *, database_path: Path, storage_root: Path,
-    dossier_root: Path, backup_root: Path, created_at: datetime | None = None,
+    dossier_root: Path, backup_root: Path, created_at: datetime | None = None, keep: int | None = None,
 ) -> dict[str, Any]:
+    """Write a full backup. ``keep``: afterwards only that many newest backups stay (``prune_backups``)."""
     created = created_at or datetime.now().astimezone()
     backup_root.mkdir(parents=True, exist_ok=True)
     filename = f"MD_Backup_{created.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}.zip"
@@ -81,14 +89,60 @@ def create_system_backup(
                 json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2),
             )
         os.replace(temporary_target, target)
-    return {"path": target, "filename": filename, "sha256": _sha256(target), "file_count": len(manifest["files"])}
+    removed = prune_backups(backup_root, keep, protect=(filename,)) if keep is not None else 0
+    return {"path": target, "filename": filename, "sha256": _sha256(target), "file_count": len(manifest["files"]),
+            "removed": removed}
+
+
+def backup_keep(value) -> int:
+    """The number of backups to keep from a setting; the default for anything that is not a number, never below the minimum."""
+    try:
+        return max(MIN_BACKUP_KEEP, int(value))
+    except (TypeError, ValueError):
+        return DEFAULT_BACKUP_KEEP
+
+
+def _backup_files(backup_root: Path) -> list[Path]:
+    """The backups of the folder, newest first (time of the file, then its name)."""
+    def moment(path: Path):
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+    return sorted((p for p in backup_root.glob(BACKUP_PATTERN) if p.is_file()),
+                  key=lambda p: (moment(p), p.name), reverse=True)
+
+
+def prune_backups(backup_root: Path, keep: int, *, protect=()) -> int:
+    """Remove all but the ``keep`` newest backups; returns how many were removed. Never raises.
+
+    ``protect``: file names that stay whatever their age (the backup just written). Only files
+    named like a backup of the app are touched. A file that cannot be removed stays and is logged.
+    """
+    keep = backup_keep(keep)
+    removed = 0
+    try:
+        files = _backup_files(backup_root)
+    except OSError:
+        return 0
+    for path in files[keep:]:
+        if path.name in protect:
+            continue
+        try:
+            path.unlink()
+            removed += 1
+        except OSError as error:
+            logger.warning("Alte Datensicherung konnte nicht entfernt werden (%s)", type(error).__name__)
+    if removed:
+        logger.info("Datensicherungen: %s ältere entfernt, die neusten %s bleiben", removed, keep)
+    return removed
 
 
 def list_backups(backup_root: Path) -> list[dict[str, Any]]:
     result = []
     if not backup_root.is_dir():
         return result
-    for path in sorted(backup_root.glob("MD_Backup_*.zip"), reverse=True):
+    for path in sorted(backup_root.glob(BACKUP_PATTERN), reverse=True):
         result.append({
             "filename": path.name, "path": str(path), "size": path.stat().st_size,
             "modified_at": datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(timespec="seconds"),

@@ -92,12 +92,18 @@ class AppTest(PageFixture, unittest.TestCase):
                                     dossier_root=Path(config['DOSSIER_HANDOFF_ROOT']),
                                     backup_root=Path(config['BACKUP_ROOT']), keep=keep)
 
-    def age_backups(self):
-        """Spread the backups on disk over the past, so their order is the order they were made in."""
-        paths = self.backups()
-        for index, path in enumerate(paths):
-            stamp = time.time() - (len(paths) - index) * 60
-            os.utime(path, (stamp, stamp))
+    def made(self, count):
+        """``count`` backups, each a minute older than the next; their names, oldest first.
+
+        The time of the file is set by hand: backups written within one second differ only
+        in the random part of their name, which says nothing about their order.
+        """
+        names = [self.make()['filename'] for _ in range(count)]
+        root = Path(self.app.config['BACKUP_ROOT'])
+        for index, name in enumerate(names):
+            stamp = time.time() - (count - index) * 60
+            os.utime(root / name, (stamp, stamp))
+        return names
 
     def test_default_of_the_app(self):
         self.assertEqual(self.app.config['BACKUP_KEEP'], operations.DEFAULT_BACKUP_KEEP)
@@ -108,32 +114,23 @@ class AppTest(PageFixture, unittest.TestCase):
         self.assertEqual(len(self.backups()), 5)
 
     def test_a_new_backup_removes_the_oldest_and_never_itself(self):
-        first = self.make()['filename']
-        for _ in range(3):
-            self.make()
-        self.age_backups()
+        older = self.made(4)
         result = self.make(keep=3)
         self.assertEqual(result['removed'], 2)
-        names = [path.name for path in self.backups()]
-        self.assertEqual(len(names), 3)
-        self.assertIn(result['filename'], names)
-        self.assertNotIn(first, names)
+        # The new one and the two newest before it stay; the two oldest are gone.
+        self.assertEqual(sorted(path.name for path in self.backups()), sorted([*older[2:], result['filename']]))
 
     def test_takeover_of_returns_keeps_the_newest_only(self):
         self.app.config['BACKUP_KEEP'] = 3
-        for _ in range(4):
-            self.make()
-        self.age_backups()
+        older = self.made(4)
         self.stage('review')
         from webapp.services import return_decisions as decisions
         decisions.set_mode(self.db, 'propose')
         html = self.post('/ruecklaeufe/regeln/uebernehmen').get_data(as_text=True)
         self.assertIn('1 übernommen.', html)
-        names = [path.name for path in self.backups()]
-        self.assertEqual(len(names), 3)
-        # The backup of the run itself is among them.
+        # The backup of the run itself and the two newest before it.
         run = self.db.execute('SELECT backup FROM hr_return_rule_runs ORDER BY id DESC LIMIT 1').fetchone()[0]
-        self.assertIn(run, names)
+        self.assertEqual(sorted(path.name for path in self.backups()), sorted([*older[2:], run]))
 
     def test_administration_names_the_rule(self):
         self.make()

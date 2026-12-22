@@ -592,7 +592,7 @@ def administration():
         server_bind_host=current_app.config.get('SERVER_BIND_HOST','Nicht vom Starter gemeldet'),
         server_bind_port=port,
         hostname_url=('http://' + hostname + ':' + str(port)) if port else '',
-        audit_entries=audit_rows(get_db()), backups=list_backups(_backup_root()),
+        audit_entries=audit_rows(get_db()), backups=list_backups(_backup_root()), backup_keep=current_app.config["BACKUP_KEEP"],
     )
 
 
@@ -603,11 +603,11 @@ def create_backup():
         get_db(), database_path=Path(current_app.config["DATABASE"]),
         storage_root=Path(current_app.config["STORAGE_ROOT"]),
         dossier_root=Path(current_app.config["DOSSIER_HANDOFF_ROOT"]),
-        backup_root=_backup_root(),
+        backup_root=_backup_root(), keep=current_app.config["BACKUP_KEEP"],
     )
     audit(
         "system_backup_created", "backup", result["filename"],
-        sha256=result["sha256"], file_count=result["file_count"],
+        sha256=result["sha256"], file_count=result["file_count"], removed=result["removed"],
     )
     return send_file(
         result["path"], as_attachment=True, download_name=result["filename"],
@@ -647,7 +647,7 @@ def restore_backup():
             get_db(), database_path=Path(current_app.config["DATABASE"]),
             storage_root=Path(current_app.config["STORAGE_ROOT"]),
             dossier_root=Path(current_app.config["DOSSIER_HANDOFF_ROOT"]),
-            backup_root=backup_root,
+            backup_root=backup_root, keep=current_app.config["BACKUP_KEEP"],
         )
         audit(
             "system_restore_started", "backup", upload.filename,

@@ -809,7 +809,9 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
   - Postfach-Automatik: in neuen Datenbanken eingeschaltet; Migration 023 schaltet eine bestehende
     einmalig ein, ausser der Schalter wurde schon von Hand bedient. Im Übungsmodus bleibt sie aus.
     Ein fehlgeschlagenes Lesen steht am Reiter «Postfach» und als Zeile auf «Heute».
-  - Bekannte Grenzen: Die Datensicherungen werden nie gelöscht (keine Aufbewahrungsregel). Eine falsche
+  - Aufbewahrung: Die App behält die neusten 30 Datensicherungen und löscht ältere, sobald eine neue
+    entsteht (`operations.prune_backups`, Einstellung `MD_BACKUP_KEEP`, mindestens 3).
+  - Bekannte Grenzen: Die Wiederherstellung lehnt Sicherungen über 2 GB ab. Eine falsche
     Antwort in der Prüfliste ist sofort übernommen und nur über ein korrigiertes Dokument zu berichtigen.
     Die Automatik liest nur, wenn App und Outlook auf dem Server-PC laufen.
 - [ ] Paket 3 «Fachliche Regeln» (Entscheid des Auftraggebers offen): eigene Frist beim Nachversand

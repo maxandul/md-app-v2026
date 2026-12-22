@@ -37,6 +37,7 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
         DATABASE=str(Path(app.instance_path) / "md.sqlite3"),
         STORAGE_ROOT=str(Path(app.instance_path) / "data"),
         BACKUP_ROOT=str(Path(app.instance_path) / "backups"),
+        BACKUP_KEEP=os.environ.get("MD_BACKUP_KEEP", ""),
         MAX_CONTENT_LENGTH=25 * 1024 * 1024,
         MAX_BACKUP_CONTENT_LENGTH=2 * 1024 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
@@ -82,6 +83,8 @@ def create_app(test_config: dict | None = None, *, instance_path: str | None = N
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["STORAGE_ROOT"]).mkdir(parents=True, exist_ok=True)
     Path(app.config["BACKUP_ROOT"]).mkdir(parents=True, exist_ok=True)
+    from .services.operations import backup_keep
+    app.config["BACKUP_KEEP"] = backup_keep(app.config.get("BACKUP_KEEP"))
     # The robot input is an external integration, not the app's data store.
     # Keep its configured destination and let each handoff report its result.
     if not prepare_handoff(app.config):

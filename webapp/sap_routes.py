@@ -143,7 +143,7 @@ def backup_before_takeover(db):
     from .services.operations import create_system_backup
     config=current_app.config
     create_system_backup(db,database_path=Path(config['DATABASE']),storage_root=Path(config['STORAGE_ROOT']),
-        dossier_root=Path(config['DOSSIER_HANDOFF_ROOT']),backup_root=Path(config['BACKUP_ROOT']))
+        dossier_root=Path(config['DOSSIER_HANDOFF_ROOT']),backup_root=Path(config['BACKUP_ROOT']),keep=config['BACKUP_KEEP'])
 
 
 def take_over(batch_id,*,confirmed=False):

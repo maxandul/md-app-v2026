@@ -19,6 +19,7 @@
 {% call important() %}Die Sicherung enthält Personendaten: Bewahre sie so geschützt auf wie die App selbst. Word-Vorlagen und Einrichtung sind nicht enthalten und müssen zusätzlich gesichert werden.{% endcall %}
 {% if backups %}<form action="{{ url_for('main.create_backup') }}" method="post" data-busy="off"><button class="button button--primary" type="submit">Sicherung erstellen und herunterladen</button></form>{% endif %}
 {% if backups %}<h3>Vorhandene Sicherungen · {{ backups|length }}</h3>
+<p class="detail-text">Die App behält die neusten {{ backup_keep }} Sicherungen und löscht ältere, sobald eine neue entsteht. Was länger bleiben soll, lädst du herunter und legst es geschützt ab.</p>
 {% macro backup_rows(rows) %}<ul class="record-list">{% for backup in rows %}<li><div class="record-list__main">{{ backup.modified_at|zeitpunkt }} <span class="detail-text">· {{ (backup.size / 1024 / 1024)|round(1) }} MB · {{ backup.filename }}</span></div>
 <div class="record-list__links"><form action="{{ url_for('main.download_backup', filename=backup.filename) }}" method="post" data-busy="off"><button class="button button--quiet" type="submit">Herunterladen</button></form></div></li>{% endfor %}</ul>{% endmacro %}
 {{ backup_rows(backups[:3]) }}

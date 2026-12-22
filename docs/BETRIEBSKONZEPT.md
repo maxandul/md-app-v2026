@@ -65,6 +65,13 @@ Kopie soll auf einem getrennten, genehmigten und verschlüsselten Medium liegen.
 Der Download im Browser gilt erst nach kontrollierter Ablage auf diesem Medium als
 erfolgreiche Datensicherung.
 
+Die App erstellt zusätzlich von selbst eine Sicherung vor jedem Sammelschritt (Übernahme
+von Rückläufen, Übernahme einer Stammdaten-Datei, Entscheide im Abgleich, Wiederherstellung).
+Im Ordner der Sicherungen bleiben die neusten 30; ältere löscht die App, sobald eine neue
+entsteht (`MD_BACKUP_KEEP`, mindestens 3). Diese Sicherungen liegen auf demselben Gerät
+wie die App: Sie erlauben, einen Sammelschritt rückgängig zu machen, und ersetzen die Kopie
+auf dem getrennten Medium nicht.
+
 ## 5. Restore und Wiederanlauf
 
 Ein Restore darf nur durch die HR-Systemadministration und möglichst im

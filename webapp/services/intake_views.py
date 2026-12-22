@@ -61,6 +61,9 @@ def read_hint(stamp: str, *, automatic: bool, today=None) -> str:
     return prefix + 'gelesen ' + (time if time and day == datum(today or date.today()) else day)
 
 
+READ_FAILED_HINT = 'Lesen fehlgeschlagen'
+
+
 def tabs(db, counts_value: dict, schedule: dict, today=None) -> list:
     """(key, label, hint) of the three tabs. A number stands only for what HR does in the app."""
     def plural(number, one, many):
@@ -79,8 +82,13 @@ def tabs(db, counts_value: dict, schedule: dict, today=None) -> list:
         returns_hint = 'nichts offen'
     if counts_value['mail']:
         mail = plural(counts_value['mail'], 'Anliegen offen', 'Anliegen offen')
+    elif schedule.get('read_failed'):
+        mail = ''
     else:
         mail = read_hint(last_read(db, schedule), automatic=bool(schedule.get('enabled')), today=today)
+    if schedule.get('read_failed'):
+        # Seen from every tab; the block «Postfach» says what to do.
+        mail = ' · '.join(filter(None, (mail, READ_FAILED_HINT)))
     return [('documents', 'Dokumente prüfen', documents), ('returns', 'Nachweise & Ablage', returns_hint),
             ('mail', 'Postfach', mail)]
 

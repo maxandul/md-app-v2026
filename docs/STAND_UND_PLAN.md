@@ -273,9 +273,10 @@ Durchlauf jetzt eintreffen.
       MD-Dokument», «Als Dublette erledigen») sowie «Original öffnen» und «Alle Angaben».
       Eine Wahl wird nur vorgemerkt («geklärt», Migration 017,
       `webapp/services/return_clarifications.py`) und mit denselben Regeln neu
-      ausgewertet; übernommen wird gesammelt mit «N geklärte übernehmen» (eigener Lauf,
+      ausgewertet; übernommen wird mit «N geklärte übernehmen» (eigener Lauf,
       eine Datensicherung, Herkunft «von Hand», Benutzer der Klärung, Begründung «In der
-      Prüfliste geklärt: …»). Die Automatik übernimmt Geklärte nie von selbst. Eine
+      Prüfliste geklärt: …»), seit Paket 2 nach einer Bedenkzeit von selbst. Die Automatik
+      der Stufen übernimmt Geklärte nie ohne Antwort von HR. Eine
       Klärung zu einer anderen Datei oder älteren Regelfassung gilt nicht mehr.
 - [x] **Neu auswerten nach Stammdaten-Import:** Nach einem abgeschlossenen
       Stammdaten-Import werden offene Eingänge aus der gespeicherten Analyse neu
@@ -596,6 +597,8 @@ verschiedene Personen, ist die Person nicht eindeutig.
       aufnehmen». Aufnehmen legt die Gespräche an wie das Folgen eines unberührten Durchlaufs
       (`cycle_follow.take_up`); danach sind ihre Unterlagen auf «Versand» bereit. «Nicht aufnehmen» gilt
       je Person und Anstellung und bleibt gemerkt, auch nach dem nächsten Upload (`hr_cycle_additions`).
+      Seit Paket 2 nimmt die App die Vorgeschlagenen nach geschriebenen Stammdaten selbst auf; die Knöpfe
+      bleiben für das, was sie nicht aufnehmen konnte.
       Nicht vorgeschlagen werden Personen, über die HR im Abgleich nach der Eröffnung entschieden hat, und
       Personen mit offenem Entscheid im Abgleich. Ein unberührter Durchlauf folgt weiter von selbst.
 - [x] Erinnert wird nur, was versendet wurde (`part_delivery.delivered`): ein überfälliger Teil kommt
@@ -775,10 +778,38 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
   - Bekannte Grenzen: Die Seite «Durchlauf abschliessen» zählt weiter alles Unfertige, auch
     Nachgefordertes («Ungeprüfte PDFs») und fehlende Scans («Offene Ablagen»). Die Akte fragt neu die
     Versandplanung ab (gemessen bei 1'000 Personen und 2'000 Unterlagen: rund 0,15 Sekunden).
-- [ ] Paket 2 «Weniger Handgriffe» (Verhalten ändert, Entscheid des Auftraggebers offen): Zuordnen
-  mit einem Klick statt drei; Austritt in einem Entscheid; Führungskraft über ein Suchfeld wählen;
-  eindeutige neue Personen automatisch in den laufenden Durchlauf; «Neu auswerten» aus der
-  Hauptansicht; Postfach-Automatik als Vorgabe.
+- [x] Paket 2 «Weniger Handgriffe» (Verhalten geändert, Entscheid des Auftraggebers liegt vor):
+  - Zuordnen mit einem Klick: Klärt eine Antwort in der Prüfliste den Eingang («Ja, ist …», Beurteilung,
+    Gesprächsteil), steht bei der Liste «Geklärt: Rückblick 2026 von …» mit einer Bedenkzeit von
+    8 Sekunden, «Jetzt übernehmen» und «Zurücknehmen». Danach übernimmt die Seite selbst
+    (`takeover_timer.js`); jede andere Bedienung der Seite hält den Zähler an. Die Zwischenseite
+    «Ja, geklärte übernehmen» entfällt; der Knopf «N geklärte übernehmen» übernimmt direkt. Eine
+    Übernahme lässt sich weiterhin nicht zurücknehmen, deshalb die Bedenkzeit.
+  - Datensicherung bei vielen kleinen Übernahmen: Ein Lauf geklärter Rückläufe teilt die Sicherung
+    des vorherigen Laufs, wenn deren Datei höchstens 15 Minuten alt ist (`return_runs.BACKUP_REUSE`).
+    Ein Lauf der eindeutigen Rückläufe erstellt immer eine eigene.
+  - Austritt in einem Entscheid: In «Fehlen in der Datei» steht je Person, was offen ist, und der
+    Entscheid «Ausgetreten – offene Unterlagen bleiben» (Vorschlag) oder «… entfallen» in derselben
+    Auswahl; der Nachfolge-Entscheid «Austritt» entfällt. «Entfallen» geht je Teil über den Entscheid
+    der Teilseite (`case_requirements`), für alle Teile oder für keinen. Dasselbe für Austritte, die
+    mit der Datei kommen.
+  - Führungskraft über ein Suchfeld: «Zuständige Führungskraft ändern» hat ein Feld (Name oder
+    Personalnummer). Ein Treffer führt direkt zur Vorschau, mehrere zu einer kurzen Liste. Die Vorschau
+    nennt die Änderung in einem Satz und die Folge für den Versand; das Häkchen entfällt (signierte
+    Vorschau, Revision und Fingerabdruck bleiben). Zeitraum, Begründung und OE stehen unter «Mehr».
+  - Neue Personen: Nach geschriebenen Stammdaten nimmt der laufende Durchlauf die Personen, die er
+    vorschlägt (`cycle_additions.proposal`), selbst auf (`take_up_by_app`, Migration 024). Die Meldung
+    nennt die Zahl; unter «Durchlauf» steht die Liste «Von der App aufgenommen» mit «Doch nicht
+    aufnehmen», solange am Gespräch nichts geschehen ist. Versandt wird weiterhin erst durch HR.
+  - «Neu auswerten» steht eingeklappt unter «Weitere Aktionen». Die App wertet offene Eingänge selbst
+    neu aus: nach dem Stammdaten-Abgleich und neu auch nach einer geänderten Zuständigkeit, einem
+    Entscheid «entfällt» und einem zusätzlichen Gespräch (`return_decisions.after_change_in_app`).
+  - Postfach-Automatik: in neuen Datenbanken eingeschaltet; Migration 023 schaltet eine bestehende
+    einmalig ein, ausser der Schalter wurde schon von Hand bedient. Im Übungsmodus bleibt sie aus.
+    Ein fehlgeschlagenes Lesen steht am Reiter «Postfach» und als Zeile auf «Heute».
+  - Bekannte Grenzen: Die Datensicherungen werden nie gelöscht (keine Aufbewahrungsregel). Der Zähler
+    läuft auch, wenn das Fenster im Hintergrund liegt. Die Automatik liest nur, wenn App und Outlook
+    auf dem Server-PC laufen.
 - [ ] Paket 3 «Fachliche Regeln» (Entscheid des Auftraggebers offen): eigene Frist beim Nachversand
   nach abgelaufener Frist; ob ein Outlook-Entwurf als Erinnerung zählt; ob ein unplausibles
   Gesprächsdatum in der SAP-Datei anhalten soll, statt ersetzt zu werden.

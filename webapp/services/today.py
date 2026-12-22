@@ -110,6 +110,22 @@ def reminder_counts(db, cycles, today=None) -> dict:
             for cycle_id in cycles if cycle_id in overdue}
 
 
+def mailbox_line(db) -> dict:
+    """The mailbox was not read (``mail_schedule.read_failed``): no intake arrives by itself until HR acts.
+
+    One line without a number. It counts as nothing when the last reading went through.
+    """
+    from .mail_schedule import schedule_state
+    try:
+        failed = schedule_state(db)['read_failed']
+    except Exception:
+        failed = False
+    item = line('mailbox_unread', int(failed), 'Starte Outlook und wähle «Postfach jetzt lesen»',
+                'main.returns_overview', prefix='Postfach nicht gelesen:', tab='mail', _anchor='postfach-stand')
+    item['count_text'] = ''
+    return item
+
+
 def intake_lines(db, intakes) -> dict:
     """Lines of the PDF intakes: exceptions, asked for again, ready for the batch button."""
     from . import return_decisions as decisions
@@ -172,7 +188,7 @@ def overview(db, *, template_paths=None, today=None) -> dict:
 
     dispatch = dispatch_lines(db, facts['dispatch'],
                               task('Versand', 'open') - hr_views.dispatch_task_count(facts['dispatch']))
-    decide = list(intakes['decide'])
+    decide = [mailbox_line(db), *intakes['decide']]
     for kind, texts in DECIDE_KINDS:
         if kind == MASTER_DATA:
             decide += master_data_lines(facts['master_data'])

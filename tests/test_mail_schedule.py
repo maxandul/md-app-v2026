@@ -33,8 +33,10 @@ class MailScheduleTest(unittest.TestCase):
     @patch('webapp.services.mail_schedule.scan_outlook_inbox', return_value={'errors': []})
     def test_opt_in_persistent_slot_and_manual_scan(self, scan):
         now = datetime(2026,10,15,7,30)
+        # On by default since migration 023 / schema.sql; switched off, the schedule does not read.
+        db=get_db();db.execute('UPDATE mail_scan_schedule SET enabled=0');db.commit()
         self.assertIsNone(run_scan(self.app, automatic=True, now=now))
-        db=get_db();db.execute('UPDATE mail_scan_schedule SET enabled=1');db.commit()
+        db.execute('UPDATE mail_scan_schedule SET enabled=1');db.commit()
         run_scan(self.app,automatic=True,now=now)
         run_scan(self.app,automatic=True,now=now)
         self.assertEqual(scan.call_count,1)

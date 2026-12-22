@@ -4,8 +4,9 @@ HR does not check a whole return; she gives the one fact the rules could not
 read: the rating read on the original, the person, the conversation part,
 the employment, the document type or whether the conversation took place.
 A choice is only noted («geklärt»); nothing is taken over here. A clarified
-intake is taken over with «geklärte übernehmen»
-(``return_decisions.apply_all_accepted(selection='clarified')``) as a
+intake is taken over by a run of the clarified ones (sent by the intake
+page a few seconds after the answer, or with its main button;
+``return_decisions.apply_all_accepted(selection='clarified')``) as a
 takeover of the HR person who gave the facts.
 
 * ``options_for``        what the line of an intake asks, from its current
@@ -239,7 +240,7 @@ def _person_label(db, number: str) -> str:
     return f'{name} · Personalnummer {number}' if name else f'Personalnummer {number}'
 
 
-def _person_name(db, number: str) -> str:
+def person_name(db, number: str) -> str:
     row = db.execute('SELECT first_name,last_name FROM persons WHERE person_number=?', (number,)).fetchone()
     return f"{row['first_name']} {row['last_name']}".strip() if row else ''
 
@@ -276,7 +277,7 @@ def _rule_data(db, item, entry) -> tuple[dict, dict]:
 
 
 def _part_label(db, part: dict) -> str:
-    manager = _person_name(db, part['manager_pn']) or 'Führungskraft offen'
+    manager = person_name(db, part['manager_pn']) or 'Führungskraft offen'
     year = str(part.get('period_end') or '')[:4]
     return f"{year} · Führungskraft {manager} · Anstellung {part['employment_assignment']}"
 
@@ -332,13 +333,13 @@ def options_for(db, entry, *, item=None) -> dict:
         if not number:
             return _none(kind='person', question='Von wem ist das Dokument?', field='person_number', search=True,
                          search_open=True, note=NEW_PERSON_TEXT)
-        name = _person_name(db, number)
+        name = person_name(db, number)
         return _none(kind='person_confirm', question=f'Ist das Dokument von {name} (Personalnummer {number})?',
                      field='person_number', group_label='Person bestätigen', search=True, note=NEW_PERSON_TEXT,
                      choices=[{'value': number, 'label': f'Ja, ist {name}'}])
     if reason == 'pn_filename_only':
         number = str(parsed.get('data', {}).get('pn') or '')
-        name = _person_name(db, number)
+        name = person_name(db, number)
         if not name:
             return _none(kind='person', question='Von wem ist das Dokument?', field='person_number', search=True,
                          search_open=True)
@@ -408,7 +409,7 @@ def describe(db, clarification: dict) -> list[str]:
     if clarification.get('document_type'):
         texts.append('Dokumentart: ' + dict(DOCUMENT_CHOICES).get(clarification['document_type'], ''))
     if clarification.get('person_number'):
-        texts.append('Person: ' + (_person_name(db, clarification['person_number'])
+        texts.append('Person: ' + (person_name(db, clarification['person_number'])
                                    or 'Personalnummer ' + clarification['person_number']))
     if clarification.get('assignment'):
         texts.append('Anstellung ' + clarification['assignment'])

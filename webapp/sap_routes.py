@@ -7,9 +7,11 @@ import uuid
 from zipfile import BadZipFile
 from urllib.parse import urlsplit
 from flask import Blueprint,abort,current_app,flash,redirect,render_template,request,send_file,session,url_for
+from markupsafe import Markup
 from .db import get_db
 from .goal_routes import protect,actor
 from .services import sap_staging as service, planning_views, sap_history, sap_views, sap_overview, sap_actions
+from .services.cycle_additions import added_sentence
 
 logger=logging.getLogger(__name__)
 bp=Blueprint('sap_work',__name__,url_prefix='/stammdaten/abgleich')
@@ -94,8 +96,22 @@ def decide_group(group):
     except ValueError as exc:
         flash(str(exc),'error');return redirect(back)
     if result.wrote:refresh_return_rules()
-    flash(sap_actions.message(result),'info' if result.stale or result.blocked else 'success')
+    flash(with_added(sap_actions.message(result),result.added),'info' if result.stale or result.blocked else 'success')
     return redirect(back)
+
+
+def added_links(cycle_id):
+    """Links after people were taken up by the app: their list on the cycle page and the dispatch."""
+    return Markup(' <a href="{}">Liste ansehen</a> · <a href="{}">Zum Versand</a>').format(
+        url_for('hr.cycle_plan',cycle_id=cycle_id,_anchor='von-der-app'),url_for('dispatch_stages.index',cycle_id=cycle_id))
+
+
+def with_added(message,added):
+    """The message, followed by what the app took up into the running cycle, with links."""
+    result=Markup.escape(message)
+    for item in added or ():
+        result+=Markup(' ')+added_sentence(item['people'])+added_links(item['cycle_id'])
+    return result
 
 
 @bp.post('/upload')
@@ -149,11 +165,11 @@ def take_over(batch_id,*,confirmed=False):
     if result.outcome=='applied':
         refresh_return_rules()
     # The page shows the numbers once, in the result of the file; the message only names the outcome.
-    message={'applied':'Datei übernommen. Vorher wurde eine Sicherung erstellt.' if result.follow else
+    message={'applied':'Datei übernommen. Vorher wurde eine Sicherung erstellt.' if result.follow or result.added else
                         'Datei übernommen. Vorher wurde eine Sicherung erstellt; bestehende Gespräche bleiben unverändert.',
              'stopped':'Noch nichts übernommen: Diese Datei braucht zuerst eine Bestätigung.'}.get(result.outcome,
              'Keine neuen oder geänderten Angaben; es wurde nichts übernommen.')
-    flash(message,'error' if result.outcome=='stopped' else 'success')
+    flash(with_added(message,result.added),'error' if result.outcome=='stopped' else 'success')
     return result
 
 

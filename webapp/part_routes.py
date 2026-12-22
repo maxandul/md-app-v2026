@@ -9,7 +9,7 @@ from flask import Blueprint,abort,current_app,flash,redirect,render_template,req
 from markupsafe import Markup
 from .db import get_db
 from .goal_routes import protect,actor
-from .services import part_responsibilities as parts,part_queries,reminders,part_actions,part_changes,part_change_links,part_standing
+from .services import part_responsibilities as parts,part_queries,reminders,part_actions,part_changes,part_change_links,part_standing,return_decisions
 
 bp=Blueprint('parts',__name__,url_prefix='/arbeit/dialogteile')
 bp.before_request(protect)
@@ -153,12 +153,13 @@ def detail(case_id,kind):
     part=current['part']
     session.setdefault('part_change_owner',secrets.token_urlsafe(32))
     values={k:part[k] for k in ('manager_pn','form_org_source','period_start','period_end')};values['reason']=''
+    search=None
     def show_preview(proposal,revision):
         preview=part_changes.plan(db,case_id,kind=kind,expected_revision=revision,**proposal)
         token=change_signer().dumps({'owner':session['part_change_owner'],'case_id':case_id,'kind':kind,
             'revision':part['responsibility_revision'],'proposal':proposal,'fingerprint':preview['fingerprint'],'nonce':secrets.token_urlsafe(24)})
         part_change_links.enrich(db,preview,url_for('parts.detail',case_id=case_id,kind=kind,back=back_link()))
-        return render('parts/change_preview.html',plan=preview,token=token)
+        return render('parts/change_preview.html',plan=preview,token=token,followup=part_changes.followup(db,preview))
     if request.method=='POST':
         action=request.form.get('action','preview')
         try:
@@ -168,13 +169,23 @@ def detail(case_id,kind):
                 if action=='refresh':
                     flash('Aktuellen Stand neu eingelesen. Bitte diese Vorschau erneut prüfen.','info')
                     return show_preview(values,part['responsibility_revision'])
-                if action=='edit':flash('Deine Eingaben stehen unter «Zuständigkeit oder Zeitraum ändern» wieder zur Bearbeitung bereit. Gespeichert ist noch nichts.','info')
+                if action=='edit':flash('Deine Eingaben stehen unter «Weitere Aktionen» wieder zur Bearbeitung bereit. Gespeichert ist noch nichts.','info')
                 if action=='apply':
-                    if request.form.get('checked')!='yes':raise ValueError('Bitte den konkret beschriebenen Ersatz dieser Teilzuständigkeit prüfen und bestätigen.')
+                    # The signed proof and the fingerprint of the shown preview are the confirmation; no tick box.
                     event_id=parts.assign(db,case_id,kind=kind,expected_revision=proof['revision'],user_id=actor(),
                         expected_change_context=proof['fingerprint'],change_request=hashlib.sha256(request.form['change_token'].encode()).hexdigest(),**values)
+                    return_decisions.after_change_in_app(db)
                     flash(saved_message(db,case_id,kind),'success')
                     return redirect(url_for('parts.detail',case_id=case_id,kind=kind,back=back_link(),changed=event_id))
+            elif action=='search':
+                # The fields under «Mehr» keep what was entered; the manager is chosen from the hits.
+                values={**{k:request.form.get(k) or v for k,v in values.items()},'manager_pn':part['manager_pn']}
+                revision=request.form.get('revision',type=int)
+                try:search=part_changes.manager_search(db,request.form.get('manager_query',''),part['manager_pn'])
+                except ValueError as exc:search={'query':'','error':str(exc)}
+                if len(search.get('rows',()))==1 and not search['more']:
+                    return show_preview({**values,'manager_pn':search['rows'][0]['pn']},revision)
+                search['revision']=revision
             elif action=='preview':
                 values={k:request.form.get(k,'') for k in values}
                 return show_preview(values,request.form.get('revision',type=int))
@@ -182,8 +193,8 @@ def detail(case_id,kind):
         except (BadSignature,KeyError,TypeError,ValueError) as exc:flash(str(exc) or 'Vorschau abgelaufen. Bitte neu prüfen.','error')
         current=part_changes.context(db,case_id,kind);part=current['part']
     history=part_changes.history(db,case_id,kind)
-    selected=db.execute('SELECT first_name,last_name,org_unit FROM employees WHERE pn=?',(values['manager_pn'],)).fetchone()
-    manager_label=(selected['first_name']+' '+selected['last_name']+' · '+selected['org_unit']) if selected else 'Auswahl erneut prüfen'
+    chosen=db.execute("SELECT first_name||' '||last_name FROM employees WHERE pn=?",(values['manager_pn'],)).fetchone() \
+        if values['manager_pn']!=part['manager_pn'] else None
     changed_event=next((r for r in history if r['id']==request.args.get('changed',type=int)),None)
     pending=[r for r in current['effects']['reminders'] if r['status'] in ('prepared','draft_created','failed') and not r['resolution']]
     from .services.word_returns import decorate
@@ -195,7 +206,7 @@ def detail(case_id,kind):
     requirement=case_requirements.override(db,part['obligation_id'])
     probation_option=db.execute('SELECT case_id,decision FROM hr_probation_outlook_options WHERE case_id=?',(case_id,)).fetchone() if case_requirements.available(db) else None
     from .services import part_documents
-    return render('parts/detail.html',today=date.today().isoformat(),dispatch=part_standing.dispatch_state(db,part),documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,manager_label=manager_label,
+    return render('parts/detail.html',today=date.today().isoformat(),dispatch=part_standing.dispatch_state(db,part),documents=part_documents.documents(db,case_id,kind),declined=part_documents.declined(db,case_id,kind),requirement=requirement,early_exit=case_requirements.early_exit(part),probation_option=probation_option,part=part,context=current,values=values,search=search,chosen_manager=chosen[0] if chosen else '',
         history=history,pending_reminders=pending,changed_event=changed_event,
         additions=[json.loads(r[0]) for r in db.execute("SELECT details_json FROM hr_goal_events WHERE action='additional_conversation_created' AND case_id=? ORDER BY id DESC",(case_id,))])
 
@@ -248,6 +259,7 @@ def additional(case_id):
                     if request.form.get('checked')!='yes':raise ValueError('Bitte den neuen Auftrag und die Entscheidung zum bisherigen Auftrag prüfen.')
                     new_id=additions.apply(db,case_id,values,expected=proof['fingerprint'],
                         request_key=hashlib.sha256(request.form['change_token'].encode()).hexdigest(),user_id=actor())
+                    return_decisions.after_change_in_app(db)
                     flash('Gespräch angelegt. Es wurde nichts versandt; die Unterlagen erstellst du in der Akte.','success')
                     return redirect(url_for('parts.additional_result',case_id=case_id,new_case_id=new_id,back=back_link()))
             elif action=='preview':

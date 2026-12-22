@@ -81,9 +81,11 @@ class SapSnapshotReviewTest(unittest.TestCase):
         self.assertEqual([e['exit_date'] for e in after['employments']],[e['exit_date'] for e in before['employments']])
         for t in tables:self.assertEqual(preserved[t],[tuple(r) for r in self.db.execute('SELECT * FROM '+t)])
         self.assertEqual(sap.snapshot(self.db,'111115'),other)
-        self.assertEqual(self.row(batch)['followup_status'],'open')
+        # The open parts stay; the exit and its open parts were decided in this one step (no second row).
+        self.assertEqual(self.row(batch)['followup_status'],'none')
         record=self.db.execute("SELECT details_json FROM hr_sap_decisions WHERE change_id=? AND action='missing_left'",(self.row(batch)['id'],)).fetchone()[0]
         self.assertFalse(json.loads(record)['exit_date_inferred'])
+        self.assertEqual(json.loads(record)['settled'],['exit_or_inactive'])
         from webapp.db import init_db
         init_db(self.db)
         self.assertEqual(sap.snapshot(self.db,'111113')['active'],0)

@@ -11,7 +11,11 @@ from .outlook_lock import package_lock
 
 
 def schedule_state(connection):
-    return dict(connection.execute('SELECT * FROM mail_scan_schedule WHERE id=1').fetchone())
+    """The row of the schedule, with ``read_failed``: the last reading stopped as a whole (Outlook, mailbox)."""
+    state = dict(connection.execute('SELECT * FROM mail_scan_schedule WHERE id=1').fetchone())
+    # A reading that finished stores its result; errors of single mails then stand beside it.
+    state['read_failed'] = bool(state['last_error'] and state['last_finished'] and not state['last_result'])
+    return state
 
 
 def due_slot(now):

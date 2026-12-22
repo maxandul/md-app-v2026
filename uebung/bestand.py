@@ -300,11 +300,15 @@ def build(app, outlook, directory: Path, today: date) -> dict:
         db = get_db()
         outlook.phase = 'bestand'
         return_decisions.set_mode(db, 'apply')
+        # Die Übung liest das Postfach nur mit «Postfach jetzt lesen», nie im Hintergrund.
+        db.execute('UPDATE mail_scan_schedule SET enabled=0 WHERE id=1')
+        db.commit()
         first = _take_over(db, sources / 'Personaldaten_Stand_1.xlsx', first_export(today))
         cycle_id = create_cycle(db, review_year=year, sap_import_id=first.import_id,
                                 review_due_date=review_due, outlook_due_date=outlook_due)
         _send_everything_ready(app, db, cycle_id)
-        # Ein Eintritt nach dem Hauptversand: aufgenommen, seine Unterlagen sind für den Nachversand bereit.
+        # Ein Eintritt nach dem Hauptversand: die App nimmt ihn mit der Übernahme auf, seine Unterlagen
+        # sind für den Nachversand bereit. Was die App nicht aufnehmen konnte, nimmt HR hier auf.
         _take_over(db, sources / 'Personaldaten_Stand_2.xlsx', second_export(today))
         keys = {candidate.key
                 for candidate in cycle_additions.proposal(db, cycle_id)}

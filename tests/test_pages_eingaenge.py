@@ -49,7 +49,7 @@ class AllFactsPageTest(ClarifyFixture, unittest.TestCase):
             self.assertIn(text, rare)
         # The answer given here is taken like in the list.
         response = self.post(f'/ruecklaeufe/regeln/klaeren/{item}', field='person_number', value='111117')
-        self.assertIn('Vorgemerkt.', response.get_data(as_text=True))
+        self.assertIn('Geklärt: Rückblick', response.get_data(as_text=True))
         self.assertEqual(self.group_of(item), 'clarified')
 
     def test_intake_to_request_leads_to_the_batch_and_waits_after_it(self):
@@ -83,12 +83,13 @@ class IntakeTabsTest(PageFixture, unittest.TestCase):
     def test_mailbox_block_shows_state_one_main_button_and_no_scan_word(self):
         html = self.page('/ruecklaeufe?tab=mail')
         block = between(html, 'id="postfach-stand"', '</section>')
-        self.assertIn('Automatik aus', block)
+        # On by default (migration 023); see test_weniger_eingaenge for the state «aus».
+        self.assertIn('Automatik ein', block)
         self.assertIn('Zuletzt gelesen', block)
         self.assertIn('Noch nie', block)
         self.assertEqual(block.count('button--primary'), 1)
         self.assertIn('Postfach jetzt lesen', block)
-        self.assertIn('Automatik einschalten', block)
+        self.assertIn('Automatik ausschalten', block)
         self.assertIn('Mehr dazu', block)
         for word in ('Scanlauf', 'Scanstart', 'dieses Scans', 'Postfachprüfung ist'):
             self.assertNotIn(word, html)
@@ -113,8 +114,10 @@ class IntakeTabsTest(PageFixture, unittest.TestCase):
         result = between(html, 'id="ergebnis"', '</section>')
         self.assertEqual(result.count('button--primary'), 1)
         self.assertIn('Den eindeutigen Rücklauf übernehmen', result)
-        self.assertIn('Neu auswerten', result)
+        # «Neu auswerten» is folded below the list (Paket 2, 2.5).
+        self.assertNotIn('Neu auswerten', result)
         self.assertIn('button button--quiet', result)
+        self.assertIn('Neu auswerten', between(html, 'id="weitere-aktionen"', '</details></div></details>'))
         # Upload folded below the list, search after it.
         self.assertLess(html.index('id="ausnahmen"'), html.index('id="upload"'))
         self.assertIn('<details class="fold" id="upload">', html)

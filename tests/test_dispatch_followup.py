@@ -3,10 +3,12 @@
 Invented data only (synthetic SAP sample, generated Word templates). Outlook is
 replaced by a stand-in; no COM is used and no mail leaves the test.
 """
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import time
 import unittest
+from unittest.mock import patch
 import uuid
 
 from flask import url_for
@@ -28,11 +30,24 @@ def lines(db):
     return {item['key']: item for block in today.overview(db)['blocks'] for item in block['lines']}
 
 
+@contextmanager
+def proposed_only():
+    """Master data written as before the app took up clear new people by itself (``take_up_by_app``):
+    they stay proposed on the cycle page, as people proposed before that change."""
+    with patch('webapp.services.cycle_additions.take_up_by_app', return_value=[]):
+        yield
+
+
 class AdditionFixture(FollowFixture):
-    """The SAP sample with a cycle; new people come with a later upload."""
+    """The SAP sample with a cycle; new people come with a later upload.
+
+    ``newcomers`` leaves them proposed (``proposed_only``): these tests cover the proposal
+    and its buttons; the take-up by the app is covered in ``tests/test_weniger_stammdaten.py``.
+    """
 
     def newcomers(self, *pns, manager=MANAGERS[1]):
-        self.upload(stock_rows() + [sap_row(pn, manager) for pn in pns])
+        with proposed_only():
+            self.upload(stock_rows() + [sap_row(pn, manager) for pn in pns])
 
     def proposed(self):
         return sorted((item.person_number, item.assignment) for item in additions.proposal(self.db, self.cycle_id))
@@ -106,7 +121,8 @@ class AdditionTest(AdditionFixture, unittest.TestCase):
         # No day of the employment lies in the review year (2025): a review could never be created.
         self.with_cycle()
         late = sap_row(NEW[0], MANAGERS[1], Eintritt='2026-01-05', **{'Ende Probezeit': '2026-04-05'})
-        self.upload(stock_rows() + [late])
+        with proposed_only():
+            self.upload(stock_rows() + [late])
         self.decide('add', NEW[0])
         cases = self.active_cases(NEW[0])
         self.assertEqual([(c['manager_pn'], c['suggested_scope']) for c in cases], [(MANAGERS[1], 'outlook_only')])
@@ -368,7 +384,8 @@ class DispatchVolumeTest(AdditionFixture, unittest.TestCase):
         self.dispatch(self.cycle_id)
         path = self.root / 'volume-2.xlsx'
         path.write_bytes(workbook(rows + [sap_row(str(740000 + index), managers[index]) for index in range(50)]))
-        sap.apply_clear(self.db, sap.stage(self.db, path, original_filename=path.name))
+        with proposed_only():
+            sap.apply_clear(self.db, sap.stage(self.db, path, original_filename=path.name))
         started = time.perf_counter()
         shown = lines(self.db)
         seconds = time.perf_counter() - started

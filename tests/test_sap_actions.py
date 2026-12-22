@@ -77,14 +77,17 @@ class SapActionsTest(SapGroupsFixture, unittest.TestCase):
         self.post('missing', self.groups()['missing']['rows'])
         employee = self.change(EMPLOYEES[3])
         manager = self.change(MANAGERS[1])
-        self.assertEqual((employee['followup_status'], manager['followup_status']), ('open', 'open'))
-        self.assertEqual(self.decisions(employee['id'], 'missing_left')[0]['reasons'], ['exit_or_inactive'])
+        # The exit of the employee was decided with her open parts in the same row («offene Unterlagen
+        # bleiben»): its follow-up is settled with the decision. The manager's open parts as manager stay.
+        self.assertEqual((employee['followup_status'], manager['followup_status']), ('none', 'open'))
+        decided = self.decisions(employee['id'], 'missing_left')[0]
+        self.assertEqual((decided['reasons'], decided['settled']), ([], ['exit_or_inactive']))
         self.assertIn('manager_leaves', self.decisions(manager['id'], 'missing_left')[0]['reasons'])
-        # Dialogs stay as they are; the people now wait under «weitere Änderungen».
+        # Dialogs stay as they are; the manager now waits under «weitere Änderungen».
         self.assertEqual(cases, [tuple(r) for r in self.db.execute('SELECT * FROM dialog_cases ORDER BY id')])
         group = self.groups()['other_changes']
         texts = {r['person_number']: r['text'] for r in group['rows']}
-        self.assertTrue(texts[EMPLOYEES[3]].startswith('Fehlte in der Datei; als ausgetreten vermerkt'))
+        self.assertNotIn(EMPLOYEES[3], texts)
         self.assertIn('ist Führungskraft mit offenen Unterlagen', texts[MANAGERS[1]])
 
     def test_missing_stay_retains_and_keeps_active(self):

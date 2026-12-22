@@ -98,22 +98,43 @@
 </section>
 {% endif %}
 
-{# Rare interventions, folded. Opened when the change form came back with a message. #}
+{# Rare interventions, folded. Opened when the change form came back with a message or with hits. #}
 {% set change_open = request.method=='POST' %}
+{% set manager_open = change_open and (search or chosen_manager) %}
 {% call fold('Weitere Aktionen','weitere-aktionen','Zuständigkeit ändern, Teil entfallen lassen, zusätzliches Gespräch, Probezeit', open=change_open) %}
   {% if changeable %}
-  {% call action('Zuständigkeit oder Zeitraum ändern','Andere Führungskraft, anderer Zeitraum oder andere OE für diesen ' ~ ('Ausblick' if part.kind=='outlook' else 'Rückblick') ~ '.','aendern', open=change_open) %}
+  {% set part_word = 'Ausblick' if part.kind=='outlook' else 'Rückblick' %}
+  {% call action('Zuständige Führungskraft ändern','Eine andere Führungskraft übernimmt diesen ' ~ part_word ~ '.','aendern', open=manager_open) %}
     <p>{{ 'Der Rückblick bleibt unberührt.' if part.kind=='outlook' else 'Der Ausblick bleibt unberührt.' }} Vor dem Speichern siehst du die Wirkung.</p>
     {% if impact.evidence %}{% call important() %}Für diesen Teil liegt schon ein Dokument oder Eingang vor. Die Vorschau zeigt, ob die Änderung trotzdem möglich ist.{% endcall %}{% endif %}
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="revision" value="{{ part.responsibility_revision }}"><input type="hidden" name="form_org_source" value="{{ values.form_org_source }}">
+    <div class="form-grid"><div><label for="manager-query">Neue Führungskraft {{ mark() }}</label>
+    <input id="manager-query" type="search" name="manager_query" value="{{ search.query if search else chosen_manager }}" placeholder="Name oder Personalnummer" required{% if search and search.error %} aria-invalid="true" aria-describedby="manager-query-error" autofocus{% elif search and not search.rows %} aria-describedby="manager-query-none" autofocus{% endif %}>
+    {% if search and search.error %}<p class="message message--error" id="manager-query-error" role="alert">{{ search.error }}</p>
+    {% elif search and search.current_only %}<p class="message" id="manager-query-none" role="status">Gefunden wurde nur {{ part.manager_name }}, die bisherige Führungskraft. Such nach der neuen Führungskraft.</p>
+    {% elif search and not search.rows %}<p class="message" id="manager-query-none" role="status">Niemand gefunden für «{{ search.query }}». Versuch es mit dem Nachnamen oder der Personalnummer.</p>{% endif %}
+    </div></div>
+    {% call more_info('Mehr: Zeitraum und Begründung') %}<p>Zeitraum und Begründung bleiben, wie sie sind. Ändere sie nur, wenn das zum Wechsel gehört.</p>
+    <div class="form-grid form-grid--three"><label>Zeitraum von {{ mark() }}<input type="date" name="period_start" value="{{ values.period_start }}" required></label><label>Zeitraum bis {{ mark() }}<input type="date" name="period_end" value="{{ values.period_end }}" required></label>
+    <label class="form-grid__wide">Begründung {{ mark(false) }}<textarea name="reason" rows="2">{{ values.reason }}</textarea></label></div>{% endcall %}
+    <button class="button button--primary" name="action" value="search">Führungskraft suchen</button></form>
+    {% if search and search.rows %}
+    <h3 id="manager-hits-title">{{ search.rows|length }} Treffer für «{{ search.query }}»</h3>
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="preview"><input type="hidden" name="revision" value="{{ search.revision if search.revision is not none else part.responsibility_revision }}">
+    {% for key in ('form_org_source','period_start','period_end','reason') %}<input type="hidden" name="{{ key }}" value="{{ values[key] }}">{% endfor %}
+    <ul class="record-list" aria-labelledby="manager-hits-title">{% for hit in search.rows %}<li><div class="record-list__main"><strong>{{ hit.name }}</strong> · PN {{ hit.pn }} · {{ hit.org_unit or 'OE fehlt' }}</div><button class="button button--quiet" name="manager_pn" value="{{ hit.pn }}"{% if loop.first %} autofocus{% endif %}>{{ hit.name }} wählen</button></li>{% endfor %}</ul></form>
+    {% if search.more %}<p class="detail-text">Es gibt mehr als {{ search.rows|length }} Treffer. Gib mehr vom Namen oder die Personalnummer ein.</p>{% endif %}
+    {% endif %}
     {% call more_info('Mehr dazu: Übertritt, Führungswechsel, Austritt') %}
       <p>Ein Führungswechsel legt nicht automatisch fest, wer den Rückblick führt. Vor dem Speichern siehst du auch allfälligen Klärungsbedarf.</p>
-      <p>Bei einem Übertritt bestätige das wirksame Datum im HR-Kontakt. Ändere nur den betroffenen Rückblick oder Ausblick: Die bisherige Führungskraft kann den Rückblick führen, die neue den Ausblick. Wähle die OE ausdrücklich. Die Vorschau führt bis zu den neuen Unterlagen. Ein SAP-Stichtag liefert kein Übertrittsdatum.</p>
+      <p>Bei einem Übertritt bestätige das wirksame Datum im HR-Kontakt. Ändere nur den betroffenen Rückblick oder Ausblick: Die bisherige Führungskraft kann den Rückblick führen, die neue den Ausblick. Die Vorschau führt bis zu den neuen Unterlagen. Ein SAP-Stichtag liefert kein Übertrittsdatum.</p>
       {% if part.exit_date %}<p>Austritt am {{ date_label(part.exit_date) }}. Prüfe Zeitraum und benötigte Teile einzeln. Einen Wegfall bestätigst du unter «Diesen Teil entfallen lassen».</p>{% endif %}
-      <p>Die gewählte OE wird beim Speichern festgehalten. Ein späterer Stammdatenimport verändert diesen gespeicherten Wert nicht.</p>
+      <p>Die OE auf dem Formular bleibt, wie sie ist. Ändern kannst du sie in der Vorschau unter «Mehr». Ein späterer Stammdatenimport verändert den gespeicherten Wert nicht.</p>
     {% endcall %}
-    <form method="post" data-goal-editor><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="revision" value="{{ part.responsibility_revision }}">
-    <div class="form-grid form-grid--three"><label>Führungskraft suchen {{ mark(false) }}<input data-lookup="manager" data-target="part-manager" data-url="{{ url_for('goal_work.lookup') }}" placeholder="Name oder OE"></label><label class="form-grid__wide">Zuständige Führungskraft {{ mark() }}<select id="part-manager" name="manager_pn" required><option value="{{ values.manager_pn }}">{{ manager_label }}</option></select></label>
-    <label>Zeitraum von {{ mark() }}<input type="date" name="period_start" value="{{ values.period_start }}" required></label><label>Zeitraum bis {{ mark() }}<input type="date" name="period_end" value="{{ values.period_end }}" required></label><label>OE übernehmen von {{ mark() }}<select name="form_org_source"><option value="employee"{% if values.form_org_source=='employee' %} selected{% endif %}>Anstellung der mitarbeitenden Person</option><option value="manager"{% if values.form_org_source=='manager' %} selected{% endif %}>Zugewiesene Führungskraft</option></select></label>
+  {% endcall %}
+  {% call action('Zeitraum oder OE ändern','Gleiche Führungskraft, anderer Zeitraum oder andere OE auf dem Formular.','zeitraum-aendern', open=change_open and not manager_open) %}
+    <form method="post" data-goal-editor><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="revision" value="{{ part.responsibility_revision }}"><input type="hidden" name="manager_pn" value="{{ part.manager_pn }}">
+    <div class="form-grid form-grid--three"><label>Zeitraum von {{ mark() }}<input type="date" name="period_start" value="{{ values.period_start }}" required></label><label>Zeitraum bis {{ mark() }}<input type="date" name="period_end" value="{{ values.period_end }}" required></label><label>OE auf dem Formular {{ mark() }}<select name="form_org_source"><option value="employee"{% if values.form_org_source=='employee' %} selected{% endif %}>Aus der Anstellung der Person</option><option value="manager"{% if values.form_org_source=='manager' %} selected{% endif %}>Von der zuständigen Führungskraft</option></select></label>
     <label class="form-grid__wide">Begründung {{ mark(false) }}<textarea name="reason" rows="2">{{ values.reason }}</textarea></label></div>
     <button class="button button--primary" name="action" value="preview">Änderung zuerst prüfen</button></form>
   {% endcall %}

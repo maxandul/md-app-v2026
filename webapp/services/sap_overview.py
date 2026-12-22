@@ -11,12 +11,17 @@ Groups, in page order:
 * ``conflict``: contradictions in the file (pending). Suggestion ``keep``.
 * ``missing``: active people missing from the file (pending). Suggestion
   ``left``; ``stay`` when the file was a partial export (``many_missing``).
+  A person with open review or outlook parts gets one decision with three
+  choices: left with the parts kept (``left``), left with the parts waived
+  (``left_waive``), or still active (``stay``). Either exit settles the
+  follow-up ``exit_or_inactive`` of that decision (``sap_actions``).
 * ``manager_change``: open follow-up with ``manager_changed``. Suggestion
   ``suggest``: the outlook goes to the new manager, the review stays with the
   previous one unless that one is no longer active. Without one clear active
   new manager there is no suggestion: the row stays open (``wait``) or HR
   closes it with ``seen`` after changing the parts on their own page.
-* ``other_changes``: open follow-up with another rule code. Suggestion ``seen``.
+* ``other_changes``: open follow-up with another rule code. Suggestion ``seen``;
+  an exit that came with the file (``exit_or_inactive``) also offers ``waive``.
 * ``earlier``: open follow-ups from before the automatic takeover (no code).
 * ``no_manager``: notice only, live from the stock.
 """
@@ -42,10 +47,12 @@ GROUPS = (CONFLICT, MISSING, MANAGER_CHANGE, OTHER_CHANGES, EARLIER, NO_MANAGER)
 KEEP = 'keep'
 WAIT = 'wait'
 LEFT = 'left'
+LEFT_WAIVE = 'left_waive'
 STAY = 'stay'
 SUGGEST = 'suggest'
 ALL_NEW = 'all_new'
 SEEN = 'seen'
+WAIVE = 'waive'
 ARCHIVE = 'archive'
 
 CHOICES = {
@@ -58,15 +65,21 @@ CHOICES = {
 }
 # A manager change without a suggestion: nothing moves here; the parts are changed on their own page.
 NO_SUGGESTION_CHOICES = (WAIT, SEEN)
+# An exit of a person with open review or outlook parts: the parts stay, or they are waived.
+EXIT_CHOICES = {MISSING: (LEFT, LEFT_WAIVE, STAY), OTHER_CHANGES: (SEEN, WAIVE, WAIT)}
 CHOICE_TEXTS = {
     CONFLICT: {KEEP: 'Bisherigen Stand behalten', WAIT: 'Offen lassen'},
     MISSING: {LEFT: 'Als ausgetreten vermerken', STAY: 'Aktiv lassen'},
     MANAGER_CHANGE: {SUGGEST: 'Wie vorgeschlagen', ALL_NEW: 'Beide an die neue Führungskraft',
                      KEEP: 'Alles bei der bisherigen lassen', WAIT: 'Offen lassen',
                      SEEN: 'Gespräche bleiben, wie sie sind'},
-    OTHER_CHANGES: {SEEN: 'Gespräche bleiben, wie sie sind', WAIT: 'Offen lassen'},
+    OTHER_CHANGES: {SEEN: 'Gespräche bleiben, wie sie sind', WAIVE: 'Offene Unterlagen entfallen lassen',
+                    WAIT: 'Offen lassen'},
     EARLIER: {ARCHIVE: 'Als geprüft ablegen'},
 }
+# The words of a missing person with open parts: the exit and what happens to the parts in one choice.
+EXIT_TEXTS = {LEFT: 'Ausgetreten – offene Unterlagen bleiben', LEFT_WAIVE: 'Ausgetreten – offene Unterlagen entfallen lassen',
+              STAY: 'Aktiv lassen'}
 TITLES = {
     CONFLICT: 'Widersprüche in der Datei',
     MISSING: 'Fehlen in der Datei',
@@ -105,6 +118,8 @@ BLOCKER_TEXTS = {
 FOLLOWUP_CODES = (sap_rules.MANAGER_CHANGED, sap_rules.EXIT_OR_INACTIVE, sap_rules.DATES_CHANGED,
                   sap_rules.EMPLOYMENT_CHANGED, sap_rules.MANAGER_LEAVES)
 RETURNED = ('received', 'review', 'scan_pending')
+# Parts an exit may waive: still outstanding, no return received or asked for again.
+WAIVABLE = ('open',)
 OUTLOOK_OPEN = ('processing', 'draft_created', 'failed')
 FIELD_LABELS = {'entry_date': 'Eintritt', 'exit_date': 'Austritt', 'probation_end': 'Probezeitende',
                 'employment_degree': 'BG', 'active': 'Anstellung'}
@@ -116,6 +131,24 @@ def part_label(kind: str, event_type: str) -> str:
     if kind == 'outlook':
         return 'Ausblick'
     return 'Probezeit-Rückblick' if event_type == 'probation_review' else 'Rückblick'
+
+
+def part_year_label(part) -> str:
+    """«Rückblick 2026», «Ausblick 2027»; without a year where the part belongs to no cycle."""
+    label = part_label(part['document_kind'], part['event_type'])
+    year = part.get('outlook_year') if part['document_kind'] == 'outlook' else part.get('review_year')
+    return f'{label} {year}' if year else label
+
+
+def parts_sentence(parts) -> str:
+    """«2 offene Unterlagen: Rückblick 2026, Ausblick 2027»."""
+    count = len(parts)
+    return (f"{number(count)} {'offene Unterlage' if count == 1 else 'offene Unterlagen'}: "
+            + ', '.join(p['label'] for p in parts))
+
+
+def blocker_texts(codes) -> list:
+    return list(dict.fromkeys(BLOCKER_TEXTS.get(c, BLOCKER_TEXTS[NOT_POSSIBLE]) for c in codes))
 
 
 def manager_targets(parts, new_manager: str, active_people, choice: str) -> dict:
@@ -263,15 +296,20 @@ def followup_codes(db, change_ids) -> dict:
     return result
 
 
+# Decisions that left their row open because a part was locked: a manager change, an exit that waives parts.
+BLOCKED_ACTIONS = ('followup_blocked', 'exit_blocked')
+
+
 def blocked_attempts(db, change_ids) -> dict:
-    """Change id -> {obligation id: codes} of the latest blocked attempt of a manager change."""
+    """Change id -> {obligation id: codes} of the latest blocked attempt (``BLOCKED_ACTIONS``)."""
     ids = sorted(change_ids)
     if not ids:
         return {}
     result = {}
     for row in db.execute(f'''SELECT d.change_id,d.details_json FROM hr_sap_decisions d
             JOIN (SELECT change_id,MAX(id) AS id FROM hr_sap_decisions WHERE change_id IN ({placeholders(ids)})
-                  GROUP BY change_id) x ON x.id=d.id WHERE d.action='followup_blocked' ''', ids):
+                  GROUP BY change_id) x ON x.id=d.id WHERE d.action IN ({placeholders(BLOCKED_ACTIONS)})''',
+                          [*ids, *BLOCKED_ACTIONS]):
         result[row[0]] = {int(k): tuple(v) for k, v in (json.loads(row[1]).get('blocked') or {}).items()}
     return result
 
@@ -316,7 +354,8 @@ def open_parts(db, pns) -> dict:
         return {}
     result = {}
     for row in db.execute(f'''SELECT o.id AS obligation_id,o.case_id,o.document_kind,o.event_type,o.manager_pn,o.status,
-            o.responsibility_revision,o.employee_pn FROM hr_resolved_obligations o WHERE {OPEN_PART}
+            o.responsibility_revision,o.employee_pn,c.review_year,c.outlook_year
+            FROM hr_resolved_obligations o LEFT JOIN cycles c ON c.id=o.cycle_id WHERE {OPEN_PART}
             AND o.document_kind IN ('review','outlook') AND o.employee_pn IN ({placeholders(pns)})
             ORDER BY o.employee_pn,o.document_kind DESC,o.id''', pns):
         result.setdefault(row['employee_pn'], []).append(dict(row))
@@ -341,6 +380,54 @@ def employments(db, pns) -> dict:
     for pn, items in found.items():
         values = list(items.values())
         result[pn] = [e for e in values if e['active']] or values
+    return result
+
+
+def waivable_parts(db, pns) -> dict:
+    """Person -> open review and outlook parts as employee that an exit can waive.
+
+    Only parts still outstanding (``WAIVABLE``): nothing received or asked for again. Parts of a
+    cycle that follows the master data are left out: the takeover drops them by itself
+    (``cycle_follow``), so there is nothing to decide about them.
+    """
+    found = open_parts(db, pns)
+    if not found:
+        return {}
+    from .cycle_follow import following_case_ids
+    following = following_case_ids(db)
+    result = {}
+    for pn, parts in found.items():
+        kept = [p for p in parts if p['status'] in WAIVABLE and p['case_id'] not in following]
+        if kept:
+            result[pn] = kept
+    return result
+
+
+def exit_parts(db, rows) -> dict:
+    """Change id -> the parts an exit of the row's person can waive, with label and live blocker codes.
+
+    ``codes`` are the reasons a part cannot be waived now, as for a manager change: live
+    from Outlook and reminders, plus those of the row's latest blocked attempt.
+    """
+    parts_of = waivable_parts(db, {r['person_number'] for r in rows})
+    if not parts_of:
+        return {}
+    every = [p for values in parts_of.values() for p in values]
+    outputs = dispatch_states(db, {p['case_id'] for p in every})
+    reminders = reminder_blocks(db, {p['obligation_id'] for p in every})
+    attempts = blocked_attempts(db, [r['id'] for r in rows])
+    result = {}
+    for r in rows:
+        recorded = attempts.get(r['id'], {})
+        shown = []
+        for part in parts_of.get(r['person_number'], []):
+            held = outputs.get((part['case_id'], part['document_kind']), [])
+            codes = tuple(dict.fromkeys(live_blockers(part, held, reminders) + recorded.get(part['obligation_id'], ())))
+            shown.append({'obligation_id': part['obligation_id'], 'case_id': part['case_id'],
+                          'kind': part['document_kind'], 'label': part_year_label(part),
+                          'codes': codes, 'blocked': blocker_texts(codes)})
+        if shown:
+            result[r['id']] = shown
     return result
 
 
@@ -461,9 +548,18 @@ def conflict_rows(rows):
              'basis': ''} for r in rows]
 
 
+def exit_fields(group, parts) -> dict:
+    """Choices and words of a row whose exit can waive ``parts``; the plain group choices without parts."""
+    if not parts:
+        return {'parts': [], 'parts_text': '', 'choices': CHOICES[group], 'texts': None}
+    return {'parts': parts, 'parts_text': parts_sentence(parts), 'choices': EXIT_CHOICES[group],
+            'texts': EXIT_TEXTS if group == MISSING else None}
+
+
 def missing_rows(db, rows, counts):
     employee, manager = counts
     partial = partial_batches(db, {r['batch_id'] for r in rows})
+    parts = exit_parts(db, rows)
     result = []
     for r in rows:
         before = json.loads(r['before_json'])
@@ -471,8 +567,8 @@ def missing_rows(db, rows, counts):
         result.append({'change_id': r['id'], 'revision': r['revision'], 'person_number': pn, 'name': name_of(r),
                        'exit_date': exit_date_of(before), 'open_employee': employee.get(pn, 0),
                        'open_manager': manager.get(pn, 0), 'partial': r['batch_id'] in partial,
-                       'choices': CHOICES[MISSING], 'suggestion': missing_suggestion(r['batch_id'] in partial),
-                       'basis': ''})
+                       'suggestion': missing_suggestion(r['batch_id'] in partial), 'basis': '',
+                       **exit_fields(MISSING, parts.get(r['id']))})
     return result
 
 
@@ -506,8 +602,7 @@ def manager_rows(db, rows):
             movable = bool(new_manager) and part['manager_pn'] != new_manager
             shown_parts.append({'label': part_label(part['document_kind'], part['event_type']), 'state': state,
                                 'case_id': part['case_id'], 'kind': part['document_kind'], 'moves': bool(target),
-                                'blocked': list(dict.fromkeys(BLOCKER_TEXTS.get(c, BLOCKER_TEXTS[NOT_POSSIBLE])
-                                                              for c in codes)) if movable else []})
+                                'blocked': blocker_texts(codes) if movable else []})
             # Sent to the earlier manager only: the dispatch stage offers it to the new one.
             held_for = delivered.get((part['case_id'], part['document_kind']), [])
             if target and sent_to and sent_to != target \
@@ -530,12 +625,14 @@ def manager_rows(db, rows):
     return result
 
 
-def other_rows(rows, counts):
+def other_rows(db, rows, counts):
+    """Rows of the other changes; an exit that came with the file can also waive the open parts."""
     employee, manager = counts
+    parts = exit_parts(db, [r for r in rows if sap_rules.EXIT_OR_INACTIVE in r['codes']])
     return [{'change_id': r['id'], 'revision': r['revision'], 'person_number': r['person_number'], 'name': name_of(r),
              'text': change_sentence(json.loads(r['before_json']), json.loads(r['after_json']), r['codes']),
              'open_employee': employee.get(r['person_number'], 0), 'open_manager': manager.get(r['person_number'], 0),
-             'choices': CHOICES[OTHER_CHANGES], 'suggestion': SEEN, 'basis': ''} for r in rows]
+             'suggestion': SEEN, 'basis': '', **exit_fields(OTHER_CHANGES, parts.get(r['id']))} for r in rows]
 
 
 def earlier_rows(rows):
@@ -569,7 +666,7 @@ def overview(db) -> dict:
               note='Die Datei war ein Teilauszug; deshalb ist «Aktiv lassen» vorgeschlagen.'
               if any(r['partial'] for r in missing) else ''),
         group(MANAGER_CHANGE, manager_rows(db, split[MANAGER_CHANGE][:ROW_LIMIT]), total=len(split[MANAGER_CHANGE])),
-        group(OTHER_CHANGES, other_rows(split[OTHER_CHANGES][:ROW_LIMIT], counts), total=len(split[OTHER_CHANGES])),
+        group(OTHER_CHANGES, other_rows(db, split[OTHER_CHANGES][:ROW_LIMIT], counts), total=len(split[OTHER_CHANGES])),
     ]
     earlier = earlier_rows(split[EARLIER])
     if earlier:

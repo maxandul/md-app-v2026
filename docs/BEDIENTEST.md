@@ -92,8 +92,8 @@ Testperson daran hängen, ist auch das ein Befund:
 1. Durchlauf → Stammdaten-Abgleich → Stammdaten-Datei aus SAP hochladen → die zwei Entscheide übernehmen. Die
    neue Person nimmt die App selbst in den Durchlauf auf.
 2. Durchlauf → Versand → «Jetzt senden».
-3. Eingänge → Postfach → «Postfach jetzt lesen» → Dokumente prüfen → «Ja, ist Alex Huber». Nach
-   acht Sekunden übernimmt die App den geklärten Rücklauf selbst («Jetzt übernehmen» geht schneller).
+3. Eingänge → Postfach → «Postfach jetzt lesen» → Dokumente prüfen → «Ja, ist Alex Huber». Die App
+   übernimmt den geklärten Rücklauf sofort.
 4. Eingänge → «1 Nachforderung an 1 Führungskraft vorbereiten» → «Jetzt senden».
 5. Durchlauf → «Führungskräfte erinnern» → «Jetzt senden».
 6. Suche in der Kopfzeile → Akte von Mira Steiner.

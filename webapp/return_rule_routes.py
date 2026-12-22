@@ -26,8 +26,6 @@ REQUEST_SESSION_KEY = 'return_requests_batch'
 # Text HR edited for a batch that was refused, shown again in the confirmation once.
 REQUEST_TEXT_SESSION_KEY = 'return_requests_text'
 # Set once by an answer that cleared an intake: the next view of the list counts down to the takeover.
-TAKEOVER_SESSION_KEY = 'return_rules_takeover'
-TAKEOVER_ANCHOR = 'uebernahme'
 
 
 @bp.before_request
@@ -141,16 +139,21 @@ def apply_continue():
         return _step(db, request.form.get('run_id', type=int))
 
 
-def _step(db, run_id):
+def _advance(db, run_id):
+    """One step of the run; the run afterwards (None when it is no longer the active one)."""
     run = runs.step(db, run_id, handoff_dir=_handoff_dir(), user_id=actor(), ocr=decisions.ocr_reader(),
                     backup_root=current_app.config['BACKUP_ROOT'], time_budget=_budget(), limit=_limit())
     if run is None:
         flash('Diese Übernahme ist bereits beendet oder wurde neu gestartet.', 'info')
-        return _overview()
-    if run['finished_at']:
+    elif run['finished_at']:
         session[RUN_SESSION_KEY] = run['id']
         audit('return_rules_run_finished', 'hr_return_rule_runs', str(run['id']), counts=run['counts'],
               stop_code=run['stop_code'], backup=run['backup'])
+    return run
+
+
+def _step(db, run_id):
+    _advance(db, run_id)
     return _overview()
 
 
@@ -216,7 +219,7 @@ def file_pending():
 
 @bp.post('/klaeren/<int:import_id>')
 def clarify(import_id):
-    """Note one fact HR gives in the line of an exception (nothing is taken over)."""
+    """One fact HR gives in the line of an exception. An answer that clears the intake takes it over at once."""
     db = get_db()
     if decisions.mode(db) == 'off' or not clarifications.available(db):
         abort(409, 'Die automatische Auswertung ist ausgeschaltet.')
@@ -229,17 +232,31 @@ def clarify(import_id):
     if decision.outcome != 'accepted':
         flash('Vorgemerkt. Bitte die nächste Frage in derselben Zeile beantworten.', 'success')
         return _back_to_line(import_id)
-    if overview_service.takeover_notice(db, import_id) is None:
+    subject = overview_service.clarified_subject_of(db, import_id)
+    if subject is None:
         # Accepted, but an earlier attempt stopped it: it stays in the list with its reason.
         flash('Vorgemerkt. Der Eingang ist jetzt geklärt.', 'success')
         return _back_to_line(import_id)
+    waiting = ('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». {} '
+               f'Danach übernimmst du ihn mit «{overview_service.clarified_button(db)}» oben auf der Seite.')
     if runs.active(db):
-        flash('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». Eine Übernahme läuft gerade; '
-              f'danach übernimmst du ihn mit «{overview_service.clarified_button(db)}» oben auf der Seite.', 'success')
+        flash(waiting.format('Eine Übernahme läuft gerade.'), 'success')
         return _back_to_line(import_id)
-    # No message: the notice beside the list says what was clarified and counts down to the takeover.
-    session[TAKEOVER_SESSION_KEY] = import_id
-    return _back_to_line(import_id, anchor=TAKEOVER_ANCHOR)
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(package_lock(Path(current_app.config['DATABASE']).with_suffix('.return-rules')))
+        except ValueError:
+            flash(waiting.format('In einem anderen Fenster läuft gerade eine Auswertung oder Übernahme.'), 'success')
+            return _back_to_line(import_id)
+        run = _advance(db, runs.start(db, user_id=actor(), selection='clarified'))
+    taken = overview_service.taken_over_text(run, subject) if run else ''
+    if not taken or overview_service.clarified_subject_of(db, import_id) is not None:
+        # Not finished in one step, or something was not taken over: «Ergebnis der Auswertung» goes on and says why.
+        return _overview()
+    # The short sentence replaces the result box of the run; HR goes on with the next line of the list.
+    session.pop(RUN_SESSION_KEY, None)
+    flash(taken, 'success')
+    return _back_to_line(import_id, anchor='ausnahmen')
 
 
 @bp.post('/klaeren/<int:import_id>/zuruecknehmen')
@@ -432,9 +449,7 @@ def page_state(db) -> dict:
                                          search=search if search['import_id'] else None)
     except ValueError as exc:
         abort(400, str(exc))
-    takeover = session.pop(TAKEOVER_SESSION_KEY, None)
-    state = {'rules': data, 'rules_confirm': False, 'rules_continue': '', 'rules_takeover': None,
-             'rules_result': None,
+    state = {'rules': data, 'rules_confirm': False, 'rules_continue': '', 'rules_result': None,
              'rules_settle_result': None, 'rules_list': False, 'rules_request_confirm': None,
              'rules_request_result': None, 'rules_unfiled': None}
     if data is None:
@@ -449,8 +464,6 @@ def page_state(db) -> dict:
     # another state still shows the table with the history.
     state['rules_list'] = request.args.get('pdf_status', 'pending') == 'pending' and not request.args.get('pdf_q')
     state['rules_confirm'] = request.args.get('bestaetigen') == '1' and bool(data['ready'])
-    if takeover and not data['run']:
-        state['rules_takeover'] = overview_service.takeover_notice(db, takeover)
     weiter = request.args.get('weiter', '')
     if (weiter == 'auswerten' and data['unevaluated']) or (weiter == 'erledigen' and data['settleable']) or \
             (weiter == 'neu-auswerten' and data['refresh_pending']) or (weiter == 'ablegen' and data['unfiled']):

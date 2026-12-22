@@ -4,6 +4,7 @@ Invented data only (synthetic SAP sample and generated PDFs). Each case of the
 list goes from the line to the takeover and is checked like a takeover by hand:
 ``validation_origin`` «manual», the fixed note, the basis in the history.
 """
+from html import unescape
 import io
 import json
 from pathlib import Path
@@ -43,8 +44,14 @@ class ClarifyFixture(PageFixture):
         decisions.set_mode(self.db, 'propose')
 
     def clarify(self, import_id, field, value, **extra):
-        return self.post(f'/ruecklaeufe/regeln/klaeren/{import_id}', field=field, value=value,
-                         **extra).get_data(as_text=True)
+        """An answer that is noted and not taken over: another window holds the lock of the batch actions.
+
+        These tests look at the state between the answer and the takeover. That an answer
+        takes the cleared intake over at once is checked in ``test_weniger_eingaenge``.
+        """
+        with patch('webapp.return_rule_routes.package_lock', side_effect=ValueError('busy')):
+            return self.post(f'/ruecklaeufe/regeln/klaeren/{import_id}', field=field, value=value,
+                             **extra).get_data(as_text=True)
 
     def take_over(self):
         return self.post('/ruecklaeufe/regeln/uebernehmen', auswahl='geklaert').get_data(as_text=True)
@@ -98,10 +105,10 @@ class CasesTest(ClarifyFixture, unittest.TestCase):
         self.assertIn(f'/word-pdf-imports/{item}/original" target="_blank"', html)
         self.assertIn('Alle Angaben', html)
         html = self.clarify(item, 'answer', 'B')
-        # The notice beside the list counts down to the takeover (see test_weniger_eingaenge).
-        self.assertIn('Geklärt: Rückblick', html)
+        self.assertIn('Vorgemerkt. Der Eingang ist jetzt geklärt und steht unter «Geklärt». In einem anderen Fenster '
+                      'läuft gerade eine Auswertung oder Übernahme. Danach übernimmst du ihn mit «Den geklärten '
+                      'Rücklauf übernehmen» oben auf der Seite.', unescape(html))
         self.assertIn('1 geklärt', html)
-        self.assertIn('Jetzt übernehmen', html)
         self.assertNotIn('Gesamtbeurteilung am Original ablesen:', html)
         self.assertEqual(self.group_of(item), overview.CLARIFIED)
         html = self.page(CLARIFIED)

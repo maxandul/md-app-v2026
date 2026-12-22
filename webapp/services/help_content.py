@@ -80,8 +80,7 @@ HR_SECTIONS = [
     '«Automatik» übernimmt die App Eindeutiges selbst.',
     'Nur was unter «Zu prüfen» steht, braucht dich. Je Zeile steht der Grund und was zu tun ist; wo eine Frage steht, '
     'genügt die eine Angabe.',
-    'Ist ein Eingang mit deiner Antwort geklärt, übernimmt ihn die App nach wenigen Sekunden; bis dahin kannst du '
-    'die Antwort zurücknehmen. Einen falschen Eingang stellst du mit '
+    'Ist ein Eingang mit deiner Antwort geklärt, übernimmt ihn die App sofort. Einen falschen Eingang stellst du mit '
     'Begründung zurück; er bleibt auffindbar.',
     'Mehr dazu: «Original öffnen» und «Alle Angaben» brauchst du nur, wenn der Grund in der Zeile nicht reicht. Dort '
     'erlaubt «Prüfentwurf speichern» eine Pause, ohne etwas zu übernehmen. Ob die App Eindeutiges selbst übernimmt, '

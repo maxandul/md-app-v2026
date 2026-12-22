@@ -472,9 +472,8 @@ class WalkthroughTest(PracticeFixture, unittest.TestCase):
         # A mistyped number: the line proposes the one person with the name on the form.
         b.expect('Ist das Dokument von Alex Huber (Personalnummer 900005)?' in b.text(), 'the line proposes Alex Huber')
         b.submit('Ja, ist Alex Huber')
-        # The page would take it over by itself after a few seconds; this browser has no JavaScript.
-        b.expect('Geklärt: Rückblick' in b.text() and 'Alex Huber' in b.text(), 'the notice names the return')
-        b.submit('Jetzt übernehmen')
+        # The answer clears the intake and takes it over at once.
+        b.expect('Übernommen: Rückblick' in b.text() and 'Alex Huber' in b.text(), 'the message names the return')
         cases = [self.scalar("SELECT case_id FROM word_pdf_imports WHERE original_filename LIKE '%900055%'")['case_id']]
         b.expect(cases[0] and cases[0].endswith(bestand.ALEX.pn), f'the return lies with Alex Huber: {cases}')
         self.assertEqual(self.stand()[3], 'erreicht')

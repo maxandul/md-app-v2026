@@ -1,4 +1,4 @@
-"""Paket 2, intake: an answer that clears an intake takes it over after a short wait (2.1),
+"""Paket 2, intake: an answer that clears an intake takes it over at once (2.1),
 «Neu auswerten» is folded away (2.5), the hourly reading of the mailbox is on by default (2.6).
 
 Invented data only (synthetic SAP sample, generated PDFs); Outlook is replaced by stand-ins.
@@ -8,14 +8,13 @@ import re
 import time
 import unittest
 from html import unescape
+from unittest.mock import patch
 
 from tests.test_practice_mode import PracticeFixture
-from tests.test_return_clarifications import CLARIFIED, ClarifyFixture
+from tests.test_return_clarifications import ClarifyFixture
 from tests.test_return_rule_pages import OTHER, PAGE, PageFixture
 from webapp import migrations
-from webapp.return_rule_routes import TAKEOVER_SESSION_KEY
 from webapp.services import return_decisions as decisions
-from webapp.services import return_overview as overview
 from webapp.services import return_runs as runs
 from webapp.services.mail_schedule import schedule_state
 
@@ -28,68 +27,12 @@ def flashes(html):
     return [unescape(m) for m in re.findall(r'<span class="message__text">(.*?)</span></div>', html, re.S)]
 
 
-def notice(html):
-    return between(html, 'id="uebernahme"', '</div></div>') if 'id="uebernahme"' in html else ''
-
-
 class TakeoverAfterAnswerTest(ClarifyFixture, unittest.TestCase):
-    """2.1: one answer, then the page takes the clarified intake over by itself; «Zurücknehmen» undoes it."""
+    """2.1: one answer that clears an intake takes it over at once; the list stays where HR works."""
 
     def answer(self, item, field='answer', value='B'):
         return self.client.post(f'/ruecklaeufe/regeln/klaeren/{item}',
                                 data={'field': field, 'value': value, 'csrf_token': self.csrf})
-
-    def test_answer_that_clears_the_intake_counts_down_once(self):
-        item = self.stage('request', rating='Unbekannt')
-        response = self.answer(item)
-        self.assertTrue(response.headers['Location'].endswith('#uebernahme'))
-        with self.client.session_transaction() as session:
-            self.assertEqual(session[TAKEOVER_SESSION_KEY], item)
-        html = self.page(response.headers['Location'])
-        box = notice(html)
-        self.assertIn(f'data-takeover-seconds="{overview.TAKEOVER_DELAY_SECONDS}"', html)
-        self.assertIn('<p class="takeover-notice__title" role="status"><strong>Geklärt: Rückblick', box)
-        self.assertIn('Rufname3 Nachname3.</strong>', box)
-        # The sentence without JavaScript; the script replaces it with the count.
-        self.assertIn('Übernommen wird mit «Jetzt übernehmen».', box)
-        self.assertIn('data-takeover-countdown="Wird in {sekunden} übernommen."', html)
-        self.assertIn('action="/ruecklaeufe/regeln/uebernehmen"', box)
-        self.assertIn('name="auswahl" value="geklaert"', box)
-        self.assertIn('class="button button--primary">Jetzt übernehmen</button>', box)
-        self.assertIn(f'action="/ruecklaeufe/regeln/klaeren/{item}/zuruecknehmen"', box)
-        self.assertIn('class="button button--quiet">Zurücknehmen</button>', box)
-        self.assertIn('takeover_timer.js', html)
-        self.assertEqual(flashes(html), [])
-        # While the notice counts, the main button of «Ergebnis der Auswertung» is not there twice.
-        self.assertNotIn('Den geklärten Rücklauf übernehmen', html)
-        self.assertEqual(self.item(item)['status'], 'pending')
-
-        # Opened again (or reloaded): no count, the one main button that takes over at once.
-        html = self.page()
-        self.assertNotIn('id="uebernahme"', html)
-        self.assertNotIn('takeover_timer.js', html)
-        result = between(html, 'id="ergebnis"', '</section>')
-        self.assertIn('class="button button--primary">Den geklärten Rücklauf übernehmen</button>', result)
-        self.assertNotIn('bestaetigen=geklaert', html)
-        self.assertIn('Geklärte übernimmst du mit <a href="#ergebnis">«Den geklärten Rücklauf übernehmen»</a>', html)
-        # The clarified intake still counts as open until it is taken over.
-        self.assertIn('Dokumente prüfen <span>1 offen</span>', html)
-
-    def test_main_button_takes_over_without_a_page_in_between(self):
-        item = self.stage('request', rating='Unbekannt')
-        self.answer(item)
-        self.page()
-        html = self.post('/ruecklaeufe/regeln/uebernehmen', auswahl='geklaert').get_data(as_text=True)
-        self.assertIn('Übernahme beendet.', html)
-        self.assertIn('1 übernommen.', html)
-        self.assertEqual(len(self.backups()), 1)
-        self.assert_taken_over_by_hr(item, ['rating'], case_id=self.case_id)
-        self.assertNotIn('id="uebernahme"', html)
-        # A link of the old confirmation leads to the page, nothing more.
-        self.assertNotIn('Ja, geklärte übernehmen', self.page(PAGE + '&bestaetigen=geklaert'))
-
-    def takeover(self):
-        return self.post('/ruecklaeufe/regeln/uebernehmen', auswahl='geklaert').get_data(as_text=True)
 
     def age_backups(self, minutes):
         """Make the backups on disk look ``minutes`` old."""
@@ -97,108 +40,145 @@ class TakeoverAfterAnswerTest(ClarifyFixture, unittest.TestCase):
         for path in self.backups():
             os.utime(path, (stamp, stamp))
 
-    def test_takeovers_shortly_after_each_other_share_one_backup(self):
-        first, second = self.stage('request', rating='Unbekannt'), self.stage('request2', rating='Unbekannt', **OTHER)
-        self.answer(first)
-        self.assertIn('1 übernommen.', self.takeover())
+    def test_answer_that_clears_the_intake_takes_it_over_at_once(self):
+        item = self.stage('request', rating='Unbekannt')
+        response = self.answer(item)
+        # Back to the list, not to the result block: the next question is there.
+        self.assertTrue(response.headers['Location'].endswith('#ausnahmen'))
+        self.assert_taken_over_by_hr(item, ['rating'], case_id=self.case_id)
         self.assertEqual(len(self.backups()), 1)
-        self.answer(second)
-        html = self.takeover()
-        self.assertIn('1 übernommen.', html)
-        # The second small run names the backup it shares.
-        self.assertEqual(len(self.backups()), 1)
-        self.assertIn('Datensicherung: ' + self.backups()[0].name, html)
-        self.assertEqual(self.status(first, second), ['imported', 'imported'])
+        html = self.page(response.headers['Location'])
+        messages = flashes(html)
+        self.assertEqual(len(messages), 1)
+        self.assertRegex(messages[0], r'^Übernommen: Rückblick \d{4} von Rufname3 Nachname3\. '
+                                      r'1 im Personaldossier-Ausgang bereitgestellt\.$')
+        # One message for one click: the result box of the run is not shown as well.
+        self.assertNotIn('Übernahme beendet.', html)
+        self.assertNotIn('geklärten Rücklauf übernehmen', html)
+        self.assertNotIn('Jetzt übernehmen', html)
+        self.assertNotIn('takeover_timer.js', html)
+        self.assertIn('Dokumente prüfen <span>nichts offen</span>', html)
 
-    def test_an_older_backup_is_not_shared(self):
-        first, second = self.stage('request', rating='Unbekannt'), self.stage('request2', rating='Unbekannt', **OTHER)
-        self.answer(first)
-        self.takeover()
-        self.age_backups(runs.BACKUP_REUSE.total_seconds() / 60 + 1)
-        self.answer(second)
-        self.assertIn('1 übernommen.', self.takeover())
-        self.assertEqual(len(self.backups()), 2)
-
-    def test_a_backup_that_is_gone_is_not_shared(self):
-        first, second = self.stage('request', rating='Unbekannt'), self.stage('request2', rating='Unbekannt', **OTHER)
-        self.answer(first)
-        self.takeover()
-        self.backups()[0].unlink()
-        self.answer(second)
-        self.assertIn('1 übernommen.', self.takeover())
-        self.assertEqual(len(self.backups()), 1)
-
-    def test_a_run_of_the_clear_intakes_always_makes_its_own_backup(self):
+    def test_the_run_of_the_answer_is_recorded_like_the_button(self):
         item = self.stage('request', rating='Unbekannt')
         self.answer(item)
-        self.takeover()
-        self.stage('review2', **OTHER)
-        self.assertIn('1 übernommen.', self.post('/ruecklaeufe/regeln/uebernehmen').get_data(as_text=True))
-        self.assertEqual(len(self.backups()), 2)
+        run = runs.get(self.db, self.db.execute('SELECT MAX(id) FROM hr_return_rule_runs').fetchone()[0])
+        self.assertEqual((run['selection'], run['phase'], run['counts'], run['stop_code']),
+                         ('clarified', 'done', {'applied': 1}, ''))
+        self.assertEqual(run['backup'], self.backups()[0].name)
+        actions = [row[0] for row in self.db.execute(
+            "SELECT action FROM audit_log WHERE action LIKE 'return_rules_run_%' ORDER BY id")]
+        self.assertEqual(actions, ['return_rules_run_started', 'return_rules_run_finished'])
 
-    def test_take_back_removes_the_answer_and_the_count(self):
-        item = self.stage('request', rating='Unbekannt')
-        html = self.page(self.answer(item).headers['Location'])
-        self.assertIn('id="uebernahme"', html)
-        html = self.post(f'/ruecklaeufe/regeln/klaeren/{item}/zuruecknehmen', ausgang='exceptions', rpage='1') \
-            .get_data(as_text=True)
-        self.assertIn('Angaben zurückgenommen. Die Frage steht wieder in der Zeile des Eingangs.', flashes(html))
-        self.assertNotIn('id="uebernahme"', html)
-        self.assertIn('Gesamtbeurteilung am Original ablesen:', html)
-        self.assertEqual(self.group_of(item), 'request')
-        with self.client.session_transaction() as session:
-            self.assertNotIn(TAKEOVER_SESSION_KEY, session)
-
-    def test_answer_that_leaves_a_question_starts_no_count(self):
+    def test_answer_that_leaves_a_question_takes_nothing_over(self):
         item = self.scan('blank', ['Ein Blatt ohne Kopfzeile', 'Der Gesamteindruck ist: Gut'])
         response = self.answer(item, 'document_type', 'review')
         self.assertIn(f'#eingang-{item}', response.headers['Location'])
         html = self.page(response.headers['Location'])
         self.assertIn('Vorgemerkt. Bitte die nächste Frage in derselben Zeile beantworten.', flashes(html))
-        self.assertNotIn('id="uebernahme"', html)
-        self.assertNotIn('takeover_timer.js', html)
-        # The second answer clears it: now the page counts down.
+        self.assertEqual((self.item(item)['status'], self.backups()), ('pending', []))
+        # The second answer clears it and takes it over.
         html = self.page(self.answer(item, 'person_number', '111113').headers['Location'])
-        self.assertIn('id="uebernahme"', html)
+        self.assertTrue(flashes(html)[0].startswith('Übernommen: Rückblick'))
+        self.assertEqual(self.item(item)['status'], 'imported')
 
-    def test_more_answers_are_taken_over_together(self):
-        first = self.stage('request', rating='Unbekannt')
-        second = self.stage('request', rating='Unbekannt', pn='111115', manager='111117')
+    def test_answers_shortly_after_each_other_share_one_backup(self):
+        first, second = self.stage('request', rating='Unbekannt'), self.stage('request2', rating='Unbekannt', **OTHER)
         self.answer(first)
-        html = self.page(self.answer(second).headers['Location'])
-        self.assertIn('Die 2 geklärten Rückläufe werden mit «Jetzt übernehmen» übernommen.', notice(html))
-        self.assertIn('data-takeover-countdown="Die 2 geklärten Rückläufe werden in {sekunden} übernommen."', html)
-        self.post('/ruecklaeufe/regeln/uebernehmen', auswahl='geklaert')
+        self.assertEqual(len(self.backups()), 1)
+        self.answer(second)
         self.assertEqual(self.status(first, second), ['imported', 'imported'])
+        self.assertEqual(len(self.backups()), 1)
+        last = runs.get(self.db, self.db.execute('SELECT MAX(id) FROM hr_return_rule_runs').fetchone()[0])
+        self.assertEqual(last['backup'], self.backups()[0].name)
 
-    def test_answer_during_a_run_counts_nothing_and_names_the_button(self):
-        item = self.stage('request', rating='Unbekannt')
-        from webapp.services import return_runs
-        return_runs.start(self.db, selection='plain')
-        html = self.page(self.answer(item).headers['Location'])
-        self.assertNotIn('id="uebernahme"', html)
-        self.assertIn('Eine Übernahme läuft gerade; danach übernimmst du ihn mit «Den geklärten Rücklauf übernehmen» '
-                      'oben auf der Seite.', ' '.join(flashes(html)))
+    def test_an_older_backup_is_not_shared(self):
+        first, second = self.stage('request', rating='Unbekannt'), self.stage('request2', rating='Unbekannt', **OTHER)
+        self.answer(first)
+        self.age_backups(runs.BACKUP_REUSE.total_seconds() / 60 + 1)
+        self.answer(second)
+        self.assertEqual(self.status(first, second), ['imported', 'imported'])
+        self.assertEqual(len(self.backups()), 2)
 
-    def test_answer_on_the_page_of_the_intake_leads_to_the_count(self):
-        item = self.stage('request', rating='Unbekannt')
-        html = self.page(f'/word-pdf-imports/{item}')
-        self.assertIn('Ist der Eingang damit geklärt, wird er dort nach wenigen Sekunden übernommen', html)
-        self.assertNotIn('gesammelt', html)
-        self.assertIn('id="uebernahme"', self.page(self.answer(item).headers['Location']))
+    def test_a_backup_that_is_gone_is_not_shared(self):
+        first, second = self.stage('request', rating='Unbekannt'), self.stage('request2', rating='Unbekannt', **OTHER)
+        self.answer(first)
+        self.backups()[0].unlink()
+        self.answer(second)
+        self.assertEqual(self.status(first, second), ['imported', 'imported'])
+        self.assertEqual(len(self.backups()), 1)
 
-    def test_notice_is_shown_only_in_the_list_it_belongs_to(self):
+    def test_a_run_of_the_clear_intakes_always_makes_its_own_backup(self):
         item = self.stage('request', rating='Unbekannt')
         self.answer(item)
-        # The value is used once, even when another view of the intake page comes first.
-        self.page(CLARIFIED)
-        self.assertNotIn('id="uebernahme"', self.page())
+        self.stage('review2', **OTHER)
+        self.assertIn('1 übernommen.', self.post('/ruecklaeufe/regeln/uebernehmen').get_data(as_text=True))
+        self.assertEqual(len(self.backups()), 2)
+
+    def test_nothing_is_taken_over_without_a_backup(self):
+        item = self.stage('request', rating='Unbekannt')
+        with patch('webapp.services.operations.create_system_backup', side_effect=OSError('Test')):
+            response = self.answer(item)
+        # The answer stays noted; the result block says why nothing was taken over and offers the button.
+        self.assertTrue(response.headers['Location'].endswith('#ergebnis'))
+        self.assertEqual(self.item(item)['status'], 'pending')
+        html = self.page(response.headers['Location'])
+        self.assertIn('Übernahme beendet.', html)
+        self.assertIn('class="button button--primary">Den geklärten Rücklauf übernehmen</button>', html)
+        self.assertIn('Schon Geklärte übernimmst du mit <a href="#ergebnis">«Den geklärten Rücklauf übernehmen»</a>',
+                      html)
+        # The answer can still be taken back, in the list «Geklärt».
+        html = self.post(f'/ruecklaeufe/regeln/klaeren/{item}/zuruecknehmen', ausgang='clarified', rpage='1') \
+            .get_data(as_text=True)
+        self.assertIn('Angaben zurückgenommen. Die Frage steht wieder in der Zeile des Eingangs.', flashes(html))
+        self.assertEqual(self.group_of(item), 'request')
+
+    def test_main_button_takes_over_what_an_answer_could_not(self):
+        item = self.stage('request', rating='Unbekannt')
+        with patch('webapp.services.operations.create_system_backup', side_effect=OSError('Test')):
+            self.answer(item)
+        self.page()
+        html = self.post('/ruecklaeufe/regeln/uebernehmen', auswahl='geklaert').get_data(as_text=True)
+        self.assertIn('Übernahme beendet.', html)
+        self.assertIn('1 übernommen.', html)
+        self.assert_taken_over_by_hr(item, ['rating'], case_id=self.case_id)
+        # A link of the old confirmation leads to the page, nothing more.
+        self.assertNotIn('Ja, geklärte übernehmen', self.page(PAGE + '&bestaetigen=geklaert'))
+
+    def test_answer_during_a_run_takes_nothing_over_and_names_the_button(self):
+        item = self.stage('request', rating='Unbekannt')
+        runs.start(self.db, selection='plain')
+        response = self.answer(item)
+        self.assertIn(f'#eingang-{item}', response.headers['Location'])
+        self.assertIn('Eine Übernahme läuft gerade. Danach übernimmst du ihn mit «Den geklärten Rücklauf übernehmen» '
+                      'oben auf der Seite.', ' '.join(flashes(self.page(response.headers['Location']))))
+        self.assertEqual(self.item(item)['status'], 'pending')
+
+    def test_stage_off_takes_no_answer(self):
+        item = self.stage('request', rating='Unbekannt')
+        decisions.set_mode(self.db, 'off')
+        self.assertEqual(self.answer(item).status_code, 409)
+        self.assertEqual(self.item(item)['status'], 'pending')
+
+    def test_page_of_the_intake_says_that_the_answer_takes_over(self):
+        item = self.stage('request', rating='Unbekannt')
+        html = self.page(f'/word-pdf-imports/{item}')
+        self.assertIn('Ist der Eingang mit deiner Antwort geklärt, wird er sofort übernommen.', html)
+        self.assertNotIn('gesammelt', html)
+        self.assertNotIn('Sekunden', html)
+
+    def test_list_says_that_an_answer_takes_over(self):
+        self.stage('request', rating='Unbekannt')
+        html = self.page()
+        self.assertIn('Wo eine Frage steht, genügt deine eine Antwort. Ist der Eingang damit geklärt, wird er sofort '
+                      'übernommen.</p>', html)
+        self.assertIn('data-busy="Die Antwort wird gespeichert. Ein geklärter Rücklauf wird gleich übernommen."', html)
 
     def test_texts_have_no_sharp_s(self):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1] / 'webapp'
-        for name in ('static/takeover_timer.js', 'templates/intake/_return_rules_list.html',
-                     'templates/intake/_return_rules.html', 'templates/intake/index.html',
+        for name in ('templates/intake/_return_rules_list.html', 'templates/intake/_return_rules.html',
+                     'templates/intake/index.html', 'templates/intake/_klaerung.html',
                      'migrations/023_mail_schedule_on.sql', 'services/return_overview.py'):
             with self.subTest(name=name):
                 self.assertNotIn('ß', (root / name).read_text(encoding='utf-8'))

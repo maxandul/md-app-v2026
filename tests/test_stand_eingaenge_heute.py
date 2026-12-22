@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 import re
 import unittest
+from unittest.mock import patch
 from html import unescape
 
 from tests import test_mail_scans as mail_fixtures
@@ -53,18 +54,16 @@ class RequestedAndClarifiedTest(RequestFixture, unittest.TestCase):
     def test_hint_names_the_button_only_once_it_is_there(self):
         item = self.stage('named', pn='', manager='111118', filename='Rückblick_2025_Nachname7_111117.pdf')
         html = self.page()
-        self.assertIn('Wo eine Frage steht, genügt deine eine Antwort. Ist der Eingang damit geklärt, wird er nach '
-                      '8 Sekunden übernommen; bis dahin kannst du die Antwort zurücknehmen.</p>', html)
+        self.assertIn('Wo eine Frage steht, genügt deine eine Antwort. Ist der Eingang damit geklärt, wird er sofort '
+                      'übernommen.</p>', html)
         self.assertNotIn('geklärte übernehmen', html)
         self.assertNotIn('geklärten Rücklauf', html)
-        html = self.post(f'/ruecklaeufe/regeln/klaeren/{item}', field='person_number', value='111117',
-                         csrf_token=self.csrf).get_data(as_text=True)
-        # No message on top: the notice beside the list says what was clarified (test_weniger_eingaenge).
-        self.assertEqual(flashes(html), [])
-        self.assertIn('Geklärt: Rückblick', html.split('id="ausnahmen"', 1)[1])
+        # An answer that could not be taken over at once (another window holds the lock) stays noted.
+        with patch('webapp.return_rule_routes.package_lock', side_effect=ValueError('busy')):
+            self.post(f'/ruecklaeufe/regeln/klaeren/{item}', field='person_number', value='111117', csrf_token=self.csrf)
         html = self.page()
-        self.assertIn('Geklärte übernimmst du mit <a href="#ergebnis">«Den geklärten Rücklauf übernehmen»</a> oben auf der Seite.',
-                      html.split('id="ausnahmen"', 1)[1])
+        self.assertIn('Schon Geklärte übernimmst du mit <a href="#ergebnis">«Den geklärten Rücklauf übernehmen»</a> '
+                      'oben auf der Seite.', html.split('id="ausnahmen"', 1)[1])
         # The button the hint names stands once on the page, as the main button of «Ergebnis der Auswertung».
         self.assertEqual(html.count('>Den geklärten Rücklauf übernehmen</button>'), 1)
         self.assertIn('name="auswahl" value="geklaert"', html.split('id="ergebnis"', 1)[1].split('id="ausnahmen"', 1)[0])

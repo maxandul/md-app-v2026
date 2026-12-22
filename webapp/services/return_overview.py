@@ -222,7 +222,6 @@ def overview(db, *, group: str = EXCEPTIONS, page: int = 1, search: dict | None 
         'ready_text': number(ready),
         'clarified': clarified,
         'clarifications': clarifications.available(db),
-        'takeover_seconds': TAKEOVER_DELAY_SECONDS,
         'refresh_pending': decisions.refresh_pending(db),
         'settleable': settleable,
         'settleable_text': number(settleable),
@@ -281,11 +280,6 @@ def clarified_button(db) -> str:
     return apply_clarified_text(clarified) if clarified else ''
 
 
-# Seconds the intake page waits after an answer that cleared an intake before it sends the
-# takeover of the clarified ones itself; the time HR has to take the answer back.
-TAKEOVER_DELAY_SECONDS = 8
-
-
 def _part_year(db, decision) -> str:
     """Year of the conversation part the decision names ('' when there is none)."""
     if not decision.case_id or decision.document_type not in ('review', 'outlook'):
@@ -306,25 +300,27 @@ def clarified_subject(db, entry: decisions.ResolvedEntry) -> str:
     return f'{document} von {name}' if name else document
 
 
-def takeover_notice(db, import_id: int) -> dict | None:
-    """The notice after HR's answer cleared ``import_id``; None when it is not a clarified intake ready for a takeover.
+def clarified_subject_of(db, import_id: int) -> str | None:
+    """``clarified_subject`` of ``import_id``; None when it is not a clarified intake ready for a takeover."""
+    for entry in decisions.resolved_decisions(db):
+        if entry.import_id == import_id:
+            return clarified_subject(db, entry) if group_of(entry) == CLARIFIED else None
+    return None
 
-    ``title`` names what was clarified (the live sentence of the notice). ``countdown``
-    is the sentence while the page counts down (``{sekunden}`` stands for «8 Sekunden»);
-    ``waiting`` the sentence when nothing counts (without JavaScript, or stopped).
+
+def taken_over_text(run: dict, subject: str) -> str:
+    """«Übernommen: Rückblick 2026 von Alex Huber. 1 im Personaldossier-Ausgang bereitgestellt.»
+
+    The message after an answer of HR was taken over at once. '' when the run is not finished
+    or did not take over everything: then «Ergebnis der Auswertung» shows the result of the run.
     """
-    clarified = [entry for entry in decisions.resolved_decisions(db) if group_of(entry) == CLARIFIED]
-    entry = next((value for value in clarified if value.import_id == import_id), None)
-    if entry is None:
-        return None
-    count = len(clarified)
-    if count == 1:
-        countdown, waiting = 'Wird in {sekunden} übernommen.', 'Übernommen wird mit «Jetzt übernehmen».'
-    else:
-        subject = f'Die {number(count)} geklärten Rückläufe werden'
-        countdown, waiting = f'{subject} in {{sekunden}} übernommen.', f'{subject} mit «Jetzt übernehmen» übernommen.'
-    return {'import_id': import_id, 'clarified': count, 'seconds': TAKEOVER_DELAY_SECONDS,
-            'title': f'Geklärt: {clarified_subject(db, entry)}.', 'countdown': countdown, 'waiting': waiting}
+    if not run['finished_at'] or run['stop_code'] or not run['applied'] or \
+            set(run['counts']) - {'applied'} - set(return_runs.UNCOUNTED) - set(decisions.PAIR_CODES):
+        return ''
+    lines = run_result(run)['lines']
+    if run['applied'] == 1:
+        lines = [f'Übernommen: {subject}.', *lines[1:]]
+    return ' '.join(lines)
 
 
 def _request_texts(documents: int, managers: int) -> dict:

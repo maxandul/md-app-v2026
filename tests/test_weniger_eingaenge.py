@@ -5,6 +5,7 @@ Invented data only (synthetic SAP sample, generated PDFs); Outlook is replaced b
 """
 import os
 import re
+from contextlib import contextmanager
 import time
 import unittest
 from html import unescape
@@ -153,6 +154,25 @@ class TakeoverAfterAnswerTest(ClarifyFixture, unittest.TestCase):
         self.assertIn('Eine Übernahme läuft gerade. Danach übernimmst du ihn mit «Den geklärten Rücklauf übernehmen» '
                       'oben auf der Seite.', ' '.join(flashes(self.page(response.headers['Location']))))
         self.assertEqual(self.item(item)['status'], 'pending')
+
+    def test_a_run_another_window_began_in_between_is_not_replaced(self):
+        item = self.stage('request', rating='Unbekannt')
+        began = []
+
+        @contextmanager
+        def lock_after_the_other_window(_path):
+            # The other window started its run and let the lock go with the run unfinished.
+            began.append(runs.start(self.db, selection='plain'))
+            yield
+
+        with patch('webapp.return_rule_routes.package_lock', lock_after_the_other_window):
+            response = self.answer(item)
+        self.assertIn(f'#eingang-{item}', response.headers['Location'])
+        active = runs.active(self.db)
+        self.assertEqual((active['id'], active['selection'], active['stop_code']), (began[0], 'plain', ''))
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM hr_return_rule_runs').fetchone()[0], 1)
+        self.assertEqual(self.item(item)['status'], 'pending')
+        self.assertIn('Eine Übernahme läuft gerade.', ' '.join(flashes(self.page(response.headers['Location']))))
 
     def test_stage_off_takes_no_answer(self):
         item = self.stage('request', rating='Unbekannt')

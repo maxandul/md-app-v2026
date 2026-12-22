@@ -816,7 +816,10 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
     Die Automatik liest nur, wenn App und Outlook auf dem Server-PC laufen.
 - [x] Paket 3 «Fachliche Regeln», vom Auftraggeber entschieden: Beim Nachversand erhalten Unterlagen mit
   abgelaufener oder weniger als 14 Tage entfernter Frist eine eigene Frist (Versandtag plus 14 Tage, vor
-  dem Senden änderbar); sie gilt für Mail und Erinnerungen. Ein Erinnerungs-Entwurf in Outlook zählt
+  dem Senden änderbar); sie gilt für Mail und Erinnerungen. Dieselbe Regel (`services/deadlines.py`) gilt
+  auch für den ersten Versand, für einzeln neu erstellte Unterlagen und für die Wiederzustellung, dort ohne
+  Eingabefeld; die Mail nennt je Unterlage die geltende Frist. Probezeit-Anfragen und der Versand der
+  Vorjahresziele behalten ihre eigenen Fristen. Ein Erinnerungs-Entwurf in Outlook zählt
   weiterhin als Erinnerung; die Meldung sagt, dass er dort noch zu senden ist. Ein fehlendes oder
   unplausibles Gesprächsdatum in der SAP-Datei wird weiterhin ersetzt und hält nichts an.
 - [ ] Paket 4 «Einheitlichkeit» (nach dem Bedientest): ein Wort je Sache, ein Ort für Meldungen, eine

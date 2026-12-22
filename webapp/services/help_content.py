@@ -74,8 +74,9 @@ HR_SECTIONS = [
     'Mail hinausging, steht sie unter «In Outlook nachsehen»: dort «Wurde gesendet bzw. Entwurf vorhanden» oder '
     '«Wurde nicht gesendet» vermerken. Nach dem ersten Versand heisst die Zeile «Nachversand»: Dann geht nur, was die '
     'heute zuständige Führungskraft noch nie erhalten hat, zum Beispiel nach einem Führungswechsel. '
-    'Ist ihre Frist abgelaufen oder keine 14 Tage mehr entfernt, erhalten diese Unterlagen eine neue Frist: 14 Tage ab '
-    'Versand, vor dem Senden änderbar. Probezeit-Anfragen und aktualisierte Rückblicke haben eine eigene Seite.'))),
+    'Ist die Frist einer Unterlage abgelaufen oder keine 14 Tage mehr entfernt, erhält sie bei jedem Versand eine neue '
+    'Frist: 14 Tage ab Versand, vor dem Senden änderbar. Das gilt auch, wenn du Unterlagen einzeln neu erstellst oder '
+    'nochmals zustellst; dort änderst du die Frist danach in der Gesprächsübersicht. Probezeit-Anfragen und aktualisierte Rückblicke haben eine eigene Seite.'))),
 ('Eingegangene PDFs prüfen', '\n'.join((
     'Ausgefüllte Rückblicke und Ausblicke kommen als PDF zurück.',
     'Unter «Eingänge» bei «Dokumente hinzufügen» die PDFs wählen und «Einlesen und prüfen» klicken. Mit der Stufe '

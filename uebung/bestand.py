@@ -6,6 +6,7 @@ Versand, Postfach einlesen), nicht von Hand in Tabellen geschrieben. Personalnum
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
@@ -262,6 +263,17 @@ def _take_over(db, path: Path, rows: list[dict]):
     return result
 
 
+@contextmanager
+def _dispatch_day(day: date):
+    """Der Hauptversand liegt in der Übung zurück: seine Fristen waren damals noch nicht nah."""
+    from webapp.services import deadlines as rule
+    today, rule._today = rule._today, lambda: day
+    try:
+        yield
+    finally:
+        rule._today = today
+
+
 def _send_everything_ready(app, db, cycle_id) -> None:
     from webapp.services import dispatch_runs
     run_id = dispatch_runs.start(db, cycle_id, mode='send', sender_email=HR_MAILBOX, request_key=uuid.uuid4().hex,
@@ -306,7 +318,8 @@ def build(app, outlook, directory: Path, today: date) -> dict:
         first = _take_over(db, sources / 'Personaldaten_Stand_1.xlsx', first_export(today))
         cycle_id = create_cycle(db, review_year=year, sap_import_id=first.import_id,
                                 review_due_date=review_due, outlook_due_date=outlook_due)
-        _send_everything_ready(app, db, cycle_id)
+        with _dispatch_day(today - timedelta(days=30)):
+            _send_everything_ready(app, db, cycle_id)
         # Ein Eintritt nach dem Hauptversand: die App nimmt ihn mit der Übernahme auf, seine Unterlagen
         # sind für den Nachversand bereit. Was die App nicht aufnehmen konnte, nimmt HR hier auf.
         _take_over(db, sources / 'Personaldaten_Stand_2.xlsx', second_export(today))

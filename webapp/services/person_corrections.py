@@ -1,6 +1,13 @@
-"""Separate correction drafts; never replace a manager's original dispatch record."""
+"""Separate correction drafts; never replace a manager's original dispatch record.
+
+The deadlines (``deadlines``) are set when the draft is handed to Outlook, not when the documents
+are made: prepared documents HR never uses change nothing. The mail gets its sentence with the
+deadlines in the same step (``with_deadlines``), so it names exactly what was written; the page
+shows the sentence beforehand. A draft discarded later keeps the deadline, as in a dispatch run.
+"""
 import hashlib
 import json
+import re
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +15,7 @@ from .word_packages import create_word_package
 from .word_dispatch import _mail_html, _stamp
 from .mail_attachments import outlook_attachments, package_documents
 from .outlook_lock import package_lock
+from . import deadlines
 from webapp.adapters.outlook import OutlookDraftAdapter
 
 
@@ -27,6 +35,31 @@ def person(connection, case_id, cycle_id):
         from .part_responsibilities import case_parts
         row['parts']=[p for p in case_parts(connection,case_id) if p['required']]
     return row
+
+
+def deadline_sentence(value, documents):
+    """«Frist für die Rücksendung: …» for the documents of one person; '' when none is known."""
+    dates = {part['kind']: part['due_date'] for part in value['parts']}
+    labels = {'review':'Rückblick','probation':'Rückblick Probezeit','outlook':'Ausblick'}
+    named = [(labels[d['kind']], dates.get('review' if d['kind']=='probation' else d['kind'])) for d in documents]
+    texts = [f"{label} bis {date.fromisoformat(due).strftime('%d.%m.%Y')}" for label, due in named if due]
+    return f"Frist für die Rücksendung: {', '.join(texts)}." if texts else ''
+
+
+def upcoming_deadlines(connection, manifest):
+    """The sentence the mail would get if the draft were made now; writes nothing."""
+    if manifest.get('probation_request'): return ''
+    parts = deadlines.document_parts(connection, manifest['documents'])
+    return deadline_sentence(deadlines.for_mail(connection, manifest['cycle_id'], parts), manifest['documents'])
+
+
+def with_deadlines(body, sentence):
+    """The text with the sentence before the closing words («Freundliche Grüsse»), or at the end."""
+    body = body.replace('\r\n','\n').strip()
+    if not sentence: return body
+    closing = [m.start() for m in re.finditer(r'\n\n(?=[^\n]*\b(?:Grüsse|Gruss)\b)', body)]
+    at = closing[-1] if closing else len(body)
+    return body[:at] + '\n\n' + sentence + body[at:]
 
 
 def prepare(connection, *, case, kinds, template_paths, output_dir):
@@ -59,7 +92,7 @@ def prepare(connection, *, case, kinds, template_paths, output_dir):
         subject=f"Ausblick fürs Restjahr – {case['first_name']} {case['last_name']}"
         body=(f"{greeting} {case['manager_first_name']}\n\nIm Anhang erhältst du den Ausblick für {case['first_name']} {case['last_name']} "
               f"vom {show(part['period_start'])} bis {show(part['period_end'])}. Bitte sende den ausgefüllten Ausblick "
-              f"bis {show(part['due_date'])} als PDF S/MIME-verschlüsselt an HR.\n\nFreundliche Grüsse\nHR")
+              "als PDF S/MIME-verschlüsselt an HR.\n\nFreundliche Grüsse\nHR")
     now = _stamp()
     cur = connection.execute('''INSERT INTO word_person_corrections(case_id,stored_path,manifest_json,recipient_email,subject,body_text,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)''', (case['case_id'],str(path),json.dumps(manifest,ensure_ascii=False),case['recipient_email'] or '',subject,body,now,now))
     connection.commit()
@@ -85,7 +118,7 @@ from .outlook_lock import serialized_goal_delivery, check_goal_workflow
 
 
 @serialized_goal_delivery
-def act(connection, *, correction_id, action, template_paths, sender_email, subject='', body='', checked=False, adapter=None):
+def act(connection, *, correction_id, action, template_paths, sender_email, subject='', body='', checked=False, adapter=None, user_id=None):
     row = connection.execute('SELECT * FROM word_person_corrections WHERE id=?',(correction_id,)).fetchone()
     if not row: raise ValueError('Unterlagen nicht gefunden.')
     with package_lock(Path(row['stored_path']).parents[1] / ('case-' + hashlib.sha256(row['case_id'].encode()).hexdigest())):
@@ -125,7 +158,19 @@ def act(connection, *, correction_id, action, template_paths, sender_email, subj
                 _, current = create_word_package(connection,cycle_id=case['cycle_id'],manager_pn=case['manager_pn'],case_id=case['case_id'],document_kinds=[d['kind'] for d in manifest['documents']],template_paths=template_paths,output_dir=Path(tmp))
                 if current['documents'] != manifest['documents']:
                     raise ValueError('Grundlagen dieser Formulare haben sich geändert. Bitte neu erzeugen.')
-        connection.execute("UPDATE word_person_corrections SET status='processing',subject=?,body_text=?,updated_at=? WHERE id=?",(subject.strip(),body.strip(),_stamp(),correction_id));connection.commit()
+        # Deadlines, text and reservation in one transaction, committed before Outlook.
+        try:
+            connection.execute('BEGIN IMMEDIATE')
+            stamp = _stamp();sentence = ''
+            if not manifest.get('probation_request'):
+                sentence = deadline_sentence(deadlines.set_for_dispatch(connection,cycle_id=manifest['cycle_id'],manager_pn=manifest['manager_pn'],
+                    parts=deadlines.document_parts(connection,manifest['documents']),stamp=stamp,user_id=user_id),manifest['documents'])
+            body = with_deadlines(body,sentence)
+            connection.execute("UPDATE word_person_corrections SET status='processing',subject=?,body_text=?,updated_at=? WHERE id=?",(subject.strip(),body,stamp,correction_id))
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         try:
             with outlook_attachments(row['stored_path'], package_documents(manifest)) as attachments:
                 result = (adapter or OutlookDraftAdapter()).create_encrypted_draft(sender_email=sender_email,recipient_email=row['recipient_email'],subject=subject.strip(),body_html=_mail_html(body),attachments=attachments)

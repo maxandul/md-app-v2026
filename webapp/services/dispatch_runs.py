@@ -18,10 +18,9 @@ with a fixed reason, and they go along with the next run once corrected.
                 Outlook not reachable, unconfirmed encryption or an unclear
                 outcome hold the run (``pause_code``); «Weiter» goes on. Managers
                 not sent are tried again with «Erneut versuchen», with a new package.
-* ``follow_up`` the deadline of its own of a later dispatch («Nachversand»): a part whose
-                deadline is missing, past or less than 14 days away gets the date of the run
-                (default: today plus 14 days), written with the reservation of the
-                package. The mail names the deadline of each document.
+* ``new_deadline`` a part whose own deadline is missing, past or less than 14 days away
+                gets the date of the run (default: today plus 14 days; ``deadlines``), written
+                with the reservation of the package. The mail names the deadline of each document.
 * ``resolve_unclear`` HR says what happened to interrupted mails, several at once.
 * ``settle_drafts`` all drafts confirmed as sent, or discarded, at once.
 
@@ -36,7 +35,7 @@ and codes only, never names, addresses, file names or paths.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 import json
 import logging
 from pathlib import Path
@@ -56,8 +55,6 @@ ADAPTER_EXTENSION = 'md_dispatch_run_outlook'
 MODES = ('send', 'draft')
 SUBJECT_LIMIT = 200
 BODY_LIMIT = 20000
-# A later dispatch leaves at least this many days: a nearer deadline is replaced by the one of the run.
-FOLLOW_UP_DAYS = 14
 # The values ``word_dispatch.word_message`` fills in.
 PLACEHOLDERS = ('greeting', 'manager_name', 'manager_first_name', 'years', 'review_year', 'outlook_year',
                 'review_due', 'outlook_due', 'sender_email', 'attachment_instructions', 'introduction')
@@ -430,95 +427,47 @@ def obstacles(plan_value: dict, template_paths: dict) -> str:
             'Einrichtung hinterlegt ist.')
 
 
-# --- Deadline of a later dispatch ---------------------------------------------------------------
+# --- Deadline of a dispatch ---------------------------------------------------------------------
+# The rule itself is in ``deadlines``. The date of a run keeps its earlier name ``follow_up_due_date``
+# (column, form field and parameter), from when only a later dispatch of a cycle set one.
 
 
-def _today() -> date:
-    return date.today()
-
-
-def _after(day: date) -> str:
-    return (day + timedelta(days=FOLLOW_UP_DAYS)).isoformat()
-
-
-def follow_up(db, cycle_id, plan_value: dict) -> dict | None:
-    """The deadline a run of ``plan_value`` would set, or None for the first dispatch of the cycle.
+def new_deadline(plan_value: dict) -> dict:
+    """The deadline a run of ``plan_value`` would set.
 
     ``due_date``: the default (today plus 14 days); ``earliest``: today; ``documents``: the ready parts whose
-    own deadline is missing, past or less than 14 days away. Reads only.
+    own deadline is missing, past or less than 14 days away.
     """
-    from . import cycle_follow
-    if cycle_follow.follows(db, cycle_id):
-        return None
-    due_date = _after(_today())
+    due_date = deadlines.dispatch_date()
     near = sum(1 for group in plan_value['groups'] for part in group['parts'] if part['due_date'] < due_date)
-    return {'due_date': due_date, 'earliest': _today().isoformat(), 'documents': near}
+    return {'due_date': due_date, 'earliest': deadlines._today().isoformat(), 'documents': near}
 
 
-def follow_up_date(value) -> str:
-    """The date HR entered for a later dispatch, None for the default. Raises ValueError."""
+def new_deadline_date(value) -> str:
+    """The date HR entered as the new deadline, None for the default. Raises ValueError."""
     if value is None:
-        return _after(_today())
+        return deadlines.dispatch_date()
     try:
         chosen = date.fromisoformat(str(value).strip())
     except ValueError:
         raise ValueError('Bitte ein gültiges Datum als neue Frist angeben.') from None
-    if chosen < _today():
+    if chosen < deadlines._today():
         raise ValueError('Die neue Frist darf nicht in der Vergangenheit liegen.')
     return chosen.isoformat()
 
 
-def _own_deadline(run: dict, due_date: str) -> str:
-    """The deadline that holds for a part with ``due_date`` in this later dispatch.
+def _renew_deadline(db, run: dict) -> None:
+    """A run going on after its own date passed gets a new one, so that no mail names a past deadline.
 
-    Far enough away, it stays. Otherwise the date of the run holds, but a deadline is never
-    shortened: a later one stays (HR chose an early date, or the part came near only since the start).
+    The same for a run without a date (a first dispatch started before the rule held for it).
     """
-    if due_date >= _after(_today()):
-        return due_date
-    return max(run['follow_up_due_date'], due_date)
-
-
-def _mail_deadlines(db, run: dict, parts: list[dict]) -> dict:
-    """The deadlines the mail names: per part, and per kind for a kind without a part in the package."""
-    cycle = db.execute('SELECT review_due_date,outlook_due_date FROM cycles WHERE id=?', (run['cycle_id'],)).fetchone()
-    return {'parts': [{'case_id': part['case_id'], 'kind': part['kind'],
-                       'due_date': _own_deadline(run, part['due_date'])} for part in parts],
-            'review': _own_deadline(run, cycle['review_due_date'] or ''),
-            'outlook': _own_deadline(run, cycle['outlook_due_date'] or '')}
-
-
-def _set_deadlines(db, run: dict, group: dict, stamp: str) -> dict:
-    """Write the deadlines of the parts of one package in the open transaction; returns ``_mail_deadlines``.
-
-    A part that already has the date of the run (a retry) is left as it is.
-    """
-    current = {row['id']: row['due_date'] for row in db.execute(
-        'SELECT id,due_date FROM document_obligations WHERE id IN (SELECT value FROM json_each(?))',
-        (json.dumps([part['obligation_id'] for part in group['parts']]),))}
-    parts = [{**part, 'due_date': current[part['obligation_id']]} for part in group['parts']]
-    for part in parts:
-        due_date = _own_deadline(run, part['due_date'])
-        if due_date == part['due_date']:
-            continue
-        db.execute('UPDATE document_obligations SET due_date=?,updated_at=? WHERE id=?',
-                   (due_date, stamp, part['obligation_id']))
-        db.execute('''INSERT INTO deadline_changes(cycle_id,obligation_id,manager_pn,scope,document_kind,
-            old_due_date,new_due_date,reason,user_id,created_at) VALUES (?,?,?,'case',?,?,?,?,?,?)''',
-                   (run['cycle_id'], part['obligation_id'], group['manager_pn'], part['kind'], part['due_date'],
-                    due_date, deadlines.FOLLOW_UP_REASON, run['user_id'], stamp))
-    return _mail_deadlines(db, run, parts)
-
-
-def _renew_follow_up(db, run: dict) -> None:
-    """A run going on after its own date passed gets a new one, so that no mail names a past deadline."""
-    if not run['follow_up_due_date'] or run['follow_up_due_date'] >= _today().isoformat():
+    if run['follow_up_due_date'] >= deadlines._today().isoformat():
         return
-    run['follow_up_due_date'] = _after(_today())
+    run['follow_up_due_date'] = deadlines.dispatch_date()
     with db:
         db.execute('UPDATE hr_dispatch_runs SET follow_up_due_date=? WHERE id=?', (run['follow_up_due_date'], run['id']))
         decisions._audit(db, run['user_id'], 'dispatch_run_deadline_renewed', 'hr_dispatch_runs', run['id'],
-                         {'days': FOLLOW_UP_DAYS}, _stamp())
+                         {'days': deadlines.DISPATCH_DAYS}, _stamp())
 
 
 # --- Text ---------------------------------------------------------------------------------------
@@ -602,18 +551,15 @@ def preview(db, cycle_id, *, template_paths: dict, work_dir, sender_email: str, 
             follow_up_due_date: str | None = None) -> dict:
     """The mail one manager of the plan would get, with the text as edited. Raises ValueError.
 
-    ``follow_up_due_date``: the date entered for a later dispatch (None: the default).
+    ``follow_up_due_date``: the date entered as the new deadline (None: the default).
     """
     subject, body = templates(subject_template, body_template)
-    own = follow_up(db, cycle_id, {'groups': []})
-    due_date = follow_up_date(follow_up_due_date) if own else ''
+    due_date = new_deadline_date(follow_up_due_date)
     made = sample(db, cycle_id, template_paths=template_paths, work_dir=work_dir, manager_pn=manager_pn, limit=limit)
     group = made['group']
     # The run gives every package its stage key; the list of documents follows from it.
-    manifest = {**made['manifest'], 'stage_key': 'vorschau'}
-    if own:
-        run = {'cycle_id': cycle_id, 'follow_up_due_date': due_date}
-        manifest['deadlines'] = _mail_deadlines(db, run, group['parts'])
+    manifest = {**made['manifest'], 'stage_key': 'vorschau',
+                'deadlines': deadlines.for_mail(db, cycle_id, group['parts'], due_date)}
     subject, body_html = compose(db, cycle_id, group['manager_pn'], manifest, sender_email=sender_email,
                                  subject_template=subject, body_template=body)
     return {'subject': subject, 'body_html': body_html, 'recipient': group['email'],
@@ -696,8 +642,8 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, templ
           follow_up_due_date: str | None = None) -> int:
     """A new run with the text for all its mails. Raises ValueError.
 
-    ``follow_up_due_date``: the date HR entered for a later dispatch (None: the default,
-    ``follow_up``); the first dispatch of a cycle ignores it.
+    ``follow_up_due_date``: the date HR entered as the new deadline (None: the default,
+    ``new_deadline``).
 
     The same ``request_key`` (one confirmation, clicked twice or sent from two
     windows) gives the run it started, never a second one. While a run is going
@@ -726,8 +672,8 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, templ
     problem = obstacles(current, template_paths)
     if problem:
         raise ValueError(problem)
-    own = follow_up(db, cycle_id, current)
-    own_date = follow_up_date(follow_up_due_date) if own else ''
+    due_date = new_deadline_date(follow_up_due_date)
+    renewed = new_deadline(current)['documents']
     held: dict[str, int] = {}
     for part in current['held']:
         held[part['reason']] = held.get(part['reason'], 0) + 1
@@ -747,7 +693,7 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, templ
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                             (cycle_id, user_id, mode, sender_email, subject, body, json.dumps(limit, sort_keys=True),
                              uuid.uuid4().hex, request_key, json.dumps(held, sort_keys=True), stamp, stamp,
-                             own_date)).lastrowid
+                             due_date)).lastrowid
         # Packages of the earlier page that never reached Outlook: their parts go with this run.
         prepared = prepared_packages(db, cycle_id)
         discarded = db.execute(f'''UPDATE word_dispatch_packages SET discarded_at=? WHERE discarded_at=''
@@ -759,8 +705,8 @@ def start(db, cycle_id, *, mode: str, sender_email: str, request_key: str, templ
                    'limited': bool(limit['org_units'] or limit['manager_pns']), 'edited': edited}
         if discarded:
             details['discarded'] = discarded
-        if own and own['documents']:
-            details['new_deadlines'] = own['documents']
+        if renewed:
+            details['new_deadlines'] = renewed
         decisions._audit(db, user_id, 'dispatch_run_started', 'hr_dispatch_runs', run_id, details, stamp)
         db.commit()
     except ValueError:
@@ -790,9 +736,9 @@ def _reserve(db, run: dict, group: dict, *, template_paths: dict, directory: Pat
         db.rollback()
         return None
     # Before the snapshot, which holds the deadlines: undone with the package if it cannot be made.
-    extra = {'dispatch_run_id': run['id']}
-    if run['follow_up_due_date']:
-        extra['deadlines'] = _set_deadlines(db, run, group, stamp)
+    extra = {'dispatch_run_id': run['id'], 'deadlines': deadlines.set_for_dispatch(
+        db, cycle_id=run['cycle_id'], manager_pn=group['manager_pn'], parts=group['parts'], stamp=stamp,
+        user_id=run['user_id'], chosen=run['follow_up_due_date'])}
     snapshot = source_snapshot(db, cycle_id=run['cycle_id'], manager_pn=group['manager_pn'],
                                template_paths=template_paths, selected_parts=group['selected_parts'])
     package_id, manifest = stages.write_package(
@@ -970,7 +916,7 @@ def step(db, run_id: int, *, template_paths: dict, output_dir, adapter=None, use
             with db:
                 db.execute("UPDATE hr_dispatch_runs SET pause_code='' WHERE id=?", (run_id,))
             run['pause_code'] = ''
-        _renew_follow_up(db, run)
+        _renew_deadline(db, run)
         current = plan(db, run['cycle_id'], limit=run['scope'])
         made = {row['manager_pn']: row['status'] for row in db.execute(
             'SELECT manager_pn,status FROM hr_dispatch_run_items WHERE run_id=?', (run_id,))}

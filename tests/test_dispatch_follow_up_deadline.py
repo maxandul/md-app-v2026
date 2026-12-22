@@ -1,6 +1,6 @@
-"""A later dispatch («Nachversand») gives documents with a past or near deadline a deadline of its own.
+"""Every dispatch run gives documents with a past or near deadline a new one, the first and a later one.
 
-Invented data only; Outlook is replaced by a stand-in, no mail leaves the test. ``runs._today``
+Invented data only; Outlook is replaced by a stand-in, no mail leaves the test. ``deadlines._today``
 is a fixed day of the test, so nothing depends on the time of day.
 """
 from datetime import date, timedelta
@@ -18,19 +18,15 @@ FIELD = 'name="follow_up_due_date"'
 BODY = '{greeting}\n\nRückblick {review_due}, Ausblick {outlook_due}.'
 
 
-class FollowUpFixture(RunFixture):
-    """The first dispatch of the cycle is out; single parts then move to the manager 111117."""
+class DeadlineFixture(RunFixture):
+    """A cycle not yet dispatched, on a day the test sets."""
 
     def setUp(self):
         super().setUp()
         self.day = date.today()
-        patcher = patch.object(runs, '_today', side_effect=lambda: self.day)
+        patcher = patch.object(deadlines, '_today', side_effect=lambda: self.day)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.due(-30)
-        self.begin('send')
-        self.assertEqual(self.sent(), ['111116', '111117', '111118'])
-        self.mails.calls.clear()
 
     def iso(self, days):
         return (self.day + timedelta(days=days)).isoformat()
@@ -64,7 +60,7 @@ class FollowUpFixture(RunFixture):
             'SELECT obligation_id,old_due_date,new_due_date,reason,scope FROM deadline_changes ORDER BY id')]
 
     def change(self, obligation_id, old, new):
-        return (obligation_id, self.iso(old), self.iso(new), deadlines.FOLLOW_UP_REASON, 'case')
+        return (obligation_id, self.iso(old), self.iso(new), deadlines.DISPATCH_REASON, 'case')
 
     def cycle_dates(self):
         return tuple(self.db.execute('SELECT review_due_date,outlook_due_date FROM cycles WHERE id=?',
@@ -76,6 +72,18 @@ class FollowUpFixture(RunFixture):
             WHERE cycle_id=? AND manager_pn='111116' AND required=1 AND document_kind IN ('review','outlook')
             GROUP BY employee_pn HAVING COUNT(DISTINCT document_kind)=2 ORDER BY employee_pn LIMIT ?''',
                                                (self.cycle_id, count))]
+
+
+class FollowUpFixture(DeadlineFixture):
+    """The first dispatch of the cycle is out and its deadline is past; single parts then move to the manager 111117."""
+
+    def setUp(self):
+        super().setUp()
+        self.due(60)
+        self.begin('send')
+        self.assertEqual((self.sent(), self.changes()), (['111116', '111117', '111118'], []))
+        self.mails.calls.clear()
+        self.due(-30)
 
 
 class ConfirmationTest(FollowUpFixture):
@@ -149,30 +157,29 @@ class DeadlineTest(FollowUpFixture):
         self.assertEqual(self.changes(), [self.change(past, -30, 5)])
         self.assertIn(f'· Frist {self.label(10)}', self.mails.calls[0]['body_html'])
 
+    def test_history_names_a_change_with_the_earlier_reason_the_same_way(self):
+        part = self.part('111113', 'outlook')['id']
+        with self.db:
+            self.db.execute('''INSERT INTO deadline_changes(cycle_id,obligation_id,manager_pn,scope,document_kind,
+                old_due_date,new_due_date,reason,created_at) VALUES (?,?,'111117','case','outlook','',?,?,'')''',
+                            (self.cycle_id, part, self.iso(14), 'Nachversand nach abgelaufener oder naher Frist'))
+        texts = [row['text'] for row in person_history.entries(self.db, '111113')['rows']]
+        self.assertIn(f'Frist für den Ausblick 2026 auf {self.label(14)} geändert (beim Versand).', texts)
+
     def test_missing_deadline_gets_the_one_of_the_run(self):
         part = self.move()
         self.due(None, part)
         self.begin('send')
         self.assertEqual(self.due_date(part), self.iso(14))
         texts = [row['text'] for row in person_history.entries(self.db, '111113')['rows']]
-        self.assertIn(f'Frist für den Ausblick 2026 auf {self.label(14)} geändert (Nachversand).', texts)
+        self.assertIn(f'Frist für den Ausblick 2026 auf {self.label(14)} geändert (beim Versand).', texts)
 
-    def test_history_of_the_person_names_the_later_dispatch(self):
+    def test_history_of_the_person_names_the_dispatch(self):
         self.move()
         self.begin('send')
         texts = [row['text'] for row in person_history.entries(self.db, '111113')['rows']]
-        self.assertIn(f'Frist für den Ausblick 2026 von {self.label(-30)} auf {self.label(14)} geändert (Nachversand).',
+        self.assertIn(f'Frist für den Ausblick 2026 von {self.label(-30)} auf {self.label(14)} geändert (beim Versand).',
                       texts)
-
-    def test_first_dispatch_changes_nothing(self):
-        with self.db:
-            self.db.execute("UPDATE word_mail_deliveries SET status='cancelled'")
-        self.assertNotIn(FIELD, self.page())
-        self.begin('send', follow_up_due_date=self.iso(20))
-        self.assertEqual((len(self.mails.calls), self.changes()), (3, []))
-        self.assertEqual({row[0] for row in self.db.execute('SELECT due_date FROM document_obligations')}, {self.iso(-30)})
-        self.assertIn(f'Bis zum {self.label(-30)}:', self.mails.calls[0]['body_html'])
-        self.assertNotIn('· Frist', self.mails.calls[0]['body_html'])
 
     def test_package_that_cannot_be_made_changes_no_deadline(self):
         part = self.move()
@@ -181,6 +188,76 @@ class DeadlineTest(FollowUpFixture):
         self.assertEqual((self.due_date(part), self.changes()), (self.iso(-30), []))
         self.proceed()
         self.assertEqual(self.changes(), [self.change(part, -30, 14)])
+
+
+class FirstDispatchTest(DeadlineFixture):
+    """The same rule for the first dispatch of a cycle."""
+
+    def test_past_deadline_gets_the_new_one_with_its_change_and_reminder_only_after_it(self):
+        self.due(-30)
+        self.assertIn('Neue Frist für 15 Unterlagen mit abgelaufener oder naher Frist', self.page())
+        preview = self.post('/vorschau', preview_manager_pn='111116', body_template=BODY).json
+        self.assertEqual(self.changes(), [])
+        self.begin('send', body_template=BODY)
+        parts_ = [row[0] for row in self.db.execute("SELECT id FROM document_obligations WHERE due_date=? ORDER BY id",
+                                                    (self.iso(14),))]
+        self.assertEqual(len(parts_), 15)
+        self.assertEqual(sorted(self.changes()), [self.change(part, -30, 14) for part in parts_])
+        self.assertEqual(self.cycle_dates(), (self.iso(-30),) * 2)
+        bodies = {call['recipient_email']: call['body_html'] for call in self.mails.calls}
+        self.assertEqual(bodies['person-111116@example.invalid'], preview['body_html'])
+        for body in bodies.values():
+            self.assertEqual(body.count(f'· Frist {self.label(14)}'), 5)
+            self.assertNotIn(self.label(-30), body)
+        for days, documents in ((0, 0), (14, 0), (15, 15)):
+            with self.subTest(days=days):
+                self.assertEqual(reminder_batches.plan(self.db, self.cycle_id, today=self.day + timedelta(days=days))
+                                 ['documents'], documents)
+
+    def test_only_the_part_concerned_changes_and_the_mail_names_each_deadline(self):
+        self.due(60)
+        near, far = self.part('111113', 'outlook')['id'], self.part('111113', 'review')['id']
+        self.due(3, near)
+        self.due(90, far)
+        self.assertIn('Neue Frist für 1 Unterlage ', self.page())
+        self.begin('send', body_template=BODY, follow_up_due_date=self.iso(20))
+        self.assertEqual(self.changes(), [self.change(near, 3, 20)])
+        self.assertEqual(self.due_date(far), self.iso(90))
+        body = next(call['body_html'] for call in self.mails.calls if self.label(20) in call['body_html'])
+        lines = dict(re.findall(r'(Ausblick|Rückblick)_\S*_111113\.docx · [^<]*?Frist (\d\d\.\d\d\.\d{4})', body))
+        self.assertEqual(lines, {'Ausblick': self.label(20), 'Rückblick': self.label(90)})
+        self.assertNotIn(self.label(3), body)
+
+    def test_without_a_part_concerned_there_is_no_field_and_no_change(self):
+        self.due(60)
+        self.assertNotIn(FIELD, self.page())
+        self.begin('send')
+        self.assertEqual((len(self.mails.calls), self.changes()), (3, []))
+        self.assertIn(f'Bis zum {self.label(60)}:', self.mails.calls[0]['body_html'])
+        self.assertIn(f'· Frist {self.label(60)}', self.mails.calls[0]['body_html'])
+
+    def test_discarded_drafts_leave_the_deadline_and_the_cycle_follows_again(self):
+        self.due(-30)
+        self.begin('draft')
+        with self.db:
+            self.db.execute("UPDATE word_mail_deliveries SET status='cancelled'")
+        self.assertTrue(cycle_follow.follows(self.db, self.cycle_id))
+        cycle = self.db.execute('SELECT * FROM cycles WHERE id=?', (self.cycle_id,)).fetchone()
+        self.assertEqual(cycle_follow.touched_cases(self.db, cycle), set())
+        self.begin('draft')
+        self.assertEqual((len(self.mails.calls), len(self.changes())), (6, 15))
+
+    def test_run_started_without_a_date_gets_the_default_when_it_goes_on(self):
+        self.due(-30)
+        self.mails.failures[1] = OutlookUnavailableError('Outlook fehlt.')
+        self.begin('send')
+        with self.db:  # as a first dispatch started before the rule held for it
+            self.db.execute("UPDATE hr_dispatch_runs SET follow_up_due_date=''")
+            self.db.execute('DELETE FROM deadline_changes')
+        self.due(-30)
+        self.proceed()
+        self.assertEqual(len(self.changes()), 15)
+        self.assertNotIn(self.label(-30), self.mails.calls[-1]['body_html'])
 
 
 class ContinueTest(FollowUpFixture):
@@ -293,7 +370,8 @@ class EffectTest(FollowUpFixture):
         part, case_id = self.part('111113', 'outlook')
         cycle = self.db.execute('SELECT * FROM cycles WHERE id=?', (self.cycle_id,)).fetchone()
         self.assertNotIn(case_id, cycle_follow.touched_cases(self.db, cycle))
-        for reason, touched in ((deadlines.FOLLOW_UP_REASON, False), ('Ferien', True)):
+        for reason, touched in ((deadlines.DISPATCH_REASON, False), (deadlines.FOLLOW_UP_REASON, False),
+                                ('Ferien', True)):
             with self.subTest(reason=reason):
                 with self.db:
                     self.db.execute('''INSERT INTO deadline_changes(cycle_id,obligation_id,manager_pn,scope,document_kind,
@@ -303,7 +381,8 @@ class EffectTest(FollowUpFixture):
 
     def test_texts_have_no_sharp_s(self):
         source = Path(__file__).resolve().parents[1] / 'webapp'
-        for name in ('services/dispatch_runs.py', 'services/word_dispatch.py', 'services/reminder_batches.py',
+        for name in ('services/dispatch_runs.py', 'services/word_dispatch.py', 'services/deadlines.py',
+                     'services/person_corrections.py', 'services/redeliveries.py', 'templates/person_word_correction.html', 'services/reminder_batches.py',
                      'services/person_history.py', 'templates/shipping/run.html',
                      'migrations/025_dispatch_follow_up_deadline.sql'):
             with self.subTest(name=name):

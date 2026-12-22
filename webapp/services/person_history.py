@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import json
 
 from . import part_delivery
-from .deadlines import FOLLOW_UP_REASON
+from .deadlines import APP_REASONS
 from .dialog_events import EVENT_TYPE_LABELS, SCOPE_LABELS
 from .intake_views import date_label
 from .return_review import ACTION_LABELS
@@ -135,7 +135,7 @@ def entries(db, pn, *, page=1):
                 ORDER BY d.created_at DESC,d.id DESC LIMIT ?''', [*cycles, *obligations, limit]):
             label = _part(cases, obligations[row['obligation_id']], row['document_kind'])
             before = f"von {date_label(row['old_due_date'])} " if row['old_due_date'] else ''
-            why = ' (Nachversand)' if row['reason'] == FOLLOW_UP_REASON else ''
+            why = ' (beim Versand)' if row['reason'] in APP_REASONS else ''
             add(row['created_at'], f"Frist für den {label} {before}auf {date_label(row['new_due_date'])} geändert{why}.", row['email'])
 
     documents = {r['id']: (r['case_id'], r['document_kind']) for r in db.execute(

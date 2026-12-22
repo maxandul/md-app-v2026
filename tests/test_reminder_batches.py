@@ -237,7 +237,8 @@ class SendTest(BatchFixture, unittest.TestCase):
     def test_drafts_count_as_reminded(self):
         html = self.begin('draft')
         self.assertEqual([call['method'] for call in self.mails.calls], ['draft'] * 3)
-        self.assertIn('3 Entwürfe in Outlook abgelegt (15 Unterlagen).', html)
+        self.assertIn('3 Entwürfe (15 Unterlagen) liegen in Outlook und müssen dort noch gesendet werden. '
+                      'Die Führungskräfte gelten als erinnert.', html)
         self.assertEqual({row['status'] for row in self.rows()}, {'draft_created'})
         self.assertEqual({row['outlook_entry_id'] for row in self.rows()}, {'entry-1', 'entry-2', 'entry-3'})
         self.assertEqual(self.plan()['messages'], 0)

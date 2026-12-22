@@ -146,7 +146,10 @@ def _confirmation(db, cycle_id) -> dict:
     confirm = {'plan': plan, 'limit': limit, 'limited': bool(limit['org_units'] or limit['manager_pns']),
                'subject': text.get('subject') or DEFAULT_WORD_SUBJECT, 'body': text.get('body') or DEFAULT_WORD_BODY,
                'sender': '', 'problem': runs.obstacles(plan, _paths()),
-               'request_key': secrets.token_urlsafe(24), 'placeholders': runs.PLACEHOLDERS}
+               'request_key': secrets.token_urlsafe(24), 'placeholders': runs.PLACEHOLDERS,
+               'follow_up': runs.follow_up(db, cycle_id, plan) if plan['messages'] else None}
+    if confirm['follow_up'] and text.get('due_date'):
+        confirm['follow_up']['due_date'] = text['due_date']
     try:
         confirm['sender'] = _sender()
     except ValueError as exc:
@@ -164,7 +167,8 @@ def preview(cycle_id):
         data = runs.preview(db, cycle_id, template_paths=_paths(), work_dir=_output_dir(), sender_email=_sender(),
                             manager_pn=request.form.get('preview_manager_pn', '')[:20],
                             subject_template=request.form.get('subject_template', ''),
-                            body_template=request.form.get('body_template', ''), limit=_limit_from(request.form))
+                            body_template=request.form.get('body_template', ''), limit=_limit_from(request.form),
+                            follow_up_due_date=request.form.get('follow_up_due_date'))
     except (ValueError, OSError) as exc:
         return {'error': str(exc) or 'Vorschau nicht möglich.'}, 400
     return {'subject': data['subject'], 'body_html': data['body_html'],
@@ -199,6 +203,7 @@ def start(cycle_id):
     _no_outlook_in_test()
     subject = request.form.get('subject_template', '')
     body = request.form.get('body_template', '')
+    due_date = request.form.get('follow_up_due_date')
     limit = _limit_from(request.form)
     with ExitStack() as stack:
         if not _exclusive(stack):
@@ -206,11 +211,12 @@ def start(cycle_id):
         try:
             run_id = runs.start(db, cycle_id, mode=request.form.get('mode', ''), sender_email=_sender(),
                                 request_key=request.form.get('request_key', ''), template_paths=_paths(),
-                                subject_template=subject, body_template=body, limit=limit, user_id=actor())
+                                subject_template=subject, body_template=body, limit=limit, user_id=actor(),
+                                follow_up_due_date=due_date)
         except ValueError as exc:
             flash(str(exc), 'error')
             session[TEXT_SESSION_KEY] = {'subject': subject[:runs.SUBJECT_LIMIT + 50],
-                                         'body': body[:runs.BODY_LIMIT + 50]}
+                                         'body': body[:runs.BODY_LIMIT + 50], 'due_date': (due_date or '')[:10]}
             return _page(cycle_id, org_unit=limit['org_units'], manager_pn=limit['manager_pns'])
         return _step(db, run_id, cycle_id)
 

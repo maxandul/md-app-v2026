@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 
 from . import part_delivery
+from .deadlines import FOLLOW_UP_REASON
 from .dialog_events import EVENT_TYPE_LABELS, SCOPE_LABELS
 from .intake_views import date_label
 from .return_review import ACTION_LABELS
@@ -128,12 +129,14 @@ def entries(db, pn, *, page=1):
             JOIN dialog_events de ON de.id=o.dialog_event_id WHERE de.legacy_case_id IN ({marks})''', ids)}
     cycles = sorted({c['cycle_id'] for c in cases.values()})
     if obligations:
-        for row in db.execute(f'''SELECT d.obligation_id,d.document_kind,d.old_due_date,d.new_due_date,d.created_at,u.email
+        for row in db.execute(f'''SELECT d.obligation_id,d.document_kind,d.old_due_date,d.new_due_date,d.reason,d.created_at,u.email
                 FROM deadline_changes d LEFT JOIN app_users u ON u.id=d.user_id
                 WHERE d.cycle_id IN ({_placeholders(cycles)}) AND d.obligation_id IN ({_placeholders(obligations)})
                 ORDER BY d.created_at DESC,d.id DESC LIMIT ?''', [*cycles, *obligations, limit]):
             label = _part(cases, obligations[row['obligation_id']], row['document_kind'])
-            add(row['created_at'], f"Frist für den {label} von {date_label(row['old_due_date'])} auf {date_label(row['new_due_date'])} geändert.", row['email'])
+            before = f"von {date_label(row['old_due_date'])} " if row['old_due_date'] else ''
+            why = ' (Nachversand)' if row['reason'] == FOLLOW_UP_REASON else ''
+            add(row['created_at'], f"Frist für den {label} {before}auf {date_label(row['new_due_date'])} geändert{why}.", row['email'])
 
     documents = {r['id']: (r['case_id'], r['document_kind']) for r in db.execute(
         f'SELECT id,case_id,document_kind FROM official_documents WHERE case_id IN ({marks})', ids)}

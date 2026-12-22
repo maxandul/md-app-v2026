@@ -36,7 +36,7 @@ from datetime import datetime
 import json
 import logging
 
-from . import cycles
+from . import cycles, deadlines
 from .dialog_events import _bounded_period, _ensure_obligations, default_due_dates, sync_cycle_events
 
 logger = logging.getLogger(__name__)
@@ -82,9 +82,10 @@ TOUCHED = (
     ('hr_part_responsibilities', """SELECT obligations.case_id FROM hr_part_responsibilities r
         JOIN obligations ON obligations.id=r.obligation_id WHERE r.origin<>'preserved'"""),
     ('hr_part_requirements', 'SELECT obligations.case_id FROM hr_part_requirements r JOIN obligations ON obligations.id=r.obligation_id'),
-    # An individual deadline; a deadline for the whole cycle is none.
-    ('deadline_changes', """SELECT obligations.case_id FROM deadline_changes d JOIN obligations ON obligations.id=d.obligation_id
-        WHERE d.scope<>'cycle'"""),
+    # An individual deadline; a deadline for the whole cycle is none, nor one the app set with a later
+    # dispatch: when all its drafts are discarded, the cycle follows again and nobody decided on the person.
+    ('deadline_changes', f"""SELECT obligations.case_id FROM deadline_changes d JOIN obligations ON obligations.id=d.obligation_id
+        WHERE d.scope<>'cycle' AND d.reason<>'{deadlines.FOLLOW_UP_REASON}'"""),
     ('reminder_obligations', 'SELECT obligations.case_id FROM reminder_obligations r JOIN obligations ON obligations.id=r.obligation_id'),
     ('hr_reminder_message_parts', """SELECT obligations.case_id FROM hr_reminder_message_parts r
         JOIN obligations ON obligations.id=r.obligation_id"""),

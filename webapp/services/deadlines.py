@@ -9,6 +9,8 @@ from typing import Any
 
 DOCUMENT_KINDS = {"review": "Rückblick", "outlook": "Ausblick"}
 SCOPES = {"cycle", "manager", "case"}
+# The fixed reason of a deadline the app sets with a later dispatch (``dispatch_runs``).
+FOLLOW_UP_REASON = "Nachversand nach abgelaufener oder naher Frist"
 
 
 def _valid_date(value: str) -> str:

@@ -798,8 +798,11 @@ def result_lines(batch: dict) -> list[str]:
         lines.append(f"{unit(counts['sent_confirmed'], 'Mail', 'Mails')} gesendet "
                      f"({unit(documents['sent_confirmed'], 'Unterlage', 'Unterlagen')}).")
     if counts.get('draft_created'):
-        lines.append(f"{unit(counts['draft_created'], 'Entwurf', 'Entwürfe')} in Outlook abgelegt "
-                     f"({unit(documents['draft_created'], 'Unterlage', 'Unterlagen')}).")
+        one = counts['draft_created'] == 1
+        lines.append(f"{unit(counts['draft_created'], 'Entwurf', 'Entwürfe')} "
+                     f"({unit(documents['draft_created'], 'Unterlage', 'Unterlagen')}) "
+                     + ('liegt in Outlook und muss dort noch gesendet werden. Die Führungskraft gilt als erinnert.' if one
+                        else 'liegen in Outlook und müssen dort noch gesendet werden. Die Führungskräfte gelten als erinnert.'))
     for code, value in sorted(batch['excluded'].items(), key=lambda item: list(EXCLUSIONS).index(item[0])
                               if item[0] in EXCLUSIONS else len(EXCLUSIONS)):
         if code == 'not_delivered':

@@ -814,9 +814,11 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
   - Bekannte Grenzen: Die Wiederherstellung lehnt Sicherungen über 2 GB ab. Eine falsche
     Antwort in der Prüfliste ist sofort übernommen und nur über ein korrigiertes Dokument zu berichtigen.
     Die Automatik liest nur, wenn App und Outlook auf dem Server-PC laufen.
-- [ ] Paket 3 «Fachliche Regeln» (Entscheid des Auftraggebers offen): eigene Frist beim Nachversand
-  nach abgelaufener Frist; ob ein Outlook-Entwurf als Erinnerung zählt; ob ein unplausibles
-  Gesprächsdatum in der SAP-Datei anhalten soll, statt ersetzt zu werden.
+- [x] Paket 3 «Fachliche Regeln», vom Auftraggeber entschieden: Beim Nachversand erhalten Unterlagen mit
+  abgelaufener oder weniger als 14 Tage entfernter Frist eine eigene Frist (Versandtag plus 14 Tage, vor
+  dem Senden änderbar); sie gilt für Mail und Erinnerungen. Ein Erinnerungs-Entwurf in Outlook zählt
+  weiterhin als Erinnerung; die Meldung sagt, dass er dort noch zu senden ist. Ein fehlendes oder
+  unplausibles Gesprächsdatum in der SAP-Datei wird weiterhin ersetzt und hält nichts an.
 - [ ] Paket 4 «Einheitlichkeit» (nach dem Bedientest): ein Wort je Sache, ein Ort für Meldungen, eine
   Form der Bestätigung vor Massenmails, Auswahl in der Gesprächsübersicht, deutsche Platzhalter in
   der Nachrichtenvorlage, Entwickler-Dokumente aus der Hilfe.

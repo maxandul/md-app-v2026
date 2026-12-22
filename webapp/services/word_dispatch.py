@@ -212,12 +212,23 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
         if not value:
             return 'noch nicht festgelegt'
         return date.fromisoformat(value).strftime('%d.%m.%Y')
+    def part_due(doc):
+        return own.get((doc['case_id'], 'review' if doc['kind']=='probation' else doc['kind']), '')
+    def kind_due(kind, label):
+        # A later dispatch names the deadlines of its documents; with several, the list at the end has each one.
+        dates = sorted({part_due(d) for d in manifest['documents'] if (d['kind']=='outlook')==(kind=='outlook')})
+        if not dates:
+            return due(deadlines[kind])+f' (kein {label} beigelegt)'
+        return due(dates[0])+(' (einzelne später, siehe Liste am Schluss)' if len(dates)>1 else '')
     first_name = (row.get('manager_first_name') or '').strip()
     salutation = (row.get('manager_salutation') or '').strip().casefold()
     greeting = {'frau': 'Liebe', 'herr': 'Lieber'}.get(salutation, 'Hallo') if first_name else 'Hallo'
     if first_name:
         greeting += ' ' + first_name
     manifest = json.loads(row.get('manifest_json') or '{}')
+    # Set by a later dispatch only (``dispatch_runs``); every other mail names the deadlines of the cycle.
+    deadlines = manifest.get('deadlines')
+    own = {(p['case_id'],p['kind']): p['due_date'] for p in deadlines['parts']} if deadlines else {}
     documents = package_documents(manifest)
     if not documents:
         attachment_instructions = 'Speichere die Word-Dateien. Falls du ein ZIP erhältst, entpacke es zuerst.'
@@ -229,8 +240,8 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
               'manager_first_name':first_name, 'greeting':greeting,
               'years':f"{row['review_year']}/{row['outlook_year']}",
               'review_year':row['review_year'], 'outlook_year':row['outlook_year'],
-              'review_due':due(row['review_due_date']),
-              'outlook_due':due(row['outlook_due_date']),
+              'review_due':kind_due('review','Rückblick') if deadlines else due(row['review_due_date']),
+              'outlook_due':kind_due('outlook','Ausblick') if deadlines else due(row['outlook_due_date']),
               'sender_email':sender_email,
               'attachment_instructions':attachment_instructions,
               'introduction':'Im Anhang erhältst du die personalisierten Word-Vorlagen für deine Mitarbeitenden.'}
@@ -262,7 +273,8 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
                   '\n\n'+values['attachment_instructions']+' Bitte sende die ausgefüllten Formulare als PDF S/MIME-verschlüsselt an '+sender_email+
                   '. Beachte die Unterschriftenhinweise im jeweiligen Formular. Weitere Jahresaufträge bleiben separat vorgesehen.\n\nFreundliche Grüsse\nHR')
     if manifest.get('stage_key') and body_template.strip():
-        body+='\n\nUnterlagen dieser Versandetappe:\n'+'\n'.join('- '+d['filename']+' · '+d.get('responsibility',{}).get('form_org_unit','') for d in manifest['documents'])
+        body+='\n\nUnterlagen dieser Versandetappe:\n'+'\n'.join('- '+d['filename']+' · '+d.get('responsibility',{}).get('form_org_unit','')
+            +(' · Frist '+due(part_due(d)) if deadlines else '') for d in manifest['documents'])
     return subject, _mail_html(body)
 
 

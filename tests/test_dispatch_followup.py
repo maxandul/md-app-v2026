@@ -271,6 +271,10 @@ class ReminderRuleTest(RunFixture):
         # The part is ready for the new manager on «Versand»; once sent there, it is reminded.
         self.assertEqual([(g['manager_pn'], len(g['parts'])) for g in self.plan()['groups']], [('111117', 1)])
         self.begin('send')
+        # The later dispatch gave the part a deadline of its own: reminded again only once that is over.
+        self.assertEqual(self.reminded(), ({'111116': 4, '111117': 5, '111118': 5}, 0))
+        with self.db:
+            self.db.execute("UPDATE document_obligations SET due_date='2020-01-31'")
         self.assertEqual(self.reminded(), ({'111116': 4, '111117': 6, '111118': 5}, 0))
 
 

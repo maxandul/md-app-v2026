@@ -50,7 +50,7 @@ from .services.documents import (
 )
 from .services.word_pdf_imports import stage_pdf, matching_cases, confirm_import
 from .services.legacy_forms import COMPETENCY_TAGS
-from .services.word_dispatch import DEFAULT_WORD_SUBJECT, DEFAULT_WORD_BODY, word_message, discard_word_package, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft
+from .services.word_dispatch import DEFAULT_WORD_SUBJECT, DEFAULT_WORD_BODY, word_message, discard_word_package, word_dispatch_candidates, dispatch_word_packages, confirm_word_draft_sent, discard_word_draft, redelivery_preview_manifest
 from .services.sap_export import (
     create_sap_upload_batch,
     get_sap_export_batch,
@@ -379,7 +379,7 @@ def dispatch_package(package_id):
                 result=dispatch_word_packages(db,cycle_id=package['cycle_id'],package_ids=[package_id],
                     template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],
                     delivery_mode='draft',subject_template=request.form.get('subject_template',''),body_template=request.form.get('body_template',''),
-                    retry_confirmed=request.form.get('retry_confirmed')=='yes')
+                    retry_confirmed=request.form.get('retry_confirmed')=='yes',user_id=g.user['id'] if g.user else None)
                 flash(f"{result['created']} Outlook-Entwurf erstellt · {result['failed']} fehlgeschlagen. Noch kein Versand bestätigt.",'error' if result['failed'] else 'success')
                 for error in result['errors']:flash(error,'error')
             elif action=='sent_confirmed':
@@ -423,12 +423,13 @@ def dispatch_package(package_id):
 def dispatch_package_preview(package_id):
     """The mail of one probation request or repeated delivery with the text as edited (JSON)."""
     db=get_db()
-    row=db.execute("""SELECT p.manager_pn,p.manifest_json,c.*,TRIM(e.first_name||' '||e.last_name) AS manager_name,
+    row=db.execute("""SELECT p.manager_pn,p.manifest_json,p.cycle_id,c.*,TRIM(e.first_name||' '||e.last_name) AS manager_name,
         e.first_name AS manager_first_name,e.salutation AS manager_salutation FROM word_dispatch_packages p
         JOIN cycles c ON c.id=p.cycle_id LEFT JOIN employees e ON e.pn=p.manager_pn WHERE p.id=?""",(package_id,)).fetchone()
     if not row:abort(404)
     try:
-        subject,body=word_message(dict(row),sender_email=current_app.config['HR_MAILBOX_EMAIL'],
+        manifest=redelivery_preview_manifest(db,row['cycle_id'],json.loads(row['manifest_json']))
+        subject,body=word_message({**dict(row),'manifest_json':json.dumps(manifest)},sender_email=current_app.config['HR_MAILBOX_EMAIL'],
             subject_template=request.form.get('subject_template',''),body_template=request.form.get('body_template',''))
     except ValueError as exc:
         return {'error':str(exc)},400
@@ -1742,6 +1743,7 @@ def person_word_correction(cycle_id, case_id):
         row['manifest'] = json.loads(row['manifest_json'])
         row['created_label']=date_label(row['created_at'],True)
         row['redelivery_error']=''
+        row['deadline_sentence']=corrections.upcoming_deadlines(db,row['manifest']) if row['status']=='prepared' else ''
         meta=row['manifest'].get('redelivery') or {}
         row['redelivery_source_url']=(url_for('main.person_word_correction',cycle_id=cycle_id,case_id=case_id,_anchor='correction-'+str(meta['source_id'])) if meta.get('source_kind')=='person' else url_for('main.dispatch_package',package_id=meta['source_package_id']) if meta else '')
         if row['manifest'].get('redelivery') and row['status']=='prepared':
@@ -1770,7 +1772,7 @@ def person_correction_action(correction_id):
     if not row: abort(404)
     if request.form.get('action')=='draft' and current_app.config.get('HR_REVIEW_SANDBOX'):abort(403,'HR-Test: Outlook bleibt gesperrt.')
     try:
-        act(get_db(),correction_id=correction_id,action=request.form.get('action'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],subject=request.form.get('subject',''),body=request.form.get('body',''),checked=request.form.get('checked')=='yes')
+        act(get_db(),correction_id=correction_id,action=request.form.get('action'),template_paths=current_app.config['WORD_TEMPLATE_PATHS'],sender_email=current_app.config['HR_MAILBOX_EMAIL'],subject=request.form.get('subject',''),body=request.form.get('body',''),checked=request.form.get('checked')=='yes',user_id=g.user['id'] if g.user else None)
         audit('person_word_correction_action','word_correction',str(correction_id),action_taken=request.form.get('action'))
         flash({'draft':'Outlook-Entwurf erstellt. Prüfe ihn in Outlook, versende ihn und bestätige danach hier den Versand.',
                'sent_confirmed':'Versand dieser Unterlagen bestätigt.',

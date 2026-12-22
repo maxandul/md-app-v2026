@@ -179,6 +179,8 @@ class PageTest(RunFixture):
 
 class SendTest(RunFixture):
     def test_everything_ready_goes_out_with_one_confirmation(self):
+        with self.db:  # far enough away: the dispatch sets no new deadline
+            self.db.execute("UPDATE document_obligations SET due_date='2999-01-31'")
         html = self.begin('send')
         self.assertEqual([call['method'] for call in self.mails.calls], ['send'] * 3)
         self.assertEqual(sorted(self.mails.recipients()), MANAGERS)

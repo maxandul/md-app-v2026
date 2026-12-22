@@ -203,6 +203,10 @@ class ReminderRuleTest(RunFixture):
 
     def setUp(self):
         super().setUp()
+        self.overdue()
+
+    def overdue(self):
+        """The deadlines are past; a dispatch sets new ones, so this is repeated after it."""
         with self.db:
             self.db.execute("UPDATE document_obligations SET due_date='2020-01-31'")
 
@@ -226,6 +230,8 @@ class ReminderRuleTest(RunFixture):
 
     def test_sent_part_is_reminded_the_others_are_not(self):
         self.begin('send', manager_pn='111116')
+        self.assertEqual(self.reminded(), ({}, 10))
+        self.overdue()
         self.assertEqual(self.reminded(), ({'111116': 5}, 10))
         html = self.reminder_page()
         self.assertIn('1 Führungskraft, 5 Unterlagen', html)
@@ -253,6 +259,7 @@ class ReminderRuleTest(RunFixture):
 
     def test_draft_counts_only_once_confirmed_as_sent(self):
         self.begin('draft')
+        self.overdue()
         self.assertEqual(self.reminded(), ({}, 15))
         drafts = runs.drafts(self.db, self.cycle_id)
         runs.settle_drafts(self.db, self.cycle_id, [d['package_id'] for d in drafts], 'sent')
@@ -261,6 +268,7 @@ class ReminderRuleTest(RunFixture):
 
     def test_after_a_change_of_manager_the_rule_holds_for_the_new_manager(self):
         self.begin('send')
+        self.overdue()
         self.assertEqual(self.reminded()[1], 0)
         case_id = self.part('111113', 'outlook')['case_id']
         part = parts.resolve(self.db, case_id, 'outlook')

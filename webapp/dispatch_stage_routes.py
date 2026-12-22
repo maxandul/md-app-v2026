@@ -147,9 +147,9 @@ def _confirmation(db, cycle_id) -> dict:
                'subject': text.get('subject') or DEFAULT_WORD_SUBJECT, 'body': text.get('body') or DEFAULT_WORD_BODY,
                'sender': '', 'problem': runs.obstacles(plan, _paths()),
                'request_key': secrets.token_urlsafe(24), 'placeholders': runs.PLACEHOLDERS,
-               'follow_up': runs.follow_up(db, cycle_id, plan) if plan['messages'] else None}
-    if confirm['follow_up'] and text.get('due_date'):
-        confirm['follow_up']['due_date'] = text['due_date']
+               'new_deadline': runs.new_deadline(plan)}
+    if text.get('due_date'):
+        confirm['new_deadline']['due_date'] = text['due_date']
     try:
         confirm['sender'] = _sender()
     except ValueError as exc:

@@ -9,6 +9,7 @@ from datetime import datetime, date
 from pathlib import Path
 from .mail_attachments import individual_attachments, outlook_attachments, package_documents
 from .outlook_lock import serialized_goal_delivery
+from . import deadlines
 
 from webapp.adapters.outlook import OutlookDraftAdapter
 from .form_data import _secondary_employment_text
@@ -102,6 +103,40 @@ def source_fingerprint(connection, *, cycle_id, manager_pn, template_paths, sele
     return hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 
+def basis_unchanged(connection, row, manifest, template_paths, *, ignore_deadlines=False):
+    """Whether the stored package ``row`` still rests on the current data.
+
+    ``ignore_deadlines``: for a repeated delivery. No form prints a deadline, and the repeated
+    delivery sets a new one itself; everything else has to be the same.
+    """
+    current = source_snapshot(connection, cycle_id=row['cycle_id'], manager_pn=row['manager_pn'],
+                              template_paths=template_paths, selected_parts=manifest.get('selected_parts'))
+    def digest(snapshot):
+        return hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    if ignore_deadlines and manifest.get('source_snapshot'):
+        return digest(without_deadlines(manifest['source_snapshot'])) == digest(without_deadlines(current))
+    return digest(current) == row['source_fingerprint']
+
+
+def without_deadlines(snapshot):
+    return {**snapshot, 'cases': [{**case, 'parts': [{key: value for key, value in part.items() if key != 'due_date'}
+                                                     for part in case['parts']]} if 'parts' in case else case
+                                  for case in snapshot['cases']]}
+
+
+def renews_deadlines(manifest):
+    """A repeated delivery sets deadlines (``deadlines``); a probation request keeps its own, also when repeated."""
+    return bool(manifest.get('redelivery')) and not manifest.get('probation_request')
+
+
+def redelivery_preview_manifest(connection, cycle_id, manifest):
+    """The manifest with the deadlines a repeated delivery of today would name; writes nothing."""
+    if not renews_deadlines(manifest):
+        return manifest
+    parts = deadlines.document_parts(connection, manifest['documents'])
+    return {**manifest, 'deadlines': deadlines.for_mail(connection, cycle_id, parts)}
+
+
 def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn=None):
     rows = connection.execute('''SELECT p.*, e.email AS recipient_email,
         TRIM(e.first_name || ' ' || e.last_name) AS manager_name,
@@ -123,8 +158,8 @@ def word_dispatch_candidates(connection, *, cycle_id, template_paths, manager_pn
                 raise ValueError('Die Versanddatei fehlt oder wurde verändert. Bitte neu erzeugen.')
             # A sent output stays as it is: a new manager or a new part is ready on «Versand»,
             # other changes need nothing (no decision or reason per person).
-            current=source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
-            if current!=row['source_fingerprint'] and row['delivery_status']!='sent_confirmed':
+            unchanged=basis_unchanged(connection,row,manifest,template_paths,ignore_deadlines=renews_deadlines(manifest))
+            if not unchanged and row['delivery_status']!='sent_confirmed':
                 raise ValueError('Die Grundlagen haben sich geändert; diese noch nicht versendeten Unterlagen sind veraltet. Vor einem Versand neu erzeugen.')
             if not row['recipient_email']:
                 raise ValueError('Geschäftliche E-Mail-Adresse fehlt.')
@@ -215,10 +250,10 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
     def part_due(doc):
         return own.get((doc['case_id'], 'review' if doc['kind']=='probation' else doc['kind']), '')
     def kind_due(kind, label):
-        # A later dispatch names the deadlines of its documents; with several, the list at the end has each one.
+        # The mail names the deadlines of its documents; with several, the list at the end has each one.
         dates = sorted({part_due(d) for d in manifest['documents'] if (d['kind']=='outlook')==(kind=='outlook')})
         if not dates:
-            return due(deadlines[kind])+f' (kein {label} beigelegt)'
+            return due(own_dates[kind])+f' (kein {label} beigelegt)'
         return due(dates[0])+(' (einzelne später, siehe Liste am Schluss)' if len(dates)>1 else '')
     first_name = (row.get('manager_first_name') or '').strip()
     salutation = (row.get('manager_salutation') or '').strip().casefold()
@@ -226,9 +261,10 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
     if first_name:
         greeting += ' ' + first_name
     manifest = json.loads(row.get('manifest_json') or '{}')
-    # Set by a later dispatch only (``dispatch_runs``); every other mail names the deadlines of the cycle.
-    deadlines = manifest.get('deadlines')
-    own = {(p['case_id'],p['kind']): p['due_date'] for p in deadlines['parts']} if deadlines else {}
+    # Set by the dispatch runs and repeated deliveries (``deadlines.for_mail``); without them the mail names
+    # the deadlines of the cycle.
+    own_dates = manifest.get('deadlines')
+    own = {(p['case_id'],p['kind']): p['due_date'] for p in own_dates['parts']} if own_dates else {}
     documents = package_documents(manifest)
     if not documents:
         attachment_instructions = 'Speichere die Word-Dateien. Falls du ein ZIP erhältst, entpacke es zuerst.'
@@ -240,8 +276,8 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
               'manager_first_name':first_name, 'greeting':greeting,
               'years':f"{row['review_year']}/{row['outlook_year']}",
               'review_year':row['review_year'], 'outlook_year':row['outlook_year'],
-              'review_due':kind_due('review','Rückblick') if deadlines else due(row['review_due_date']),
-              'outlook_due':kind_due('outlook','Ausblick') if deadlines else due(row['outlook_due_date']),
+              'review_due':kind_due('review','Rückblick') if own_dates else due(row['review_due_date']),
+              'outlook_due':kind_due('outlook','Ausblick') if own_dates else due(row['outlook_due_date']),
               'sender_email':sender_email,
               'attachment_instructions':attachment_instructions,
               'introduction':'Im Anhang erhältst du die personalisierten Word-Vorlagen für deine Mitarbeitenden.'}
@@ -272,14 +308,14 @@ def word_message(row, *, sender_email, subject_template='', body_template='', as
             body=(values['greeting']+'\n\nAuf deine Anfrage erhältst du die Probezeitunterlagen für '+probation['person_name']+':\n'+'\n'.join(entries)+
                   '\n\n'+values['attachment_instructions']+' Bitte sende die ausgefüllten Formulare als PDF S/MIME-verschlüsselt an '+sender_email+
                   '. Beachte die Unterschriftenhinweise im jeweiligen Formular. Weitere Jahresaufträge bleiben separat vorgesehen.\n\nFreundliche Grüsse\nHR')
-    if manifest.get('stage_key') and body_template.strip():
-        body+='\n\nUnterlagen dieser Versandetappe:\n'+'\n'.join('- '+d['filename']+' · '+d.get('responsibility',{}).get('form_org_unit','')
-            +(' · Frist '+due(part_due(d)) if deadlines else '') for d in manifest['documents'])
+    if own_dates or (manifest.get('stage_key') and body_template.strip()):
+        body+='\n\nUnterlagen dieser '+('Versandetappe' if manifest.get('stage_key') else 'Zustellung')+':\n'+'\n'.join('- '+d['filename']+' · '+d.get('responsibility',{}).get('form_org_unit','')
+            +(' · Frist '+due(part_due(d)) if own_dates else '') for d in manifest['documents'])
     return subject, _mail_html(body)
 
 
 def _dispatch_word_packages(connection, *, cycle_id, package_ids, template_paths, sender_email,
-                           delivery_mode='draft', subject_template='', body_template='', retry_confirmed=False, adapter=None):
+                           delivery_mode='draft', subject_template='', body_template='', retry_confirmed=False, adapter=None, user_id=None):
     if delivery_mode not in ('draft','send'):
         raise ValueError('Ungültige Versandart.')
     if not sender_email or '@' not in sender_email or any(c.isspace() for c in sender_email):
@@ -299,7 +335,8 @@ def _dispatch_word_packages(connection, *, cycle_id, package_ids, template_paths
         if manifest.get('redelivery'):
             from .redeliveries import validate_prepared
             validate_prepared(connection,row,template_paths,kind='regular')
-        row['subject'],row['body_html'] = word_message(row,sender_email=sender_email,subject_template=subject_template,body_template=body_template)
+        row['subject'],row['body_html'] = word_message({**row,'manifest_json':json.dumps(redelivery_preview_manifest(connection,cycle_id,manifest))},
+            sender_email=sender_email,subject_template=subject_template,body_template=body_template)
         from .outlook_lock import check_goal_workflow
         documents=manifest['documents']
         row['mail_documents'] = package_documents(manifest)
@@ -316,8 +353,15 @@ def _dispatch_word_packages(connection, *, cycle_id, package_ids, template_paths
             existing = connection.execute('SELECT status FROM word_mail_deliveries WHERE package_id=?',(package_id,)).fetchone()
             if latest!=package_id or (existing and existing['status']!='failed'):
                 raise ValueError('Die Word-Unterlagen wurden inzwischen abgelöst oder bereits für Outlook übernommen.')
-            if _hash(row['stored_path'])!=row['sha256'] or source_fingerprint(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=json.loads(row['manifest_json']).get('selected_parts'))!=row['source_fingerprint']:
+            manifest = json.loads(row['manifest_json'])
+            if _hash(row['stored_path'])!=row['sha256'] or not basis_unchanged(connection,row,manifest,template_paths,ignore_deadlines=renews_deadlines(manifest)):
                 raise ValueError('Die Word-Unterlagen sind nicht mehr aktuell. Bitte neu erzeugen.')
+            if renews_deadlines(manifest):
+                # Written with the reservation, and the mail names exactly what was written.
+                manifest['deadlines'] = deadlines.set_for_dispatch(connection,cycle_id=cycle_id,manager_pn=row['manager_pn'],
+                    parts=deadlines.document_parts(connection,manifest['documents']),stamp=timestamp,user_id=user_id)
+                row['subject'],row['body_html'] = word_message({**row,'manifest_json':json.dumps(manifest)},sender_email=sender_email,
+                    subject_template=subject_template,body_template=body_template)
             connection.execute('''INSERT INTO word_mail_deliveries(package_id,sender_email,recipient_email,subject,body_html,status,created_at,updated_at)
                 VALUES (?,?,?,?,?,'processing',?,?) ON CONFLICT(package_id) DO UPDATE SET
                 sender_email=excluded.sender_email,recipient_email=excluded.recipient_email,subject=excluded.subject,body_html=excluded.body_html,status='processing',error_message='',updated_at=excluded.updated_at''',

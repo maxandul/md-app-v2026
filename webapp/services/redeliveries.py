@@ -29,17 +29,20 @@ def source(connection,package_id,template_paths,*,case_id='',allowed_latest=None
     manifest=json.loads(row['manifest_json'])
     if dispatch._hash(row['stored_path'])!=row['sha256']:raise ValueError('Die gespeicherte Versanddatei wurde verändert. Original und aktuelle Unterlagen zuerst klären.')
     documents=[d for d in manifest['documents'] if not case_id or d['case_id']==case_id]
-    current=dispatch.source_snapshot(connection,cycle_id=row['cycle_id'],manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
+    # A changed deadline changes no form, and the repeated delivery names the one of today (not for probation requests).
+    ignore_deadlines=not manifest.get('probation_request')
     if case_id:
+        current=dispatch.source_snapshot(connection,cycle_id=row['cycle_id'],manager_pn=row['manager_pn'],template_paths=template_paths,selected_parts=manifest.get('selected_parts'))
         old=manifest.get('source_snapshot')
         if not old:raise ValueError('Für diese älteren Unterlagen fehlt ein prüfbarer Grundlagenstand. Aktuelle Formulare gezielt erstellen.')
         needed={d['kind'] for d in documents}|{a['kind'] for a in manifest.get('attachments',[])}
         def scoped(snapshot):
+            if ignore_deadlines:snapshot=dispatch.without_deadlines(snapshot)
             return {**snapshot,'cases':[c for c in snapshot['cases'] if c['case_id']==case_id],
                     'templates':{k:v for k,v in snapshot['templates'].items() if k in needed},
                     'feedback_case_ids':[c for c in snapshot.get('feedback_case_ids',[]) if c==case_id]}
         unchanged=digest(scoped(old))==digest(scoped(current))
-    else:unchanged=digest(current)==row['source_fingerprint']
+    else:unchanged=dispatch.basis_unchanged(connection,row,manifest,template_paths,ignore_deadlines=ignore_deadlines)
     if not unchanged:
         raise ValueError('Grundlagen seit diesen Unterlagen geändert. Zuständigkeit, Stammdaten, Ziele und Vorlagen zuerst prüfen; keine unveränderte Wiederzustellung möglich.')
     if not documents:raise ValueError('Diese Person gehört nicht zu den gewählten gespeicherten Unterlagen.')

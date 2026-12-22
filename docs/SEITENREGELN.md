@@ -62,12 +62,10 @@ Listen zeigen Offenes. Erledigtes eingeklappt mit Anzahl:
 ## 6. Rückmeldung
 - Nach jedem Klick eine Meldung (`flash(text, 'success'|'error'|'info')`); `base.html` zeigt sie oben mit
   «Erledigt», «Fehler» oder «Hinweis». Liegt die Meldung ausserhalb des sichtbaren Bereichs, bleibt sie unten rechts stehen.
-- Ausnahme: Folgt auf den Klick sofort ein Hinweis mit eigener Handlung an der Stelle, an der HR weiterarbeitet
-  (Bedenkzeit vor der Übernahme unter «Eingänge»: «Geklärt: …», «Jetzt übernehmen», «Zurücknehmen»), ersetzt er
-  die Meldung. Sein erster Satz ist `role="status"`; zwei Meldungen für denselben Klick gibt es nicht.
+- Eine Meldung je Klick: Erledigt ein Klick zwei Schritte (Antwort in der Prüfliste und Übernahme), sagt ein
+  Satz das Ergebnis («Übernommen: Rückblick 2026 von …»), und HR bleibt an der Stelle, an der es weitergeht.
 - Eine Bestätigung vor dem Speichern nur dort, wo sie etwas zeigt, das HR vorher nicht sah (Vorschau mit Folgen).
-  Ein Häkchen «geprüft» zusätzlich zur Vorschau gibt es nicht; wo sich ein Klick nicht zurücknehmen lässt,
-  gibt eine kurze Bedenkzeit mit «Zurücknehmen» die Möglichkeit dazu.
+  Ein Häkchen «geprüft» zusätzlich zur Vorschau gibt es nicht.
 - Beim Absenden sperrt `busy.js` den geklickten Knopf («Bitte warten …»). Lange Vorgänge erhalten einen Text:
   `<form method="post" data-busy="Das Postfach wird gelesen. Das kann eine Minute dauern.">`.
 - Formulare, deren Antwort eine Datei ist (Download), erhalten `data-busy="off"`.

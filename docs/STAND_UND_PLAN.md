@@ -275,7 +275,7 @@ Durchlauf jetzt eintreffen.
       `webapp/services/return_clarifications.py`) und mit denselben Regeln neu
       ausgewertet; übernommen wird mit «N geklärte übernehmen» (eigener Lauf,
       eine Datensicherung, Herkunft «von Hand», Benutzer der Klärung, Begründung «In der
-      Prüfliste geklärt: …»), seit Paket 2 nach einer Bedenkzeit von selbst. Die Automatik
+      Prüfliste geklärt: …»), seit Paket 2 sofort nach der klärenden Antwort. Die Automatik
       der Stufen übernimmt Geklärte nie ohne Antwort von HR. Eine
       Klärung zu einer anderen Datei oder älteren Regelfassung gilt nicht mehr.
 - [x] **Neu auswerten nach Stammdaten-Import:** Nach einem abgeschlossenen
@@ -780,11 +780,13 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
     Versandplanung ab (gemessen bei 1'000 Personen und 2'000 Unterlagen: rund 0,15 Sekunden).
 - [x] Paket 2 «Weniger Handgriffe» (Verhalten geändert, Entscheid des Auftraggebers liegt vor):
   - Zuordnen mit einem Klick: Klärt eine Antwort in der Prüfliste den Eingang («Ja, ist …», Beurteilung,
-    Gesprächsteil), steht bei der Liste «Geklärt: Rückblick 2026 von …» mit einer Bedenkzeit von
-    8 Sekunden, «Jetzt übernehmen» und «Zurücknehmen». Danach übernimmt die Seite selbst
-    (`takeover_timer.js`); jede andere Bedienung der Seite hält den Zähler an. Die Zwischenseite
-    «Ja, geklärte übernehmen» entfällt; der Knopf «N geklärte übernehmen» übernimmt direkt. Eine
-    Übernahme lässt sich weiterhin nicht zurücknehmen, deshalb die Bedenkzeit.
+    Gesprächsteil), übernimmt die App ihn sofort (eigener Lauf der geklärten Rückläufe wie mit dem
+    Knopf). Die Meldung lautet «Übernommen: Rückblick 2026 von …», und die Liste bleibt stehen für die
+    nächste Frage. Eine Bedenkzeit gibt es nicht (Entscheid des Auftraggebers: bei vielen Eingängen
+    hält sie auf). Die Zwischenseite «Ja, geklärte übernehmen» entfällt. «N geklärte übernehmen» und
+    «Zurücknehmen» bleiben für Antworten, die nicht sofort übernommen werden konnten (laufende
+    Übernahme, anderes Fenster, Datensicherung fehlgeschlagen). Eine Übernahme lässt sich nicht
+    zurücknehmen.
   - Datensicherung bei vielen kleinen Übernahmen: Ein Lauf geklärter Rückläufe teilt die Sicherung
     des vorherigen Laufs, wenn deren Datei höchstens 15 Minuten alt ist (`return_runs.BACKUP_REUSE`).
     Ein Lauf der eindeutigen Rückläufe erstellt immer eine eigene.
@@ -807,9 +809,9 @@ Jede Phase ersetzt ihre bisherigen Seiten im selben PR und erweitert den Browser
   - Postfach-Automatik: in neuen Datenbanken eingeschaltet; Migration 023 schaltet eine bestehende
     einmalig ein, ausser der Schalter wurde schon von Hand bedient. Im Übungsmodus bleibt sie aus.
     Ein fehlgeschlagenes Lesen steht am Reiter «Postfach» und als Zeile auf «Heute».
-  - Bekannte Grenzen: Die Datensicherungen werden nie gelöscht (keine Aufbewahrungsregel). Der Zähler
-    läuft auch, wenn das Fenster im Hintergrund liegt. Die Automatik liest nur, wenn App und Outlook
-    auf dem Server-PC laufen.
+  - Bekannte Grenzen: Die Datensicherungen werden nie gelöscht (keine Aufbewahrungsregel). Eine falsche
+    Antwort in der Prüfliste ist sofort übernommen und nur über ein korrigiertes Dokument zu berichtigen.
+    Die Automatik liest nur, wenn App und Outlook auf dem Server-PC laufen.
 - [ ] Paket 3 «Fachliche Regeln» (Entscheid des Auftraggebers offen): eigene Frist beim Nachversand
   nach abgelaufener Frist; ob ein Outlook-Entwurf als Erinnerung zählt; ob ein unplausibles
   Gesprächsdatum in der SAP-Datei anhalten soll, statt ersetzt zu werden.

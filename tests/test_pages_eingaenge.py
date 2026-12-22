@@ -47,10 +47,10 @@ class AllFactsPageTest(ClarifyFixture, unittest.TestCase):
         rare = between(html, 'id="weitere-aktionen"', 'id="details"')
         for text in ('Kein MD-Dokument – ausschliessen', 'value="dismiss"', 'Als Feedback prüfen'):
             self.assertIn(text, rare)
-        # The answer given here is taken like in the list.
+        # The answer given here is taken like in the list: it clears the intake and takes it over at once.
         response = self.post(f'/ruecklaeufe/regeln/klaeren/{item}', field='person_number', value='111117')
-        self.assertIn('Geklärt: Rückblick', response.get_data(as_text=True))
-        self.assertEqual(self.group_of(item), 'clarified')
+        self.assertIn('Übernommen: Rückblick', response.get_data(as_text=True))
+        self.assertEqual(self.item(item)['status'], 'imported')
 
     def test_intake_to_request_leads_to_the_batch_and_waits_after_it(self):
         item = self.stage('request', rating='', **OTHER)
